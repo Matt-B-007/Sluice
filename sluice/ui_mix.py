@@ -28,9 +28,7 @@ from .model import MAX_DB, MIN_DB, Mix, MONITOR, RECORDING, STREAM
 from .ui_base import (
     ElidedButton,
     _icon_button,
-    _is_tile,
     _label,
-    MIX_ICONS,
     mix_mute_tip,
     MIX_WIDTH,
     NONE_DATA,
@@ -104,34 +102,6 @@ class DeviceCombo(QComboBox):
         return None if data == NONE_DATA else data
 
 
-class MixHeading(QWidget):
-    """A column heading of the Rows layout: an icon and "LISTEN · you hear", in the colour of that mix."""
-
-    def __init__(self, mix_id: str, text: str) -> None:
-        super().__init__()
-        self.mix_id = mix_id
-        row = QHBoxLayout(self)
-        row.setContentsMargins(12, 0, 0, 0)
-        row.setSpacing(8)
-        self.picture = QLabel()
-        self.picture.setFixedSize(18, 18)
-        self.text = QLabel(text)
-        self.text.setObjectName("mixheading")
-        self.text.setProperty("mix", mix_id)
-        row.addWidget(self.picture)
-        row.addWidget(self.text, 1)
-        self.refresh_theme()
-
-    def refresh_theme(self) -> None:
-        color = themes.mix_colors(themes._current).get(
-            {MONITOR: "listen", STREAM: "broadcast"}.get(self.mix_id, ""), themes.color("text2")
-        )
-        ratio = self.devicePixelRatioF()
-        pixmap = icons.render(MIX_ICONS.get(self.mix_id, "speaker"), color, round(18 * ratio))
-        pixmap.setDevicePixelRatio(ratio)
-        self.picture.setPixmap(pixmap)
-
-
 # ------------------------------------------------------------------------ mixes
 MIX_EYEBROWS = {MONITOR: "FOR YOU", STREAM: "FOR YOUR AUDIENCE", RECORDING: "FOR RECORDING"}
 
@@ -147,26 +117,13 @@ class MixStrip(QFrame):
         self.ring = None
         self.key = None
         if not rows:
-            self.setFixedWidth(MIX_WIDTH + (12 if _is_tile() else 0))  # Tile: + the key's sides
+            self.setFixedWidth(MIX_WIDTH)
         self.mix, self.engine = mix, engine
-        self.tile_key = False
-        if _is_tile() and not rows:  # the Tile look: a short key with a sideways slider (0.11.5)
-            from .ui_tile import build_mix_key
-
-            build_mix_key(self, mix, on_remove, on_add_recording)
-            self.sync_from_model()
-            self.refresh_theme()
-            return
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(16 if not rows else 8)
         self.key = None
-        if _is_tile():  # a raised key: room round the face for its skirt and shadow
-            from .ui_tile_paint import SKIRT, KeyBackground
-
-            self.key = KeyBackground((6, 2, 6, 10), radius=16)
-            layout.setContentsMargins(6 + 16, 2 + 14, 6 + 16, 10 + SKIRT + 14)
 
         head = QHBoxLayout()
         head.setSpacing(8)
@@ -327,19 +284,6 @@ class MixStrip(QFrame):
         super().paintEvent(event)
 
     def refresh_theme(self) -> None:
-        if self.tile_key:
-            from .ui_tile import mix_key_color
-
-            self.tint = mix_key_color(self.mix.id)
-            self.fader.set_fill(self.tint)
-            self.well.color = self.tint
-            self.well.update()
-            from . import skin_tile
-
-            self.lcd_title.setStyleSheet(f"color: {skin_tile.lcd_ink(self.tint, skin_tile.is_light(themes.color('panel')))};")
-            self.fold.setIcon(icons.icon("chevron_up" if self.fold.isChecked() else "chevron_down", themes.color("text2"), 16))
-            self._show_toggles()
-            return
         own = self._own_color()
         self.fader.set_fill(own)
         self.meter.set_tint(own if themes.current_skin() == "calm" else None)
@@ -358,25 +302,11 @@ class MixStrip(QFrame):
 
     def _show_toggles(self) -> None:
         muted = self.mute.isChecked()
-        size = 16 if self.tile_key else 20
-        self.mute.setIcon(
-            icons.icon(
-                "speaker_off" if muted else "speaker",
-                themes.color("mute_fg" if muted else "text2" if self.tile_key else "text"),
-                size,
-            )
-        )
+        size = 20
+        self.mute.setIcon(icons.icon("speaker_off" if muted else "speaker", themes.color("mute_fg" if muted else "text"), size))
         self.mute.setIconSize(QSize(size, size))
         self.mute.setToolTip(mix_mute_tip(self.mix, muted))
         on = self.limiter.isChecked()
-        if self.tile_key:
-            self.fader.set_muted(muted)
-            self.limiter.setToolTip(
-                "Limiter on: peaks cannot clip. Click to switch it off."
-                if on
-                else "Limiter off. Click to stop peaks from clipping."
-            )
-            return
         self.limiter.setText("Limiter on" if on else "Limiter off")
 
     def sync_from_model(self) -> None:
@@ -391,7 +321,7 @@ class MixStrip(QFrame):
             self.hear.blockSignals(False)
         for widget in (self.fader, self.mute, self.limiter):
             widget.blockSignals(False)
-        self.readout.show_level(self.mix.gain_db, narrow=_is_tile())
+        self.readout.show_level(self.mix.gain_db)
         self._show_toggles()
         node = getattr(self, "node", None)
         if node is not None:
@@ -402,8 +332,6 @@ class MixStrip(QFrame):
             default = self.engine.default_sink
             description = next((d.description for d in self.engine.sinks if d.name == default), None) if default else None
             self.combo.populate(self.engine.sinks, self.mix.device, description)
-            if self.tile_key:  # the key's device line names where the mix plays
-                self.device_line.setText(self.combo.currentText() or "Your headphones or speakers")
 
     def _copy_device_name(self) -> None:
         QGuiApplication.clipboard().setText(self.mix.source_description)
@@ -429,7 +357,7 @@ class MixStrip(QFrame):
 
     def _on_gain(self, value: int) -> None:
         db = value / 10.0
-        self.readout.show_level(db, narrow=_is_tile())
+        self.readout.show_level(db)
         self.engine.set_master(self.mix.id, db)
 
     def _on_device(self, _index: int) -> None:

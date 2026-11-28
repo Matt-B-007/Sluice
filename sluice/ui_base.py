@@ -12,14 +12,13 @@ from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import QLabel, QLineEdit, QPushButton, QSizePolicy, QSlider, QWidget
 
-from . import sizing, themes
+from . import themes
 from .model import MAX_DB, MIN_DB, MONITOR, RECORDING, STREAM, linear_to_db
 
 log = logging.getLogger("sluice.ui")
 
 PROJECT_URL = "https://github.com/Matt-B-007/Sluice"
 ISSUES_URL = PROJECT_URL + "/issues"
-THEMES_URL = PROJECT_URL + "/tree/main/themes"
 DISCORD_URL = "https://discord.gg/awDvJ5Vj2S"
 AUTOSAVE_MS = 5000  # how often to look for unsaved changes
 TALKING_LEVEL = 0.03  # the microphone peak (0 to 1, about -30 dB) above which the tray icon lights up
@@ -30,6 +29,7 @@ AUTO_UPDATE_DELAY_MS = 20000  # the automatic update (if switched on) looks once
 TILE_GAP = -16  # Tile: keys overlap by the room they keep for their shadows (22 px a side), so 28 px of tray shows between them
 TOP_BAR_GAP = 12  # between the top bar's buttons and the line under it (0.11.5)
 TOP_BAR_HEIGHT = 40 + TOP_BAR_GAP
+MIN_SIZE = (1000, 680)  # 0.14.0-beta.2: the smallest the console can be without cutting anything off
 DEFAULT_SIZE = (1680, 860)  # 0.11.7: five channel cards beside Listen and Broadcast (1456 fitted only four since 0.11.5)
 
 
@@ -51,7 +51,7 @@ MIX_WIDTH = 224  # a master card in the Columns layout
 FIRST_RUN_WIDTH = 560
 ROW_NAME_WIDTH = 148  # the Rows layout: the name and what is on the channel
 ROW_TOOLS_WIDTH = 148  # ...the Effects and Link buttons
-ROW_CELL_MIN = sizing.ROW_CELL_MIN  # ...and the least width of one mix's slider, level and mute button (the window plans with it)
+ROW_CELL_MIN = 260  # ...and the least width of one mix's slider, level and mute button (the window plans with it)
 LAYOUTS = ("columns", "rows", "list")  # 0.13.1: "list", the compact list at any size, for a second screen (from Nexus)
 EMPTY_HINTS = {
     "mic": "Your microphone goes here.",
@@ -108,8 +108,8 @@ def channel_width(mix_count: int) -> int:
 
 
 def _is_tile() -> bool:
-    """True in the Tile look (raised keys)."""
-    return themes.current_skin() == "tile"
+    """0.14.0-beta.2: always False. The Tile look is gone; the hidden old cards and the desktop widgets still ask."""
+    return False
 
 
 STYLE = themes.build_style(themes.DARK)  # the default look; MainWindow.apply_theme() sets the chosen one

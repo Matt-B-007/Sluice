@@ -17,7 +17,7 @@ from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import QDialog, QLabel, QMenu, QMessageBox, QWidgetAction
 
 from . import ui_dialog
-from . import themes
+
 from .model import BUFFER_CHOICES, MONITOR, STREAM
 from .ui_base import DISCORD_URL, PROJECT_URL, default_size
 
@@ -116,7 +116,6 @@ class MenusMixin:
         self.folders_menu = folders = file_menu.addMenu("Open &folder")
         folders.addAction("&Settings", self.open_settings_folder)
         folders.addAction("&Logs", self.open_log_folder)
-        folders.addAction("&Themes", self.open_theme_folder)
         file_menu.addSeparator()
         self.quit_action = self._action(file_menu, "&Quit", self.quit_app, "Ctrl+Q")
         file_menu.aboutToShow.connect(self._refresh_file_menu)
@@ -167,18 +166,18 @@ class MenusMixin:
         self.hear_action = self._action(mixer_menu, "&Hear Broadcast", self.toggle_hear_broadcast, "Ctrl+H", checkable=True)
         mixer_menu.aboutToShow.connect(self._refresh_mixer_menu)
 
-        # Window: how the window is laid out and drawn, the desktop widgets, and the window itself. (Columns and Rows are also
-        # in the top bar; the skin, theme and effects switches are shown only in Settings.)
+        # Window: which dials show, the desktop widgets, and the window itself. (0.14.0: the console is the only layout; Ctrl+1,
+        # Ctrl+2 and Ctrl+3, which chose Columns, Rows and the compact list, now choose the dials, like the switch in the top bar.)
         view_menu = holder("&Window")
-        heading(view_menu, "Layout")
+        heading(view_menu, "Dials")
         self.layout_actions = {}
         layout_group = QActionGroup(self)
         for key, text, keys in (
-            ("columns", "&Columns (a card for each channel)", "Ctrl+1"),
-            ("rows", "&Rows (a line for each channel)", "Ctrl+2"),
-            ("list", "Compact &list (for a second screen)", "Ctrl+3"),
-        ):  # 0.13.1: from Nexus
-            action = self._action(view_menu, text, partial(self.set_layout, key), keys, checkable=True)
+            ("monitor", "&Listen dials only", "Ctrl+1"),
+            ("stream", "&Broadcast dials only", "Ctrl+2"),
+            ("both", "B&oth (every mix)", "Ctrl+3"),
+        ):
+            action = self._action(view_menu, text, partial(self.set_focus_mix, key), keys, checkable=True)
             action.setActionGroup(layout_group)
             self.layout_actions[key] = action
         # 0.12.3: levels in dB, percent (as KDE's volume slider) or both
@@ -194,25 +193,27 @@ class MenusMixin:
             action.setActionGroup(units_group)
             self.units_actions[key] = action
         units_menu.aboutToShow.connect(self._refresh_view_menu)
-        heading(view_menu, "Themes and skins")
-        self.skin_menu = view_menu.addMenu("S&kin")
-        self.skin_menu.aboutToShow.connect(self._fill_skin_menu)
-        self.theme_menu = view_menu.addMenu("&Theme")
-        self.theme_menu.aboutToShow.connect(self._fill_theme_menu)
-        self.skin_colors_action = self._action(
-            view_menu,
-            "Skin's own colo&urs on Dark and Light",
-            lambda: self.set_skin_colors(self.skin_colors_action.isChecked()),
-            checkable=True,
-        )
-        self.skin_colors_action.setToolTip(
-            "Tile's graphite and white keys on the Dark and Light themes. "
-            "Every other theme always keeps its own colours. Off: Dark and Light keep theirs too."
-        )
+        heading(view_menu, "Appearance")
+        self.accent_menu = view_menu.addMenu("&Accent colour")
+        accent_group = QActionGroup(self)
+        self.accent_actions = {}
+        for key, text in (
+            ("plasma", "&Plasma (violet)"),
+            ("arc", "&Arc (cyan)"),
+            ("nebula", "&Nebula (pink)"),
+            ("toxic", "&Toxic (lime)"),
+            ("solar", "&Solar (yellow)"),
+            ("chrome", "&Chrome (silver)"),
+        ):
+            action = self._action(self.accent_menu, text, partial(self.set_accent, key), checkable=True)
+            action.setActionGroup(accent_group)
+            self.accent_actions[key] = action
+        self.accent_menu.aboutToShow.connect(self._refresh_view_menu)
+        self._action(view_menu, "Dial &readout\u2026", lambda: self.open_settings("Appearance"))
         self.reduce_action = self._action(
             view_menu, "Re&duce effects", lambda: self.set_reduce_effects(self.reduce_action.isChecked()), checkable=True
         )
-        self.reduce_action.setToolTip("No faint grid behind the window and no glow on the focused control (every skin)")
+        self.reduce_action.setToolTip("No glow, grid, scan lines or turning rings; the dial readouts hold still")
         heading(view_menu, "Desktop")
         self.widgets_menu = view_menu.addMenu("Desktop wid&gets")
         self.widgets_menu.setToolTipsVisible(True)
@@ -389,8 +390,8 @@ class MenusMixin:
         for key, action in getattr(self, "units_actions", {}).items():
             action.setChecked(self.engine.mixer.level_units == key)
         self.reduce_action.setChecked(self.engine.mixer.reduce_effects)
-        self.skin_colors_action.setChecked(self.engine.mixer.skin_colors)
-        self._show_skin_items()
+        for key, action in getattr(self, "accent_actions", {}).items():
+            action.setChecked(self.engine.mixer.accent == key)
 
     def _fill_widgets_menu(self) -> None:
         """Small windows to leave on the desktop: tick one to show it, untick to close it."""
@@ -443,13 +444,6 @@ class MenusMixin:
         self.desktop.toggle(kind, mix, channel)
         if not was_open and not self.desktop.is_open(kind, mix, channel):
             self.say("That is as many widgets as Sluice keeps. Close one first.")
-
-    def _show_skin_items(self) -> None:
-        """The View items that only mean something in some skins are shown only there. 0.13.1-beta.2: Reduce effects means
-        something in every skin (the grid and the glow), so it always shows; it was left showing only in the retired Nexus and
-        Glass."""
-        self.reduce_action.setVisible(True)
-        self.skin_colors_action.setVisible(themes.current_skin() == "tile")
 
     def uninstall_app(self) -> None:
         """Two ways to remove Sluice, each showing exactly what it removes; then Sluice closes and a separate process does it."""
@@ -541,6 +535,15 @@ class MenusMixin:
         ui_base.UNITS = units
         for strip in list(self.strips) + list(self.mix_strips):
             strip.sync_from_model()
+        console = getattr(self, "console", None)
+        if console is not None:  # 0.14.0-beta.2: the dials follow too (beta.1 always showed dB)
+            from .ui_dial import Dial
+
+            for dial in console.findChildren(Dial):
+                dial.update()
+        popover = getattr(self, "_popover", None)
+        if popover is not None:
+            popover.sync()
         for action_key, action in getattr(self, "units_actions", {}).items():
             action.setChecked(action_key == units)
         self.save_settings()
@@ -649,6 +652,9 @@ class MenusMixin:
     def _show_mic_state(self) -> None:
         for strip in self.strips:
             strip.show_mic_state()
+        console = getattr(self, "console", None)
+        if console is not None:  # 0.14.0: the mic ring, the chain and the dials of the mic's card
+            console.sync()
 
     def toggle_hear_broadcast(self) -> None:
         on = not self.engine.hear_broadcast  # from the real state, so a stale tick mark can never invert it
@@ -739,6 +745,6 @@ class MenusMixin:
             self,
             "Keyboard shortcuts",
             f"<table>{table}</table><br>"
-            "Faders: scroll the mouse wheel over one, or use the arrow keys when it is selected.<br>"
+            "Dials: drag up or down, or select one and scroll or use the arrow keys; Home: 0 dB; Enter: type a level.<br>"
             "For buttons and knobs outside the app, see <b>Settings > Controllers</b>.",
         )

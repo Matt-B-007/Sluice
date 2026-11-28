@@ -10,7 +10,6 @@ import pytest  # noqa: E402
 from PySide6.QtGui import QKeySequence  # noqa: E402
 
 from layout_checks import window_problems  # noqa: E402
-from sluice import themes  # noqa: E402
 from sluice.audio_io import NullIO  # noqa: E402
 from sluice.backend import MockSystem  # noqa: E402
 from sluice.engine import Engine  # noqa: E402
@@ -19,7 +18,7 @@ from sluice.model import Mixer  # noqa: E402
 from sluice.ui import MainWindow  # noqa: E402
 from sluice.ui_menus import SHORTCUT_GAP, plain  # noqa: E402
 
-SKINS = list(themes.SKINS)
+SKINS = ["calm"]  # 0.14.0: one look, the console
 
 
 def make(qapp, tmp_path, skin):
@@ -35,11 +34,9 @@ def make(qapp, tmp_path, skin):
 
 
 def all_menus(win):
-    win._fill_theme_menu()
-    win._fill_skin_menu()
     win._fill_widgets_menu()
     win._refresh_view_menu()
-    menus, todo = [], [win.theme_menu, win.widgets_menu]
+    menus, todo = [], [win.widgets_menu]
     todo += list(win.action_groups)
     while todo:
         menu = todo.pop()
@@ -222,9 +219,10 @@ def test_settings_window_can_be_used_from_the_keyboard(qapp, tmp_path):
     try:
         win.open_settings("Appearance")  # 0.13.1: Settings opens on General
         window = win.settings_window
-        cards = [window.skin_cards[k] for k in themes.SKINS]
+        # 0.14.0: the accents and the readout tiles take the place of the skin cards, and work the same way from the keyboard
+        cards = list(window.appearance.accent_buttons.values())
         assert all(card.focusPolicy() & Qt.FocusPolicy.TabFocus for card in cards)
-        assert all(card.accessibleName().endswith(" skin") for card in cards)
+        assert all(card.accessibleName().endswith(" accent") and card.toolTip() for card in cards)
         cards[0].setFocus()
         QTest.keyClick(cards[0], Qt.Key.Key_Right)
         assert window.focusWidget() is cards[1]  # (hasFocus() needs the window to be active, which a test screen may not give)
@@ -232,7 +230,13 @@ def test_settings_window_can_be_used_from_the_keyboard(qapp, tmp_path):
         assert window.focusWidget() is cards[0]
         cards[1].setFocus()
         QTest.keyClick(cards[1], Qt.Key.Key_Space)
-        assert engine.mixer.skin == list(themes.SKINS)[1]
+        assert engine.mixer.accent == cards[1].key
+        tiles = list(window.appearance.tiles.values())
+        tiles[0].setFocus()
+        QTest.keyClick(tiles[0], Qt.Key.Key_Down)
+        assert window.focusWidget() is tiles[4]
+        QTest.keyClick(tiles[4], Qt.Key.Key_Space)
+        assert engine.mixer.readout_mode == "each" or engine.mixer.readout_all == tiles[4].letter
         assert window.sections.accessibleName() == "Settings sections"
     finally:
         win.shutdown()

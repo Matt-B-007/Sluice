@@ -6,9 +6,8 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QCheckBox, QRadioButton  # noqa: E402
+from PySide6.QtWidgets import QRadioButton  # noqa: E402
 
-from sluice import themes  # noqa: E402
 from sluice.audio_io import NullIO  # noqa: E402
 from sluice.backend import MockSystem  # noqa: E402
 from sluice.engine import Engine  # noqa: E402
@@ -83,13 +82,14 @@ def test_the_settings_window_has_five_sections_and_opens_from_the_gear(qapp, tmp
 
 
 def test_every_setting_in_the_window_is_bound_to_the_action_the_menus_use(qapp, tmp_path):
+    """0.14.0: the skin colours switch and the layouts went with the skins; the rest is bound as before, and the accent the
+    window picks is the one the menu ticks."""
     win, engine = make(qapp, tmp_path)
     try:
         win.open_settings()
         window = win.settings_window
         actions = (
-            [win.skin_colors_action, win.reduce_action, win.launcher_action, win.auto_update_action]
-            + list(win.layout_actions.values())
+            [win.reduce_action, win.launcher_action, win.auto_update_action]
             + list(win.buffer_actions.values())
             + list(win.autostart_actions.values())
             + list(win.close_actions.values())
@@ -100,37 +100,14 @@ def test_every_setting_in_the_window_is_bound_to_the_action_the_menus_use(qapp, 
         assert isinstance(buffer.button, QRadioButton)
         buffer.button.click()
         assert engine.mixer.buffer_frames == 1024 and buffer.button.isChecked()
-        rows = next(i for i in window.bound if i.action is win.layout_actions["rows"])
-        rows.button.click()
-        qapp.processEvents()
-        assert engine.mixer.layout == "rows"
-        win.choose_skin("tile")
-        window.sections.setCurrentRow(SECTIONS.index("Appearance"))  # (0.13.1: Settings opens on General)
+        window.sections.setCurrentRow(SECTIONS.index("Appearance"))
         window.refresh()
-        colours = next(i for i in window.bound if i.action is win.skin_colors_action)
-        assert (
-            isinstance(colours.button, QCheckBox) and colours.button.isVisible() and not colours.button.isChecked()
-        )  # (off: 0.13.1)
-        colours.button.click()
-        assert engine.mixer.skin_colors is True
-    finally:
-        win.shutdown()
-
-
-def test_picking_a_look_card_changes_the_look_and_the_pictures_follow_the_theme(qapp, tmp_path):
-    win, engine = make(qapp, tmp_path)
-    try:
-        win.open_settings("Themes and skins")
-        window = win.settings_window
-        window.skin_cards["tile"].click()
+        window.appearance.accent_buttons["toxic"].click()
         qapp.processEvents()
-        assert engine.mixer.skin == "tile" and window.skin_cards["tile"].isChecked()
-        assert not window.skin_cards["calm"].isChecked()
-        before = window.skin_cards["calm"].picture.pixmap().toImage()
-        win.choose_theme("light")
-        assert window.skin_cards["calm"].picture.pixmap().toImage() != before
-        assert window.theme_button.text().startswith(themes.BUILT_IN["light"].name)
-        assert window.theme_button.menu() is win.theme_menu  # import, export and remove live there
+        assert engine.mixer.accent == "toxic" and win.accent_actions["toxic"].isChecked()
+        win.accent_actions["arc"].trigger()
+        window.refresh()
+        assert window.appearance.accent_buttons["arc"].isChecked() and not window.appearance.accent_buttons["toxic"].isChecked()
     finally:
         win.shutdown()
 
@@ -144,28 +121,3 @@ def test_the_main_menu_has_a_settings_item_with_a_shortcut(qapp, tmp_path):
         assert win.settings_window.isVisible()
     finally:
         win.shutdown()
-
-
-def test_the_settings_window_looks_the_same_in_every_skin(qapp, tmp_path):
-    from PySide6.QtWidgets import QLabel, QPushButton
-
-    seen = {}
-    for skin in themes.SKINS:
-        win, _ = make(qapp, tmp_path, skin)
-        try:
-            win.open_settings()
-            qapp.processEvents()
-            window = win.settings_window
-            heading = next(w for w in window.findChildren(QLabel) if w.objectName() == "settingsheading")
-            close = next(b for b in window.findChildren(QPushButton) if b.text() == "Close")
-            card = window.skin_cards[skin]
-            seen[skin] = (
-                heading.fontInfo().pixelSize(),
-                heading.fontInfo().bold(),
-                close.sizeHint().height(),
-                window.sections.font().pixelSize() if window.sections.font().pixelSize() > 0 else heading.font().pointSize(),
-                card.size().toTuple(),
-            )
-        finally:
-            win.shutdown()
-    assert len(set(seen.values())) == 1, seen

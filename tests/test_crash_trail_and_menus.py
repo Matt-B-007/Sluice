@@ -210,12 +210,14 @@ def test_the_update_items_sit_together_in_settings(window):
     assert not [a for a in help_menu.actions() if "update" in a.text().lower() and "new in" not in a.text().lower()]
 
 
-def test_theme_is_in_the_window_group_and_open_folder_is_in_file(window):
+def test_appearance_is_in_the_window_group_and_open_folder_is_in_file(window):
+    """0.14.0: the themes went, so the Window group has Appearance (accent and dial readout) and Open folder has no Themes."""
     names = {m.title().replace("&", ""): m for m in window.action_groups}
-    assert "Theme" in [a.text().replace("&", "") for a in names["Window"].actions()]
-    assert "Theme" not in [a.text().replace("&", "") for a in names["Settings"].actions()]
+    window_items = [a.text().replace("&", "") for a in names["Window"].actions()]
+    assert "Appearance" in window_items and "Accent colour" in window_items and "Theme" not in window_items
+    assert "Appearance" not in [a.text().replace("&", "") for a in names["Settings"].actions()]
     folders = next(a.menu() for a in names["File"].actions() if a.text().replace("&", "") == "Open folder")
-    assert [a.text().replace("&", "") for a in folders.actions()] == ["Settings", "Logs", "Themes"]
+    assert [a.text().replace("&", "") for a in folders.actions()] == ["Settings", "Logs"]
 
 
 def test_a_dots_ending_means_a_dialog_and_toggles_have_none(window):

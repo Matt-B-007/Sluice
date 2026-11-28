@@ -2,8 +2,7 @@
 """The Settings window (0.11.5; 0.11.7 redrawn in the ☰ panel's design: grouped rows, switches, an icon per section): everything that
 is chosen once and then left alone, in six sections, opened by the ⚙ button beside the ☰ button in the top bar.
 
-- Themes and skins: the skin (how things are shaped and drawn; a live picture of each, in the theme in use), the theme (the colours),
-  the skin's own colours, reduce effects, the layout, and the desktop widgets' own skin and theme
+- Appearance (0.14.0): the accent colour, the dial readout, Reduce effects and how levels are shown
 - Audio: the audio buffer
 - Startup and background: starting at login, what closing the window does, the applications menu entry
 - Controllers: MIDI controllers and Stream Deck
@@ -20,10 +19,8 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QAbstractButton,
     QButtonGroup,
-    QComboBox,
     QDialog,
     QFrame,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -50,33 +47,6 @@ def _heading(text: str) -> QLabel:
     label = QLabel(text)
     label.setObjectName("settingsheading")
     return label
-
-
-class PickerButton(QPushButton):
-    """0.13.1-beta.3: a button that opens a list: its text 16 px from the left edge and a drawn chevron 14 px from the right.
-    (Qt's style sheets ignore a button's padding once it has both an icon and ``text-align``, so "Dark" sat on the border.)"""
-
-    def paintEvent(self, _event) -> None:  # noqa: N802
-        from PySide6.QtGui import QPainter
-        from PySide6.QtWidgets import QStyle, QStyleOptionButton
-
-        option = QStyleOptionButton()
-        self.initStyleOption(option)
-        text, option.text = option.text, ""
-        option.icon = type(option.icon)()
-        p = QPainter(self)
-        self.style().drawControl(QStyle.ControlElement.CE_PushButton, option, p, self)
-        room = self.rect().adjusted(16, 0, -14 - 14 - 8, 0)
-        p.setPen(self.palette().buttonText().color())
-        p.drawText(
-            room,
-            int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-            self.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, room.width()),
-        )
-        icons.icon("chevron_down", themes.color("text_dim"), 14).paint(
-            p, self.width() - 14 - 14, (self.height() - 14) // 2, 14, 14
-        )
-        p.end()
 
 
 class WrapLabel(QLabel):
@@ -125,51 +95,6 @@ class _Bound:
             self.name.setText(plain(self.action.text(), keep_dots=True))
         if self.row is not None:
             self.row.setVisible(self.action.isVisible())
-
-
-class SkinCard(QPushButton):
-    """A look as a picture in the colours of the theme in use; click it to use that look."""
-
-    def __init__(self, skin_id: str) -> None:
-        super().__init__()
-        self.skin_id = skin_id
-        self.setObjectName("lookcard")
-        self.setCheckable(True)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setAccessibleName(f"{themes.SKINS[skin_id]} skin")
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.picture = QLabel()
-        self.picture.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.caption = QLabel(themes.SKINS[skin_id])
-        self.caption.setObjectName("lookname")
-        self.caption.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        box = QVBoxLayout(self)
-        box.setContentsMargins(8, 8, 8, 8)
-        box.setSpacing(6)
-        box.addWidget(self.picture)
-        box.addWidget(self.caption, 0, Qt.AlignmentFlag.AlignHCenter)
-        from .ui_skins import H, W
-
-        self.setFixedSize(W + 16, H + 44)
-
-    def keyPressEvent(self, event) -> None:
-        """The arrow keys move between the skin cards (0.11.6), like a row of radio buttons; Space or Enter picks one."""
-        step = {Qt.Key.Key_Right: 1, Qt.Key.Key_Down: 1, Qt.Key.Key_Left: -1, Qt.Key.Key_Up: -1}.get(event.key())
-        if step is None:
-            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-                self.click()
-                return
-            super().keyPressEvent(event)
-            return
-        cards = [c for c in (self.parentWidget().findChildren(SkinCard) if self.parentWidget() else []) if c.isVisible()]
-        if self in cards:
-            cards[(cards.index(self) + step) % len(cards)].setFocus(Qt.FocusReason.TabFocusReason)
-
-    def show_preview(self, theme) -> None:
-        from .ui_skins import BLURBS, draw_preview
-
-        self.picture.setPixmap(draw_preview(self.skin_id, themes.skin_colors(theme, self.skin_id), self.devicePixelRatioF()))
-        self.setToolTip(BLURBS.get(self.skin_id, ""))
 
 
 class SettingsWindow(QDialog):
@@ -261,6 +186,8 @@ class SettingsWindow(QDialog):
 
     def _row(self, group: QVBoxLayout, name: str, control: QWidget = None, hint: str = "") -> tuple:
         """One row: a name (and a hint under it) on the left, a control on the right. Returns (row, name label)."""
+        if isinstance(control, QAbstractButton) and not control.toolTip():  # 0.14.0-beta.2: every button says what it does
+            control.setToolTip(name + (f": {hint}" if hint else ""))
         row = QFrame()
         row.setObjectName("settingsrow")
         row.setProperty("first", group.count() == 0)
@@ -337,54 +264,22 @@ class SettingsWindow(QDialog):
         return button
 
     def _appearance(self, column: QVBoxLayout) -> None:
+        """0.14.0: the console is the only look; its choices are the accent colour and the readout under each dial."""
+        from .ui_appearance import AppearancePicker
+
         w = self.window_
-        column.addWidget(_heading("Skin"))
+        self.appearance = AppearancePicker(w)
+        column.addWidget(_heading("Accent"))
         column.addWidget(
-            _note(
-                "How the window and the desktop widgets are shaped and drawn. Each picture is drawn in the theme you are using."
-            )
+            _note("Highlights, selections, the grid and the panel edges. Listen stays blue, Broadcast orange and mute red.")
         )
-        grid = QGridLayout()
-        grid.setSpacing(12)
-        self.skin_cards = {}
-        for index, skin_id in enumerate(themes.SKINS):
-            card = SkinCard(skin_id)
-            card.clicked.connect(lambda _c=False, skin_id=skin_id: self._choose_skin(skin_id))
-            grid.addWidget(card, index // 2, index % 2)
-            self.skin_cards[skin_id] = card
-        holder = QHBoxLayout()
-        holder.addLayout(grid)
-        holder.addStretch(1)
-        column.addLayout(holder)
-        window = self._group(column, "Window")
-        self.theme_button = PickerButton()
-        self.theme_button.setObjectName("themepicker")
-        self.theme_button.setMenu(w.theme_menu)
-        self.theme_button.setAccessibleName("Theme")
-        self.theme_button.setMinimumWidth(200)
-        self._row(window, "Theme", self.theme_button, "The colours, in any skin. Import, export or remove themes from its menu.")
-        self._bind(window, w.skin_colors_action)
+        column.addWidget(self.appearance.accent_row)
+        column.addWidget(_heading("Dial readout"))
+        column.addWidget(_note("The small live display under the number in every dial in the main window."))
+        column.addWidget(self.appearance.readout_area)
+        window = self._group(column, "Motion")
         self._bind(window, w.reduce_action)
-        layout = self._group(column, "Layout")
-        group = QButtonGroup(self)
-        for action in w.layout_actions.values():
-            self._bind(layout, action, group)
         self._levels(column)
-        widgets = self._group(
-            column,
-            "Desktop widgets",
-            "The widgets you keep on the desktop can have a skin and a theme of their "
-            "own, for example Tile widgets with the window in Calm.",
-        )
-        self.widget_skin = QComboBox()
-        self.widget_skin.setAccessibleName("Desktop widgets' skin")
-        self.widget_skin.activated.connect(self._widget_skin_chosen)
-        self.widget_theme = QComboBox()
-        self.widget_theme.setAccessibleName("Desktop widgets' theme")
-        self.widget_theme.activated.connect(self._widget_theme_chosen)
-        for label, combo in (("Skin", self.widget_skin), ("Theme", self.widget_theme)):
-            combo.setMinimumWidth(200)
-            self._row(widgets, label, combo)
 
     def _levels(self, column: QVBoxLayout) -> None:
         """0.12.3: dB, percent or both."""
@@ -605,6 +500,7 @@ class SettingsWindow(QDialog):
             command.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             copy = QPushButton("Copy")
             copy.setAccessibleName(f"Copy the command for {result.part.name}")
+            copy.setToolTip(f"Copy the command that installs {result.part.name}, to paste into a terminal")
             copy.clicked.connect(lambda _checked=False, c=result.command, b=copy: self._copy_command(c, b))
             text_box.addSpacing(4)
             text_box.addWidget(command)
@@ -687,7 +583,7 @@ class SettingsWindow(QDialog):
         folders = QPushButton("Open…")
         folders.setMenu(w.folders_menu)
         folders.setAccessibleName("Open folder")
-        self._row(group, "Open folder", folders, "Settings, logs and themes.")
+        self._row(group, "Open folder", folders, "Your settings and the logs.")
         reset = self._group(column, "Start again")
         self._action_button(
             reset,
@@ -698,36 +594,6 @@ class SettingsWindow(QDialog):
         )
 
     # ------------------------------------------------------------------ keeping it up to date
-    def _choose_skin(self, skin_id: str) -> None:
-        self.window_.choose_skin(skin_id)
-        self.refresh()
-
-    def _widget_skin_chosen(self, index: int) -> None:
-        self.window_.set_widget_dress(skin=self.widget_skin.itemData(index) or "")
-
-    def _widget_theme_chosen(self, index: int) -> None:
-        self.window_.set_widget_dress(theme=self.widget_theme.itemData(index) or "")
-
-    def _fill_widget_choices(self) -> None:
-        """The skins and themes the desktop widgets can have, "Same as the window" first, with the one in use chosen."""
-        w = self.window_
-        mixer = w.engine.mixer
-        skins = [("Same as the window", "")] + [(name, skin_id) for skin_id, name in themes.SKINS.items()]
-        choices = [("Same as the window", "")] + [(t.name, t.id) for t in themes.BUILT_IN.values()]
-        choices.append((themes.SYSTEM_LABEL, themes.SYSTEM))
-        choices += [(t.name, t.id) for t in themes.custom_themes(w._themes_folder())]
-        for combo, items, chosen in (
-            (self.widget_skin, skins, mixer.widget_skin),
-            (self.widget_theme, choices, mixer.widget_theme),
-        ):
-            combo.blockSignals(True)
-            combo.clear()
-            for label, data in items:
-                combo.addItem(label, data)
-            index = combo.findData(chosen)
-            combo.setCurrentIndex(index if index >= 0 else 0)
-            combo.blockSignals(False)
-
     def refresh(self) -> None:
         """Show the real state of every setting (the window's own refreshers bring the actions up to date first)."""
         w = self.window_
@@ -736,17 +602,14 @@ class SettingsWindow(QDialog):
         w._refresh_buffer_menu()
         w._refresh_view_menu()
         w._show_layout_choice()
-        theme = w.current_theme()
-        skin = themes.valid_skin(w.engine.mixer.skin)
-        for skin_id, card in self.skin_cards.items():
-            card.blockSignals(True)
-            card.setChecked(skin_id == skin)
-            card.blockSignals(False)
-            card.show_preview(theme)
-        self.theme_button.setText(theme.name)
-        self._fill_widget_choices()
+        self.appearance.refresh()
         for item in self.bound:
             item.refresh()
+        for button in self.findChildren(
+            QAbstractButton
+        ):  # 0.14.0-beta.2: a tooltip on every control (the choices say it in full)
+            if not button.toolTip():
+                button.setToolTip(plain(button.accessibleName() or button.text()))
         self.no_tray.setVisible(w.no_tray_note.isVisible())
         rollback = w.rollback_action
         self.rollback_button.setEnabled(rollback.isEnabled())

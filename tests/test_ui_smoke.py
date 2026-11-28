@@ -547,15 +547,14 @@ def test_menu_bar_has_the_usual_menus_in_the_usual_order(ui):
         "Which versions",
     ]
     assert _texts(_menu(win, "Window")) == [
-        "Layout",
-        "Columns (a card for each channel)",
-        "Rows (a line for each channel)",
-        "Compact list (for a second screen)",
+        "Dials",  # 0.14.0: the console's choices take the place of the layouts, skins and themes
+        "Listen dials only",
+        "Broadcast dials only",
+        "Both (every mix)",
         "Show levels as",
-        "Themes and skins",
-        "Skin",
-        "Theme",
-        "Skin's own colours on Dark and Light",
+        "Appearance",
+        "Accent colour",
+        "Dial readout…",
         "Reduce effects",
         "Desktop",
         "Desktop widgets",
@@ -1127,12 +1126,18 @@ def test_the_tray_menu_shows_mutes_and_quits(ui, tray):
     from PySide6.QtWidgets import QSystemTrayIcon
 
     win.isActiveWindow = lambda: True
-    win._on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger)  # a click while it is in front hides it
-    assert not win.isVisible()
+    # 0.14.0: a click opens the tray popover (and a second click closes it); a double-click shows or hides the window
     win._on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger)
+    popover = win._popover
+    assert popover.isVisible() and win.isVisible()
+    win._on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger)
+    assert not popover.isVisible()
+    win._on_tray_activated(QSystemTrayIcon.ActivationReason.DoubleClick)  # while it is in front: hides it
+    assert not win.isVisible()
+    win._on_tray_activated(QSystemTrayIcon.ActivationReason.DoubleClick)
     assert win.isVisible()
     win._on_tray_activated(QSystemTrayIcon.ActivationReason.Context)  # a right-click is for the menu only
-    assert win.isVisible()
+    assert win.isVisible() and not popover.isVisible()
 
 
 def test_without_a_system_tray_the_window_falls_back_to_the_taskbar(ui):

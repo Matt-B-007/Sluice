@@ -185,9 +185,7 @@ def test_a_channel_widget_changes_levels_and_mutes_in_every_mix(qapp, tmp_path):
         before = engine.mixer.channel("game").levels[engine.mixer.mixes[1].id]
         widget.wheelEvent(event)
         assert engine.mixer.channel("game").levels[engine.mixer.mixes[1].id] == before + 1.0
-        for skin in ("calm", "nexus", "tile", "glass"):  # it is drawn in every look
-            win.choose_skin(skin)
-            widget.grab()
+        widget.grab()  # (0.14.0-beta.2: one look)
     finally:
         win.shutdown()
 

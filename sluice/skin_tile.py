@@ -4,7 +4,7 @@ edge (its skirt) and a soft shadow under it. Sliders run in grooves pressed into
 on (muted, linked) looks pushed in. Colour marks two things only: the channel's identity (the tint of its icon well) and the live
 signal in its grooves.
 
-The tiles themselves are in ``ui_tile``; this module holds the colours and the style sheet rules that go after the Calm sheet.
+This module holds the colours and the style sheet rules that go after the Calm sheet.
 
 Part of the Look setting (Settings > Appearance). With Skin's own colours on (the default), the built-in themes show the look's own keys:
 white keys on a silver tray for Light and Paper, graphite keys on a black tray for the dark ones. Off, or with High contrast or an

@@ -25,7 +25,6 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
-    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -38,18 +37,16 @@ from . import (
     rawmic,
     report,
     update_install,
-    sizing,
     themes,
     ui_icons as icons,
     update_check,
     whatsnew,
 )
 from .engine import Engine
-from .flow import FlowLayout, OverlapLayout
-from .model import Channel, list_backups, Mixer, RECORDING, STREAM
+from .model import list_backups, Mixer, RECORDING, STREAM
 from .ui_base import (
+    MIN_SIZE,
     _icon_button,
-    _is_tile,
     _label,
     AUTO_UPDATE_DELAY_MS,
     AUTOSAVE_MS,
@@ -59,22 +56,14 @@ from .ui_base import (
     DISCORD_URL,
     ElidedLabel,
     FIRST_RUN_WIDTH,
-    LAYOUTS,
-    MIX_HEADINGS,
-    MIX_TAGS,
     PROJECT_URL,
-    ROW_CELL_MIN,
-    ROW_NAME_WIDTH,
-    ROW_TOOLS_WIDTH,
-    TILE_GAP,
     TOP_BAR_GAP,
     TOP_BAR_HEIGHT,
 )
 from .ui_channel import AppsBar, ChannelStrip
 from .ui_widgets import DesktopWidgetManager
 from .ui_menus import MenusMixin
-from .ui_mini import MiniStrip
-from .ui_mix import MixHeading, MixStrip
+from .ui_mix import MixStrip
 from .ui_themes import ThemesMixin
 from .ui_tray import TrayMixin
 from .ui_updating import _UpdateBridge, UpdatingMixin
@@ -132,10 +121,10 @@ class FirstRun(QFrame):
             (
                 "4",
                 "Make it look like yours",
-                "Two skins (Calm and Tile) and seven themes. See them side by side in Settings, now or later.",
-                "See the skins",
+                "Six accent colours and sixteen live readouts for the dials. Try them in Settings, now or later.",
+                "Choose the look",
                 False,
-                window.compare_skins,
+                lambda: window.open_settings("Appearance"),
             ),
         )
         for number, name, text, button_text, primary, slot in steps:
@@ -173,6 +162,13 @@ class FirstRun(QFrame):
         self.demo_link.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         self.demo_link.linkActivated.connect(lambda _href: window.first_run_demo())
         layout.addWidget(self.demo_link)
+
+
+class TopBarPlan:
+    """How much of the top bar is shown: "roomy", "standard" or "compact" (0.14.0-beta.2)."""
+
+    def __init__(self, step: str) -> None:
+        self.step = step
 
 
 class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow):
@@ -258,7 +254,6 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self._relayouts = 0
         self._plan_ready = False
         self._told = set()  # one-time notes already shown this session
-        self.layout_mode, self._dock = "columns", "right"
         self._refresh_plan()
         self._build_content()
 
@@ -295,7 +290,9 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
 
         self.suspend_watcher = SuspendWatcher(self) if is_wayland() else None  # 0.11.7: minimize into the tray on Wayland too
         self._update_tray()  # the tray icon is there from the start if Sluice is set to run in the tray
-        self.setMinimumSize(360, 300)  # smaller than the cards need: the compact list takes over below that (see sizing.py)
+        self.setMinimumSize(
+            *MIN_SIZE
+        )  # 0.14.0-beta.2: the console's you band, two channel cards and Master out (no compact list now)
         self._relayout_timer = QTimer(self)
         self._relayout_timer.setSingleShot(True)
         self._relayout_timer.setInterval(0)
@@ -306,7 +303,7 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         report.set_window_source(self._report_info)
         self.meter_timer = QTimer(self)
         self.meter_timer.timeout.connect(self._update_meters)
-        self.meter_timer.start(16)  # 0.12.3: 60 a second
+        self.meter_timer.start(33)  # 0.14.0-beta.2: 30 a second (see _meter_interval)
         self._meter_slow = 1.0
         self.engine_timer = QTimer(self)
         self.engine_timer.timeout.connect(self._tick_engine)
@@ -333,8 +330,10 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self.settings_button = _icon_button("gear", "Settings (Ctrl+,)", 40)  # 0.13.1: at the top right (House Standard)
         self.settings_button.setAccessibleName("Settings")
         self.settings_button.clicked.connect(lambda _c=False: self.open_settings())
-        name = QLabel("Sluice")
+        name = QLabel("SLUICE")
         name.setObjectName("appname")
+        name.setAccessibleName("Sluice")
+        name.setStyleSheet("font-family: 'Chakra Petch'; font-size: 17px; font-weight: 700; letter-spacing: 4px;")
         self.app_name = name
         row.addWidget(name)
         demo = "Demo" in self.engine.io.label
@@ -344,25 +343,22 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         row.addWidget(self.live_chip)
         row.addStretch(1)
 
-        self.layout_frame = QFrame()
-        self.layout_frame.setObjectName("segmented")
-        segments = QHBoxLayout(self.layout_frame)
-        segments.setContentsMargins(4, 4, 4, 4)
-        segments.setSpacing(4)
-        self.layout_buttons = {}
-        for key, text, tip in (
-            ("columns", "Columns", "A card for each channel, faders standing up (Ctrl+1)"),
-            ("rows", "Rows", "A line for each channel, sliders lying down (Ctrl+2)"),
+        from . import ui_hud
+
+        self.console_focus = self.engine.mixer.console_focus  # 0.14.0-beta.2: remembered (beta.1 always started on Both)
+        self.layout_frame = ui_hud.Segmented(
+            [("monitor", "Listen", ui_hud.LISTEN), ("stream", "Broadcast", ui_hud.CAST), ("both", "Both", ui_hud.TEXT2)],
+            self.console_focus,
+        )
+        self.layout_frame.setToolTip("Show the dials for Listen, Broadcast or both (Ctrl+1, Ctrl+2, Ctrl+3)")
+        for key, tip in (
+            ("monitor", "Show only the Listen dials (Ctrl+1)"),
+            ("stream", "Show only the Broadcast dials (Ctrl+2)"),
+            ("both", "Show the dials for every mix (Ctrl+3)"),
         ):
-            button = QPushButton(text)
-            button.setObjectName("segment")
-            button.setCheckable(True)
-            button.setToolTip(tip)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setAccessibleName(f"{text} layout")
-            button.clicked.connect(lambda _c=False, key=key: self.set_layout(key))
-            segments.addWidget(button)
-            self.layout_buttons[key] = button
+            self.layout_frame.buttons[key].setToolTip(tip)
+        self.layout_frame.chosen.connect(self.set_focus_mix)
+        self.layout_buttons = {}
         row.addWidget(self.layout_frame)
 
         self.apps_button_holder = QHBoxLayout()
@@ -455,34 +451,23 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self.apps_bar.refresh()
 
     def _refresh_plan(self) -> bool:
-        """Work out how the window should be arranged at its size now; True when the cards have to be rebuilt for it."""
-        size = self._plan_size
-        plan = sizing.plan_for(
-            size.width(),
-            size.height(),
-            self.engine.mixer.layout,
-            themes.current_skin(),
-            self._plan,
-            mixes=len(self.engine.mixer.mixes),
-        )
-        changed = self._plan is None or (plan.mode, plan.dock) != (self._plan.mode, self._plan.dock)
-        self._plan = plan
-        self.layout_mode, self._dock = plan.mode, plan.dock
-        return changed
+        """0.14.0-beta.2: how much of the top bar fits at this width (the console arranges its own cards; the old layout planner,
+        which chose between Columns, Rows and the compact list, is gone)."""
+        width = self._plan_size.width()
+        step = "roomy" if width >= 1800 else "standard" if width >= 1400 else "compact"
+        self._plan = TopBarPlan(step)
+        return False
 
     def _apply_step(self) -> None:
         """Show as much of the top bar as the width allows (the same few controls, in the same places, only fewer of them)."""
         if not hasattr(self, "live_chip") or self._plan is None:
             return
-        step = self._plan.step
-        compact, mini = step in ("compact", "mini"), step == "mini"
+        compact = self._plan.step == "compact"
         self.live_chip.setVisible(not compact)
         self.rate_label.setVisible(not compact)
         self.status_divider.setVisible(not compact)
-        self.apps_bar.setVisible(step in ("roomy", "standard"))
-        self.app_name.setVisible(not mini)
-        self.layout_frame.setVisible(not mini)
-        self._outer.setContentsMargins(*self._margins_for(step))
+        self.apps_bar.setVisible(not compact)  # (the Add channel card lists the same apps)
+        self._outer.setContentsMargins(*self._margins_for(self._plan.step))
 
     def _margins_for(self, step: str) -> tuple:
         return {"roomy": (24, 24, 24, 8), "standard": (24, 24, 24, 8), "compact": (16, 16, 16, 6), "mini": (10, 10, 10, 6)}[step]
@@ -507,6 +492,14 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             parts.append(f"{name:<18}x={top.x()} y={top.y()} {widget.width()}x{widget.height()}")
 
         where("top bar", getattr(self, "top_bar", None))
+        console = getattr(self, "console", None)
+        if console is not None:  # 0.14.0: the console is the channel area
+            where("you band", console.you)
+            where("channel area", console.scroll)
+            for card in console.cards[:12]:
+                where(f"card {card.strip.channel.id}", card)
+            where("master", console.master)
+            where("add channel", console.add_card)
         scroll = getattr(self, "channel_scroll", None)
         where("channel area", scroll)
         if scroll is not None and scroll.isVisible():
@@ -519,8 +512,6 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             where(f"card {strip.channel.id}", strip)
         for strip in self.mix_strips:
             where(f"mix {strip.mix.id}", strip)
-        if getattr(self, "mini", None) is not None:
-            where("compact list", self.mini)
         return {
             "width": self.width(),
             "height": self.height(),
@@ -528,33 +519,48 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             "screen": f"{geometry.width()}x{geometry.height()}" if geometry is not None else "unknown",
             "scale": f"{screen.devicePixelRatio():g}" if screen is not None else "?",
             "step": plan.step if plan else "?",
-            "mode": plan.mode if plan else "?",
-            "dock": plan.dock if plan else "?",
-            "chosen": self._chosen_layout(),
             "relayouts": self._relayouts,
-            "skin_colors": bool(self.engine.mixer.skin_colors),
+            "console": self._console_summary(),
             "widgets": self._widgets_summary(),
             "minimize": self.minimize_detection(),
             "layout": "\n".join(parts),
         }
 
-    def _relayout(self) -> None:
-        """After the window changed size: arrange it for the new size (rebuilding the cards only if the arrangement changed)."""
-        was_mini = self.layout_mode == "mini"
-        changed = self._refresh_plan()
-        self._apply_step()
-        if changed:
-            if self.layout_mode == "mini" and not was_mini and "mini" not in self._told:
-                self._told.add("mini")
-                self.say("The window is small, so Sluice shows a compact list. Make the window larger for the full cards.")
-            self._relayouts += 1
-            self._build_content()
-            self._show_layout_choice()
-            self.sync_from_model()
+    def _console_summary(self) -> str:
+        """0.14.0: how the console is arranged and dressed, for the bug report."""
+        console = getattr(self, "console", None)
+        mixer = self.engine.mixer
+        if console is None:
+            return "not built"
+        shown = console.shown_mixes()
+        return (
+            f"{getattr(console, '_columns', '?')} columns of {len(console.cards)} channel cards, "
+            f"{console.dial_size(len(shown))} px dials for {', '.join(m.label for m in shown) or 'no mix'}; "
+            f"accent {mixer.accent}, readouts {mixer.readout_mode}"
+            f"{' (' + mixer.readout_all + ')' if mixer.readout_mode == 'all' else ''}"
+            f"{', effects reduced' if mixer.reduce_effects else ''}"
+        )
 
-    def _build_mini(self) -> None:
-        """The compact list, for a window too small for the cards. The cards still exist, hidden, so the
-        tray, the controllers and the bug report see the same window; the list drives the same engine calls."""
+    def _relayout(self) -> None:
+        """After the window changed size: show as much of the top bar as fits (the console arranges its own cards)."""
+        before = self._plan.step if self._plan else None
+        self._refresh_plan()
+        self._apply_step()
+        if self._plan.step != before:
+            self._relayouts += 1
+
+    def _build_content(self) -> None:
+        """0.14.0: the console (ui_console), the only layout. The channel and mix cards of before stay alive, hidden, so the menus,
+        the controllers, the desktop widgets and the bug report keep working as they did; the console drives the same engine calls."""
+        for strip in list(getattr(self, "strips", [])) + list(getattr(self, "mix_strips", [])):
+            strip.hide()
+            strip.deleteLater()
+        self.strips, self.mix_strips = [], []
+        while self.content_layout.count():
+            item = self.content_layout.takeAt(0)
+            if item.widget():
+                item.widget().hide()
+                item.widget().deleteLater()
         engine = self.engine
         self.mix_strips = [
             MixStrip(
@@ -566,176 +572,17 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             )
             for m in engine.mixer.mixes
         ]
-        self.add_mix_button = next((s.add_button for s in self.mix_strips if s.add_button is not None), None)
         for strip in self.mix_strips:
-            if strip.combo:
-                strip.combo.about_to_show.connect(self._on_popup)
+            strip.setParent(self)  # hidden, but its window() is this window, so what it says reaches the status line
+            strip.hide()
+        self.add_mix_button = next((s.add_button for s in self.mix_strips if s.add_button is not None), None)
         self.channels_row = None
-        self.mini = MiniStrip(self, tile=themes.current_skin() == "tile")
-        self.channels_widget = self.mini
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setWidget(self.mini)
-        self.channel_scroll = scroll
-        self.content_layout.addWidget(scroll)
-        self.rebuild_channels()
-        self.repopulate_devices()
-        self.refresh_theme_widgets()
+        self.channels_widget = None
+        self.channel_scroll = None
+        from .ui_console import ConsoleView
 
-    def _rebuild_mini(self) -> None:
-        for strip in getattr(self, "_mini_hidden", []):
-            strip.deleteLater()
-        self.first_run = None
-        self.strips = [ChannelStrip(c, self.engine, self, rows=False) for c in self.engine.mixer.channels]
-        self._mini_hidden = list(self.strips) + list(self.mix_strips)
-        for strip in self.strips:
-            strip.refresh_sources()
-        self.mini.rebuild()
-        self.refresh_theme_widgets()
-
-    def _build_content(self) -> None:
-        """The channels and the two master cards, in the chosen layout. Rebuilt when the layout is switched."""
-        for strip in getattr(self, "_mini_hidden", []):
-            strip.deleteLater()  # the hidden cards behind the compact list, from before
-        self._mini_hidden = []
-        self.mini = None
-        while self.content_layout.count():
-            item = self.content_layout.takeAt(0)
-            if item.widget():
-                item.widget().hide()
-                item.widget().deleteLater()
-        if self.layout_mode == "mini":
-            self._build_mini()
-            return
-        rows = self.layout_mode == "rows"
-        tray = _is_tile() and not rows
-        bottom = self._dock == "bottom"
-        tile_keys = (
-            _is_tile() and not rows
-        )  # Listen and Broadcast as short keys, stacked beside the tiles or side by side below them
-        if tile_keys:
-            from .ui_tile import MIX_KEY_OVERLAP  # here: ui_tile imports the channel cards, which import this module
-        self.mix_strips = [
-            MixStrip(
-                m,
-                self.engine,
-                self.toggle_recording_mix if m.id == RECORDING else None,
-                self.toggle_recording_mix if m.id == STREAM and not self.engine.mixer.has_recording_mix else None,
-                rows=rows or (bottom and not tile_keys),
-            )
-            for m in self.engine.mixer.mixes
-        ]
-        self.add_mix_button = next((s.add_button for s in self.mix_strips if s.add_button is not None), None)
-        for strip in self.mix_strips:
-            if strip.combo:
-                strip.combo.about_to_show.connect(self._on_popup)
-        # Calm: the floor paints each card's soft shadow.
-        floored = themes.current_skin() == "calm" and not rows  # the cards sit on a CardFloor
-        if tray:  # the Tile look's keys sit in a tray
-            from .ui_tile_paint import TileTray
-
-            self.channels_widget = TileTray()
-        elif floored:
-            from .ui_nexus import CardFloor
-
-            self.channels_widget = CardFloor(soft=True)
-        else:
-            from .ui_nexus import GridFloor
-
-            self.channels_widget = GridFloor()
-        page = QHBoxLayout()
-        page.setContentsMargins(0, 0, 0, 0)
-        page.setSpacing((8 if tray else 24))
-        if rows:
-            self.channels_row = QVBoxLayout(self.channels_widget)
-            self.channels_row.setContentsMargins(0, 0, 8, 0)
-            self.channels_row.setSpacing(16)
-            scroll = QScrollArea()
-        else:
-            # The cards wrap onto new lines as the window narrows. A tile keeps room round itself for its shadows, so the tiles
-            # overlap by that room: 28 px of tray shows between two keys.
-            self.channels_row = FlowLayout(self.channels_widget, (TILE_GAP if tray else 24 if floored else 16))
-            self.channels_row.setContentsMargins(*((10, 18, 10, 20) if tray else (14, 14, 14, 26) if floored else (0, 0, 8, 8)))
-            scroll = QScrollArea()
-            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setWidget(self.channels_widget)
-        self.channel_scroll = scroll
-        if rows:
-            left = QVBoxLayout()
-            left.setSpacing(16)
-            left.addWidget(self._row_headings())
-            left.addWidget(scroll, 1)
-            page.addLayout(left, 1)
-            if bottom:
-                masters = QHBoxLayout()
-                masters.setSpacing(16)
-                for strip in self.mix_strips:
-                    masters.addWidget(strip, 1)
-                masters.setContentsMargins(0, 0, 0, 0)
-            else:
-                masters = QVBoxLayout()
-                masters.setSpacing(16)
-                for strip in self.mix_strips:
-                    masters.addWidget(strip)
-                masters.addStretch(1)  # 0.13.1-beta.3: each card as tall as it needs (stretched, each had an empty band inside)
-                holder = QWidget()
-                holder.setFixedWidth(304)
-                holder.setLayout(masters)
-                masters.setContentsMargins(0, 0, 0, 0)
-                page.addWidget(holder)
-        elif bottom:
-            page.addWidget(scroll, 1)
-            if tile_keys:  # side by side, their faces 28 px apart (the clear room round them overlaps)
-                masters = OverlapLayout(vertical=False, overlap=MIX_KEY_OVERLAP)
-            else:
-                masters = QHBoxLayout()
-                masters.setSpacing(16)
-            for strip in self.mix_strips:
-                masters.addWidget(strip, 0 if tile_keys else 1)
-            masters.setContentsMargins(0, 0, 0, 0)
-        elif tile_keys:  # Listen and Broadcast stacked at the right, beside the tray
-            page.addWidget(scroll, 1)
-            masters = OverlapLayout(vertical=True, overlap=MIX_KEY_OVERLAP)  # faces 28 px apart, as the tiles are
-            for strip in self.mix_strips:
-                masters.addWidget(strip)
-            holder = QWidget()
-            holder.setLayout(masters)
-            masters.setContentsMargins(0, 8, 0, 0)
-            page.addWidget(holder)
-        else:
-            page.addWidget(scroll, 1)
-            masters = QHBoxLayout()
-            masters.setSpacing(24 if floored else 16)
-            for strip in self.mix_strips:
-                masters.addWidget(strip)
-            if floored:
-                from .ui_nexus import CardFloor
-
-                holder = CardFloor("masters", soft=True)
-                masters.setContentsMargins(14, 14, 14, 26)
-            else:
-                holder = QWidget()
-                masters.setContentsMargins(0, 0, 0, 16)
-            holder.setLayout(masters)
-            page.addWidget(holder)
-            self._floor_mixes(holder)
-        if bottom:  # narrow: Listen and Broadcast in a bar under the channels, everything still in view
-            column = QVBoxLayout()
-            column.setContentsMargins(0, 0, 0, 0)
-            column.setSpacing(12)
-            column.addLayout(page, 1)
-            bar = QWidget()
-            bar.setObjectName("masterbar")
-            bar.setLayout(masters)
-            column.addWidget(bar)
-            page = column
-        wrapper = QWidget()
-        wrapper.setLayout(page)
-        self.content_layout.addWidget(wrapper)
+        self.console = ConsoleView(self)
+        self.content_layout.addWidget(self.console)
         self.rebuild_channels()
         self.repopulate_devices()
         self.refresh_theme_widgets()
@@ -769,41 +616,6 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         own = f"; their own skin: {skin}" if skin else ""
         return f"{count} open, shown as {desktop_place.status()}{own}. Each: {', '.join(each)}"
 
-    def _floor_mixes(self, holder) -> None:
-        """Calm: Listen and Broadcast sit on their floor, which paints their shadows."""
-        from .ui_nexus import CardFloor
-
-        if not isinstance(holder, CardFloor):
-            return
-        for strip in self.mix_strips:
-            holder.add(strip, themes.color("accent"))
-
-    def _floor_channels(self) -> None:
-        from .ui_nexus import CardFloor
-
-        floor = self.channels_widget
-        if not isinstance(floor, CardFloor):
-            return
-        for strip in self.strips:
-            floor.add(strip, strip.tint)
-
-    def _row_headings(self) -> QWidget:
-        """The Rows layout's column headings: CHANNEL, LISTEN · you hear, BROADCAST · audience hears."""
-        box = QWidget()
-        row = QHBoxLayout(box)
-        row.setContentsMargins(24, 0, 32, 0)
-        row.setSpacing(16)
-        first = _label("CHANNEL", "tag", center=False)
-        first.setFixedWidth(8 + ROW_NAME_WIDTH + 32 + 32 + 16 + 16 + ROW_TOOLS_WIDTH - 24)
-        row.addWidget(first)
-        for mix in self.engine.mixer.mixes:
-            heading = MixHeading(
-                mix.id, f"{MIX_TAGS.get(mix.id, mix.label.upper())} \u00b7 {MIX_HEADINGS.get(mix.id, mix.label.lower())}"
-            )
-            heading.setMinimumWidth(ROW_CELL_MIN)
-            row.addWidget(heading, 1)
-        return box
-
     def refresh_theme_widgets(self) -> None:
         """Tell every widget that paints itself or sets icons that the colours changed."""
         for widget in self.findChildren(QWidget):
@@ -815,30 +627,20 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             self.settings_button.setIcon(icons.icon("gear", themes.color("text"), 18))
             self._show_perf()
 
-    def set_layout(self, mode: str) -> None:
-        if mode not in LAYOUTS:
+    def set_focus_mix(self, key: str) -> None:
+        """0.14.0: the dials shown on every channel card: Listen, Broadcast or both (all mixes)."""
+        if key not in ("monitor", "stream", "both"):
             return
-        self.engine.mixer.layout = mode
-        if self._refresh_plan():
-            self._apply_step()
-            self._build_content()
-        self._show_layout_choice()
-
-    def _chosen_layout(self) -> str:
-        """The layout chosen in the settings as it applies to the look in use (the compact list does not change the choice)."""
-        mode = self.engine.mixer.layout
-        return mode if mode in LAYOUTS else "columns"
+        self.console_focus = key
+        self.engine.mixer.console_focus = key
+        self.layout_frame.set_current(key)
+        console = getattr(self, "console", None)
+        if console is not None:
+            console.rebuild()
 
     def _show_layout_choice(self) -> None:
-        chosen = self._chosen_layout()
-        for key, button in self.layout_buttons.items():
-            button.blockSignals(True)
-            button.setChecked(key == chosen)
-            button.blockSignals(False)
-        for key, action in self.layout_actions.items():
-            action.setChecked(key == chosen)
-        if hasattr(self, "skin_colors_action"):
-            self._show_skin_items()
+        for key, action in getattr(self, "layout_actions", {}).items():
+            action.setChecked(key == self.console_focus)
 
     # ------------------------------------------------------------------ first run
     def _needs_first_run(self) -> bool:
@@ -855,9 +657,10 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             self.first_run = None
         for strip in self.strips:
             strip.set_empty(wanted and not strip.channel.apps and strip.channel.id != "mic" and not strip.rows)
-        if wanted and self.first_run is None and self.layout_mode == "columns":
+        console = getattr(self, "console", None)
+        if wanted and self.first_run is None and console is not None:
             self.first_run = FirstRun(self)
-            self.channels_row.insertWidget(0, self.first_run)
+            console.set_intro(self.first_run)
 
     def first_run_microphone(self) -> None:
         strip = next((s for s in self.strips if s.channel.id == "mic"), None) or (self.strips[0] if self.strips else None)
@@ -1018,7 +821,7 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         ask = ui_dialog.question(
             self,
             "Reset all settings",
-            "Put every setting back to how a fresh Sluice starts?\n\nThat means the default channels, levels, effects, theme "
+            "Put every setting back to how a fresh Sluice starts?\n\nThat means the default channels, levels, effects, look "
             "and options. Your effect presets and controller assignments are kept.\n\nYour current settings are kept as "
             "config.before-reset.json, and the change takes effect the next time Sluice starts.",
         )
@@ -1083,61 +886,31 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             strip.sync_from_model()
         for strip in self.mix_strips:
             strip.sync_from_model()
-        if getattr(self, "mini", None) is not None:
-            self.mini.sync_from_model()
+        console = getattr(self, "console", None)
+        if console is not None:
+            console.sync()
         self._show_mic_state()  # a controller or `sluice ctl mic-mute` may have changed it
         self._refresh_tray_icon()
         self._sync_tray_timer()
 
     # ---------------------------------------------------------------- channels
     def rebuild_channels(self) -> None:
-        if self.layout_mode == "mini":
-            self._rebuild_mini()
-            return
-        rows = self.layout_mode == "rows"
-        while self.channels_row.count():
-            item = self.channels_row.takeAt(0)
-            if item.widget():
-                item.widget().hide()
-                item.widget().deleteLater()
+        # 0.14.0-beta.2: only the hidden channel cards are replaced here. (beta.1 also deleted the hidden Listen and Broadcast cards,
+        # which were still used: after adding or removing a channel every dial froze and Hear Broadcast failed.)
+        for strip in getattr(self, "strips", []):
+            strip.hide()
+            strip.deleteLater()
         self.first_run = None
-        self.strips = [self._channel_strip(c, rows) for c in self.engine.mixer.channels]
-        self.even_sources()
+        self.strips = [ChannelStrip(c, self.engine, self, rows=False) for c in self.engine.mixer.channels]
         for strip in self.strips:
-            if rows:
-                strip.setMaximumHeight(104)
-            self.channels_row.addWidget(strip, 1 if rows else 0)
-        add = QPushButton("+  Add channel")
-        add.setObjectName("addchannel")
-        add.setCursor(Qt.CursorShape.PointingHandCursor)
-        add.setToolTip("Add a channel for another app or group of apps (Ctrl+N)")
-        add.clicked.connect(self.add_channel)
-        if rows:
-            add.setFixedHeight(48)
-            self.channels_row.addWidget(add)
-            self.channels_row.addStretch(0)
-        else:
-            add.setFixedSize(160, 56)
-            self.channels_row.addWidget(add)
-            self._floor_channels()
-        self.refresh_theme_widgets()
+            if strip.parent() is None:
+                strip.setParent(self)
+            strip.hide()
+            strip.refresh_sources()
+        console = getattr(self, "console", None)
+        if console is not None:
+            console.rebuild()
         self._update_first_run()
-
-    def _channel_strip(self, channel: Channel, rows: bool) -> "ChannelStrip":
-        """A channel's card in the look in use: a tile in the Tile look (Columns), a ChannelStrip everywhere else."""
-        if themes.current_skin() == "tile" and not rows:
-            from .ui_tile import TileStrip
-
-            return TileStrip(channel, self.engine, self)
-        return ChannelStrip(channel, self.engine, self, rows=rows)
-
-    def tile_mover(self):
-        """What moves a tile when it is dragged by its header (the Tile look)."""
-        if getattr(self, "_tile_mover", None) is None:
-            from .ui_tile_move import TileMover
-
-            self._tile_mover = TileMover(self)
-        return self._tile_mover
 
     def commit_tile_order(self, order: list) -> None:
         """Keep the channel order a dragged tile left (it is saved with the settings)."""
@@ -1210,6 +983,9 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         for strip in self.strips:
             strip.refresh_sources()
         self._refresh_apps()
+        console = getattr(self, "console", None)
+        if console is not None:
+            console.refresh_sources()
         self._update_first_run()
 
     # ----------------------------------------------------------------- devices
@@ -1226,21 +1002,11 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         if "first meter" not in efficiency.STARTUP and efficiency.STARTUP:
             efficiency.startup_mark("first meter")
             log.info("start-up (seconds after the process started): %s", efficiency.startup_line(efficiency.STARTUP))
-        levels = self.engine.sample_levels()
-        for strip in self.strips:
-            loudest = 0.0
-            for mix_id, meter in strip.meters.items():
-                level = levels.get(f"ch:{strip.channel.id}:{mix_id}", 0.0)
-                meter.push(level)
-                loudest = max(loudest, level)
-            after = getattr(strip, "after_meters", None)
-            if after is not None:  # a tile: its clip note and the app meters of a folded-out tile
-                after(loudest)
-        for strip in self.mix_strips:
-            level = levels.get(f"mix:{strip.mix.id}", 0.0)
-            strip.meter.push(level)
-        if getattr(self, "mini", None) is not None and self.mini.tile:
-            self.mini.push_levels(levels)
+        levels = self.engine.sample_levels(reader="window")
+        # 0.14.0-beta.2: the old channel and mix cards are hidden, so their meters are no longer fed (60 times a second, for nothing)
+        console = getattr(self, "console", None)
+        if console is not None and console.isVisible():
+            console.push(levels)
         self.tracker.meter_tick()
         now = time.monotonic()
         if now - getattr(self, "_tray_looked", 0.0) >= 0.2:  # 0.12.4: the tray needs a look 5 times a second, not 60
@@ -1728,15 +1494,14 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self._window_state_changed()
 
     def _meter_interval(self) -> int:
-        """16 ms (60 a second, since 0.12.3) while this window is the one in use; 33 ms while it is open but another window is
-        (0.12.4, every skin: Nexus alone before; still live, for a second screen beside a game, at half the cost). The bars fall
-        at the same speed in seconds either way."""
+        """0.14.0-beta.2: 33 ms (30 a second) while this window is the one in use, 66 ms while another window is. The console's dials
+        draw at most 15 times a second and the mic ring 20, so the 60 a second of before woke the app twice as often for nothing."""
         slow = self.isVisible() and not self.isActiveWindow()
         self._meter_slow = 2.0 if slow else 1.0
         from . import ui_meters
 
         ui_meters.FRAME_S = (2.0 if slow else 1.0) / ui_meters.METER_FPS
-        return 33 if slow else 16
+        return 66 if slow else 33
 
     def _tune_meter_rate(self) -> None:
         if self.meter_timer.isActive():

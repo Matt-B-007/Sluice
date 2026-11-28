@@ -106,29 +106,31 @@ def test_nothing_is_drawn_while_it_is_silent(qapp):
         win.shutdown()
 
 
-def test_switching_looks_themes_and_sizes_with_sound_playing_never_shows_a_blank_window(qapp):
+def test_switching_accents_readouts_and_sizes_with_sound_playing_never_shows_a_blank_window(qapp):
+    """0.14.0: the looks and themes became accents and readouts; switching them with sound playing still never blanks the window."""
     win, engine = _window(qapp, "calm")
     try:
         mixer = engine.mixer
         keys = [f"ch:{c.id}:{m.id}" for c in mixer.channels for m in mixer.mixes] + [f"mix:{m.id}" for m in mixer.mixes]
         engine.sample_levels = lambda *_a, **_k: {k: 0.6 for k in keys}
-        for skin, theme, size in (
-            ("nexus", "dark", (1456, 900)),
-            ("tile", "light", (1100, 860)),
-            ("glass", "paper", (1300, 800)),
-            ("calm", "contrast", (900, 760)),
-            ("nexus", "light", (1600, 900)),
-            ("tile", "dark", (1456, 900)),
+        for accent, readout, focus, size in (
+            ("arc", "B", "both", (1456, 900)),
+            ("nebula", "G", "monitor", (1100, 860)),
+            ("toxic", "L", "stream", (1300, 800)),
+            ("solar", "K", "both", (900, 760)),
+            ("chrome", "P", "both", (1600, 900)),
+            ("plasma", "A", "both", (1456, 900)),
         ):
-            win.choose_skin(skin)
-            win.choose_theme(theme)
+            win.set_accent(accent)
+            win.set_readouts("all", readout, None, None)
+            win.set_focus_mix(focus)
             win.resize(*size)
             for _ in range(4):
                 win._update_meters()
                 qapp.processEvents()
             image = win.grab().toImage()
             colours = {image.pixel(x, y) for x in range(0, image.width(), 37) for y in range(0, image.height(), 41)}
-            assert len(colours) > 8, f"{skin}/{theme}: the window looks blank"
-            assert win.strips and all(s.isVisible() for s in win.strips) or win.layout_mode == "mini"
+            assert len(colours) > 8, f"{accent}/{readout}: the window looks blank"
+            assert len(win.console.cards) == len(mixer.channels) and all(card.isVisible() for card in win.console.cards)
     finally:
         win.shutdown()

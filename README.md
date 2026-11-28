@@ -28,9 +28,8 @@ An open-source virtual audio mixer for Linux (PipeWire). Put your mic, games, mu
   the game has not started yet.
 - **Two mixes**: *Listen* (what you hear, to your headphones) and *Broadcast* (what your audience hears). Every
   channel has its own fader and mute for each, so you can listen to music that never reaches the stream.
-  **LINK** moves both faders together.
-  In the Rows layout Listen is blue with a headphones icon and Broadcast is amber with a broadcast icon, so you can
-  tell them apart at a glance. Every app, game and device shows its own picture next to its name.
+  **Link** moves both together. Each channel card has a dial for each mix: Listen is always blue and Broadcast always orange,
+  so you can tell them apart at a glance.
 - **Broadcast as a microphone**: the Broadcast mix appears as a device called **Sluice (Broadcast)**.
   Pick it as the audio source in OBS, Discord, Zoom, a browser, anything.
 - **Your microphone as its own device**: **Sluice (Mic)** carries just your microphone after its effects, for OBS,
@@ -48,17 +47,25 @@ An open-source virtual audio mixer for Linux (PipeWire). Put your mic, games, mu
   own output so you can check it, and *Listen* returns when you turn it off. It always starts off.
 - Peak meters everywhere, a limiter on each mix, and your layout is saved to `~/.config/sluice/config.json`.
 
-![Effects window: effect cards and your voice, live](docs/effects.png)
+![Effects window: the Noise Gate's sliders and graph, with your voice live](docs/effects.png)
 
-The same mixer in the light theme, in the Rows layout, and the first-run screen:
+The tray popover, and Settings > Appearance (the accent colour and the sixteen dial readouts):
 
-![Light theme](docs/screenshot-light.png)
-![Rows layout](docs/screenshot-rows.png)
-![First run](docs/first-run.png)
+![Tray popover](docs/popover.png)
+![Appearance](docs/appearance.png)
 
-## What's new in 0.13.1-beta.3
+## What's new in 0.14.0-beta.2
 
-A test version (the Beta channel only). There is no 0.13.0; the normal release will be 0.13.1.
+- (say what changed)
+
+A test version (the Beta channel only): the console, a new look for all of Sluice.
+
+- **A card for each channel with a dial for each mix**, Master out down the right, and a strip across the top for your microphone,
+  your voice chain and where the mixes go. Listen / Broadcast / Both in the top bar.
+- **A tray popover** for while you stream: the microphone, what OBS hears, Hear Broadcast and Mute Broadcast.
+- **Six accent colours and sixteen live dial readouts** (Settings > Appearance) replace the skins, layouts and themes.
+
+0.13.1-beta.3:
 
 - **47 fixes from a click-everything pass over beta.2.** Settings switches show what is really on; the Rows view's background
   is no longer black; the Effects window fits a small screen, speaks of the channel it is on and has a Reset for each effect;
@@ -91,8 +98,8 @@ The full list, and every earlier version, is in [CHANGELOG.md](CHANGELOG.md) (al
 ## Status: please read
 
 Sluice is in beta: every 0.x version is. The mixing engine, effects, routing, PulseAudio control and the interface are
-covered by more than 1,100 automated tests, run on Python 3.10 to 3.14, and the interface is screenshotted in every skin and
-theme. On CachyOS (PipeWire, Elgato Wave XLR Pro) these have been confirmed by hand: the microphone, **Sluice (Mic)** and
+covered by more than 1,100 automated tests, run on Python 3.10 to 3.14, and the interface is screenshotted
+for this page. On CachyOS (PipeWire, Elgato Wave XLR Pro) these have been confirmed by hand: the microphone, **Sluice (Mic)** and
 **Sluice (Broadcast)** in OBS, Hear Broadcast, the faders, Steam game detection and routing (Counter-Strike 2 through
 Proton), the Rust audio engine, starting from the applications menu, installing from a release zip and updating from inside
 Sluice. Not yet confirmed on real hardware: controller support, VST3 plugins, recording devices for channels other than
@@ -351,14 +358,14 @@ To watch what it is doing while you test: `tail -f ~/.local/state/sluice/sluice.
 
 The ☰ button at the top left opens one panel. At the top right are the update button (only when there is an update), **Help
 (?)** and the **Settings** gear. Everything works from the keyboard (the arrow keys or Tab to move, Enter or Space to use,
-Escape to close), and **Ctrl+K** searches every command Sluice has: type a few letters ("mute mic", "theme") and press Enter.
+Escape to close), and **Ctrl+K** searches every command Sluice has: type a few letters ("mute mic", "accent") and press Enter.
 **?** opens the keyboard shortcuts.
 
 | Where | What is in it |
 |---|---|
 | **☰ panel** | Three tiles: Mute my mic (Ctrl+M), Add channel (Ctrl+N), Refresh (F5). *Quick mutes:* Listen (Ctrl+Shift+L), Broadcast (Ctrl+Shift+B), Hear Broadcast (Ctrl+H). *Mixer and desktop:* Desktop widgets, Show or hide my widgets (Ctrl+Shift+W), Recording mix, Recording devices for OBS, Full screen (F11), Hide to tray (Ctrl+W). *Help* items. At the bottom: Settings… (Ctrl+,) and Quit (Ctrl+Q) |
 | **Help (?)** | Report a problem, What's new, Keyboard shortcuts (F1 or ?), Show the tour, About Sluice; then I heard a glitch (Ctrl+Shift+G), the Discord and the GitHub page |
-| **Settings** (the gear, Ctrl+,) | *General* (startup and background), *Appearance* (skin, theme, reduce effects, layout, the desktop widgets' look), *Updates* (look once a day, update automatically, check now, which versions, go back a version), *Privacy* (what Sluice keeps and sends: nothing unless you choose), *Audio* (the buffer, the devices), *Controllers* (MIDI and Stream Deck), *Setup check* (what Sluice uses from your system and the command that installs it), *Advanced* (backup and reset, the audio engine) and *About & uninstall* (the version, the links, and the red Uninstall box, last) |
+| **Settings** (the gear, Ctrl+,) | *General* (startup and background), *Appearance* (the accent colour, the dial readout, reduce effects, how levels are shown), *Updates* (look once a day, update automatically, check now, which versions, go back a version), *Privacy* (what Sluice keeps and sends: nothing unless you choose), *Audio* (the buffer, the devices), *Controllers* (MIDI and Stream Deck), *Setup check* (what Sluice uses from your system and the command that installs it), *Advanced* (backup and reset, the audio engine) and *About & uninstall* (the version, the links, and the red Uninstall box, last) |
 
 Settings are saved automatically a few seconds after every change and when you quit (see *Saving*). **Import settings** checks the file, keeps your current settings as
 `config.before-import.json`, and takes effect the next time Sluice starts; quitting does not overwrite the imported file.
@@ -380,8 +387,7 @@ From a terminal, in the install folder: `./uninstall.sh [--keep-settings] [--cle
 *Settings › Appearance › Desktop widgets* puts small windows on your desktop, so the big window can stay closed: a microphone mute button, a volume dial
 for each mix, a list of every channel, one mix (its slider, Mute and the Limiter) or one channel (a slider and a mute for each mix).
 Drag a widget by its edge to move it; drag or scroll a slider to change a level; right-click for its menu. Widgets snap to the screen's
-edges and to each other, and remember where they were on each screen. They follow the skin and theme of the window (or one of their own,
-in *Settings > Themes and skins*).
+edges and to each other, and remember where they were on each screen. They follow the window's look and accent colour.
 
 **KDE Plasma on Wayland.** Wayland does not let an ordinary window place itself, and "keep on top" is only a request there. Sluice uses
 KDE's own layer-shell (the way Plasma's panels and widgets are made) when the `layer-shell-qt` package is installed, which it usually is
@@ -397,28 +403,21 @@ edges and to other widgets when you let go. *Ctrl+Shift+W* puts all your widgets
 the desktop never tells an app it was minimized, so Sluice watches for KWin suspending the window instead; *Ctrl+W* (or *Hide to tray* in
 the ☰ panel) always works. Desktop widgets stay out of the taskbar and Alt-Tab.
 
-## Themes
+## Appearance
 
-*Settings › Appearance › Theme* lists seven built-in themes: **Dark** (the default), **Light**, **High contrast**,
-**Colour-blind friendly**, **OLED Black**, **Paper** and **Synthwave**, and **Match my system** (follows your desktop's light or
-dark setting while Sluice runs). Every built-in theme is checked for contrast: each text colour on each surface. Midnight Blue,
-Amber Console and Retro Purple were retired in 0.13.1 (settings that chose them show Dark).
-**Get more themes...** opens the [`themes/`](themes/) folder of this project: more themes with previews, made by people for
-older versions and no longer kept up to date.
-Every theme works in both skins (a *theme* is the colours; a *skin* is how things are shaped and drawn: **Calm** or **Tile**;
-Glass and Nexus were retired in 0.13.1 and show Calm and Tile, the Original skin of 0.9.7 in 0.12.0). Download one and use
-*Import theme*. A check mark shows the one in use. The level meters' green-to-red colours, the Mute red and the Limiter teal
-are the same in every theme so they always mean the same thing.
+Sluice has one look, the console. *Settings › Appearance* has its choices:
 
-**Import theme** reads a JSON file that only contains colours, and **Export current theme** writes one to start from:
+- **Accent colour**: Plasma (violet, the default), Arc (cyan), Nebula (pink), Toxic (lime), Solar (yellow) or Chrome (silver).
+  The colours that mean something never change: Listen blue, Broadcast orange, muted red, live green.
+- **Dial readout**: the small live display under the number in every dial, sixteen styles from pulse bars to a turning atom. One
+  on every channel, each channel its own, or *Auto by type* (a heartbeat for voices, warp rings for games, a spectrum for music).
+- **Reduce effects**: no glow, grid, scan lines or turning rings, and the readouts hold still.
 
-```json
-{"name": "My theme", "base": "dark", "colors": {"bg": "#101418", "text": "#e6e9ee", "accent": "#4aa3ff"}}
-```
+The Recording mix, when you add it, is mint green. The dials: drag up or down (Shift: finer), or select one and use the mouse
+wheel or the arrow keys; Home or a double-click puts it back to 0 dB; Enter or a right-click lets you type a level. The window is
+at least 1000 × 680 pixels.
 
-`base` is `dark` or `light` and fills in every colour you leave out. Colours are `#rgb` or `#rrggbb`; unknown names are
-ignored, files over 64 KB are refused, and if the text would be hard to read Sluice says so and asks before adding it.
-Imported themes live in `~/.config/sluice/themes/` (*Open theme folder*); *Remove an imported theme* deletes one.
+The skins (Calm, Tile), the layouts (Columns, Rows, the compact list) and the themes of 0.13 were replaced by these in 0.14.0.
 
 ## Dropouts
 

@@ -11,7 +11,6 @@ pytest.importorskip("PySide6")
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QWidget
 
-from sluice import sizing, themes
 from sluice.audio_io import NullIO
 from sluice.backend import MockSystem
 from sluice.engine import Engine
@@ -43,50 +42,6 @@ def settle(qapp):
 
 
 # ---------------------------------------------------------------- the plan (pure)
-@pytest.mark.parametrize(
-    "size,layout,skin,expected",
-    [
-        ((1456, 800), "columns", "calm", ("columns", "right", "standard")),
-        ((1920, 1080), "columns", "nexus", ("columns", "right", "roomy")),
-        ((1100, 800), "columns", "calm", ("columns", "bottom", "compact")),
-        ((900, 800), "columns", "nexus", ("columns", "bottom", "compact")),
-        ((1100, 600), "columns", "calm", ("mini", "right", "mini")),  # a bar under the channels would leave them no room
-        ((700, 900), "columns", "calm", ("mini", "right", "mini")),  # tall and narrow: the compact list
-        ((1456, 400), "columns", "calm", ("mini", "right", "mini")),  # too short for cards
-        ((1500, 800), "rows", "calm", ("rows", "right", "standard")),
-        ((1300, 800), "rows", "calm", ("rows", "bottom", "standard")),
-        ((960, 800), "rows", "calm", ("mini", "right", "mini")),
-        ((1500, 800), "free", "nexus", ("columns", "right", "standard")),  # Free is gone (0.11.5): a saved Free shows Columns
-        ((1500, 800), "free", "calm", ("columns", "right", "standard")),
-        ((1500, 800), "nonsense", "calm", ("columns", "right", "standard")),
-    ],
-)
-def test_the_plan_for_a_size(size, layout, skin, expected):
-    plan = sizing.plan_for(size[0], size[1], layout, skin)
-    assert tuple(plan) == expected
-
-
-def test_a_plan_is_kept_close_to_the_edge_so_dragging_does_not_flicker():
-    plan, changes = None, 0
-    for width in list(range(1300, 1100, -4)) + list(range(1100, 1300, 4)):
-        new = sizing.plan_for(width, 800, "columns", "calm", plan)
-        changes += new != plan
-        plan = new
-    assert changes <= 3  # first plan, one switch down, one switch up
-    seen = sizing.plan_for(1170, 800, "columns", "calm", sizing.plan_for(1300, 800, "columns", "calm"))
-    assert seen.dock == "right"  # within the margin of the edge it changed at: unchanged
-
-
-def test_every_plan_is_one_of_the_known_values():
-    for width in range(300, 2700, 37):
-        for height in range(280, 1500, 61):
-            for layout in ("columns", "rows", "free", "?"):
-                for skin in themes.SKINS:
-                    plan = sizing.plan_for(width, height, layout, skin)
-                    assert plan.mode in ("columns", "rows", "mini") and plan.dock in ("right", "bottom")
-                    assert plan.step in sizing.STEPS
-
-
 # ---------------------------------------------------------------- the flow layout
 def test_a_flow_layout_wraps_and_grows_taller_as_it_narrows(qapp):
     box = QWidget()
@@ -110,190 +65,52 @@ def test_a_flow_layout_wraps_and_grows_taller_as_it_narrows(qapp):
 
 
 # ---------------------------------------------------------------- the window
-def test_the_window_follows_its_size_and_never_changes_the_saved_layout(qapp, tmp_path):
-    win, engine = make(qapp, tmp_path, "nexus", "columns")
+def test_resizing_rearranges_the_cards_without_rebuilding_them(qapp, tmp_path):
+    """0.14.0-beta.2: the console moves its cards into more or fewer columns; it does not build them again."""
+    win, _ = make(qapp, tmp_path, size=(1700, 900))
     try:
-        assert (win.layout_mode, win._dock) == ("columns", "right")
-        win.resize(1100, 800)
-        settle(qapp)
-        assert (win.layout_mode, win._dock) == ("columns", "bottom")
-        win.resize(700, 900)
-        settle(qapp)
-        assert win.layout_mode == "mini" and win.mini is not None
-        assert engine.mixer.layout == "columns"
-        assert win.layout_buttons["columns"].isChecked()  # the choice is still shown
-        win.resize(1456, 800)
-        settle(qapp)
-        assert (win.layout_mode, win._dock) == ("columns", "right") and win.mini is None
-        assert win._relayouts == 3
-    finally:
-        win.shutdown()
-
-
-def test_resizing_inside_one_arrangement_does_not_rebuild_the_cards(qapp, tmp_path):
-    win, _ = make(qapp, tmp_path, "calm", "columns", (1500, 900))
-    try:
-        cards = list(win.strips)
-        before = win._relayouts
-        for width in (1480, 1420, 1360, 1300, 1250):
+        cards = list(win.console.cards)
+        columns = set()
+        for width in (1600, 1400, 1200, 1000):
             win.resize(width, 900)
             settle(qapp)
-        assert win.strips == cards and win._relayouts == before
+            columns.add(win.console._columns)
+            assert win.console.scroll.horizontalScrollBar().maximum() == 0, width
+        assert win.console.cards == cards and len(columns) >= 2
     finally:
         win.shutdown()
 
 
-def test_the_window_can_be_made_small_and_keeps_its_choices(qapp, tmp_path):
-    win, engine = make(qapp, tmp_path, "calm", "rows", (380, 320))
+def test_the_window_has_a_minimum_size_that_cuts_nothing_off(qapp, tmp_path):
+    """0.14.0-beta.2: below 1000 x 680 the you band and the cards were cut off (there is no compact list any more)."""
+    from sluice.ui_base import MIN_SIZE
+
+    win, engine = make(qapp, tmp_path, size=(400, 300))
     try:
-        assert win.width() == 380 and win.height() == 320
-        assert win.minimumWidth() <= 360 and win.minimumHeight() <= 300
-        assert win.layout_mode == "mini" and engine.mixer.layout == "rows"
+        assert (win.minimumWidth(), win.minimumHeight()) == MIN_SIZE == (1000, 680)
+        assert win.width() >= 1000 and win.height() >= 680
+        found = problems(win, (win.width(), win.height()), "minimum")
+        assert found == [], found[:5]
     finally:
         win.shutdown()
-
-
-def test_a_look_change_in_a_small_window_keeps_the_compact_list(qapp, tmp_path):
-    win, _ = make(qapp, tmp_path, "calm", "columns", (560, 900))
-    try:
-        win.choose_skin("tile")
-        settle(qapp)
-        assert win.layout_mode == "mini"
-        win.choose_skin("calm")
-        settle(qapp)
-        assert win.layout_mode == "mini"
-        win.set_layout("rows")
-        settle(qapp)
-        assert win.engine.mixer.layout == "rows" and win.layout_mode == "mini"
-    finally:
-        win.shutdown()
-
-
-# ---------------------------------------------------------------- the compact list does the same things as the cards
-def test_the_compact_list_changes_levels_mutes_and_the_main_level(qapp, tmp_path):
-    win, engine = make(qapp, tmp_path, "calm", "columns", (500, 800))
-    try:
-        mini = win.mini
-        assert set(mini.rows) == {c.id for c in engine.mixer.channels}
-        row = mini.rows["game"]
-        engine.set_linked("game", False)  # linked channels move both mixes together
-        row.fader.setGain(-120)
-        game = next(c for c in engine.mixer.channels if c.id == "game")
-        assert game.levels["monitor"] == pytest.approx(-12.0)
-        row.mute.click()
-        assert game.mutes["monitor"] is True
-        mini.choice_buttons["stream"].click()
-        row.fader.setGain(-60)
-        assert game.levels["stream"] == pytest.approx(-6.0) and game.levels["monitor"] == pytest.approx(-12.0)
-        mini.master_row.fader.setGain(-30)
-        mix = next(m for m in engine.mixer.mixes if m.id == "stream")
-        assert mix.gain_db == pytest.approx(-3.0)
-        mini.master_row.mute.click()
-        assert mix.mute is True
-        # a change from elsewhere (a controller, `sluice ctl`) shows in the list
-        engine.set_level("game", "stream", -20.0)
-        win.sync_from_model()
-        assert row.fader.gain() == -200 and row.readout.text() == "-20.0 dB"
-    finally:
-        win.shutdown()
-
-
-def test_adding_and_removing_a_channel_updates_the_compact_list(qapp, tmp_path):
-    win, engine = make(qapp, tmp_path, "calm", "columns", (500, 800))
-    try:
-        count = len(win.mini.rows)
-        engine.add_channel("Music")
-        win.rebuild_channels()
-        assert len(win.mini.rows) == count + 1 and "music" in win.mini.rows
-        win.remove_channel("music")
-        assert len(win.mini.rows) == count
-    finally:
-        win.shutdown()
-
-
-# ---------------------------------------------------------------- nothing overlaps, nothing is cut off
-SIZES = [
-    (1456, 800),
-    (1280, 800),
-    (1100, 800),
-    (900, 800),
-    (800, 600),
-    (700, 900),
-    (480, 700),
-    (1920, 1080),
-    (1280, 430),
-    (380, 320),
-]
-
-
-@pytest.mark.parametrize(
-    "skin,layout,theme",
-    [
-        ("calm", "columns", "dark"),
-        ("calm", "rows", "dark"),
-        ("nexus", "columns", "dark"),
-        ("nexus", "rows", "dark"),
-        ("tile", "columns", "dark"),
-        ("tile", "rows", "dark"),
-        ("tile", "columns", "light"),
-        ("tile", "rows", "light"),
-        ("calm", "columns", "light"),
-        ("glass", "columns", "dark"),
-        ("glass", "rows", "light"),
-    ],
-)
-def test_no_look_or_layout_overlaps_or_cuts_off_at_any_size(qapp, tmp_path, skin, layout, theme):
-    found = []
-    for size in SIZES:
-        win, _ = make(qapp, tmp_path, skin, layout, size, many_apps=True, theme=theme)
-        try:
-            found += problems(win, size, f"{skin}/{layout}/{size[0]}x{size[1]} [{win.layout_mode},{win._dock},{win._plan.step}]")
-        finally:
-            win.shutdown()
-    assert found == [], "\n".join(map(str, found[:12]))
 
 
 # ---------------------------------------------------------------- the View menu
-def test_the_look_colours_switch_is_one_item_and_not_in_the_theme_menu(qapp, tmp_path):
-    win, engine = make(qapp, tmp_path, "nexus", "columns")
-    try:
-        win._fill_theme_menu()
-        assert not any("colours" in a.text().lower() and "look" in a.text().lower() for a in win.theme_menu.actions())
-        win._refresh_view_menu()
-        assert not win.skin_colors_action.isChecked() and not engine.mixer.skin_colors  # 0.13.1: off by default
-        win.skin_colors_action.trigger()
-        assert engine.mixer.skin_colors is True
-        win._refresh_view_menu()
-        assert win.skin_colors_action.isChecked()
-    finally:
-        win.shutdown()
-
-
 # ---------------------------------------------------------------- the bug report
 def test_the_report_says_how_the_window_was_arranged_and_where_its_parts_are(qapp, tmp_path):
+    """0.14.0: the report describes the console: its columns, the dial size, the accent and the readouts, and where each card is."""
     from sluice import report
 
-    win, _ = make(qapp, tmp_path, "nexus", "columns", (1100, 800))
+    win, _ = make(qapp, tmp_path, size=(1100, 800))
     try:
         line = report.window_summary()
-        assert line.startswith("Window: 1100x800 px on a ") and "Size step: compact" in line
-        assert "Arrangement: columns, Listen and Broadcast in a bar under the channels" in line
-        assert "(chosen: columns; switched by the window's size: no)" in line and "Skin's own colours: on." in line
+        assert line.startswith("Window: 1100x800 px on a ") and "Console: " in line
+        assert "channel cards" in line and "accent plasma, readouts auto" in line
         layout = report.window_layout()
-        assert (
-            "window            1100x800" in layout
-            and "top bar" in layout
-            and "channel area" in layout
-            and "mix monitor" in layout
-        )
-        assert "scrolls" in layout and "card mic" in layout
+        assert "window            1100x800" in layout and "top bar" in layout and "you band" in layout
+        assert "channel area" in layout and "card mic" in layout and "master" in layout and "add channel" in layout
         text = report.build_report(log_lines=5)
         assert "===== Window layout" in text and "Window: 1100x800 px" in text
-        win.resize(700, 900)
-        settle(qapp)
-        line = report.window_summary()
-        assert "Arrangement: mini (chosen: columns; switched by the window's size: yes)" in line and "Size step: mini" in line
-        assert "compact list" in report.window_layout()
     finally:
         win.shutdown()
     assert report.window_summary() == "" and report.window_layout() == ""  # nothing stale after the window is gone
@@ -327,27 +144,22 @@ def test_a_machine_name_in_a_kernel_log_line_is_hidden_whatever_it_was(monkeypat
 
 
 # ---------------------------------------------------------------- easy for everyone
-@pytest.mark.parametrize(
-    "skin,layout,size",
-    [
-        ("calm", "columns", (1456, 800)),
-        ("calm", "rows", (1456, 900)),
-        ("nexus", "columns", (1456, 800)),
-        ("nexus", "rows", (1456, 800)),
-        ("calm", "columns", (500, 800)),
-        ("glass", "columns", (1456, 800)),
-        ("tile", "rows", (1456, 900)),
-    ],
-)
-def test_every_control_has_a_name_a_tooltip_and_can_be_reached_with_the_keyboard(qapp, tmp_path, skin, layout, size):
+@pytest.mark.parametrize("size", [(1456, 800), (1280, 720), (1000, 680)])
+@pytest.mark.parametrize("focus", ["both", "monitor"])
+def test_every_control_has_a_name_a_tooltip_and_can_be_reached_with_the_keyboard(qapp, tmp_path, size, focus):
+    """0.14.0: the same promise for the console: every button, dial and slider has a name, a tooltip and keyboard focus."""
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QAbstractButton, QAbstractSlider, QComboBox
 
-    win, _ = make(qapp, tmp_path, skin, layout, size)
+    from sluice.ui_dial import Dial
+
+    win, _ = make(qapp, tmp_path, size=size)
     try:
+        win.set_focus_mix(focus)
+        settle(qapp)
         lacking = []
         for widget in win.findChildren(QWidget):
-            if not widget.isVisible() or not isinstance(widget, (QAbstractButton, QAbstractSlider, QComboBox)):
+            if not widget.isVisible() or not isinstance(widget, (QAbstractButton, QAbstractSlider, QComboBox, Dial)):
                 continue
             if type(widget).__name__ == "QScrollBar":
                 continue
@@ -364,7 +176,8 @@ def test_every_control_has_a_name_a_tooltip_and_can_be_reached_with_the_keyboard
         win.shutdown()
 
 
-def test_the_first_run_card_offers_a_look_and_a_note_says_why_the_list_is_compact(qapp, tmp_path):
+def test_the_first_run_card_offers_the_look(qapp, tmp_path):
+    """0.14.0: the first-run card's last step opens Settings › Appearance (there is no compact list to explain any more)."""
     mixer = Mixer.demo()
     for channel in mixer.channels:
         channel.apps = []
@@ -376,66 +189,20 @@ def test_the_first_run_card_offers_a_look_and_a_note_says_why_the_list_is_compac
     settle(qapp)
     try:
         assert win.first_run is not None
-        assert [b.text() for b in win.first_run.buttons][-1] == "See the skins"
-        win.resize(500, 800)
+        button = win.first_run.buttons[-1]
+        assert button.text() == "Choose the look"
+        button.click()
         settle(qapp)
-        assert "compact list" in win.status_label.text()
-        win.status_label.setText("")
-        win.resize(1456, 800)
+        settings = win.settings_window
+        assert settings.isVisible() and settings.sections.currentItem().text().endswith("Appearance")
+        win.resize(560, 800)
         settle(qapp)
-        win.resize(500, 800)
-        settle(qapp)
-        assert win.status_label.text() == ""  # said once, not every time
+        assert "compact list" not in win.status_label.text()
     finally:
         win.shutdown()
 
 
 # ---------------------------------------------------------------- the Tile look
-def test_the_tile_look_is_a_look_with_its_own_sheet_for_every_theme():
-    assert themes.SKINS["tile"] == "Tile" and themes.valid_skin("tile") == "tile"
-    for theme in themes.BUILT_IN.values():
-        sheet = themes.build_style(theme.colors, "tile")
-        assert "$" not in sheet.replace("$$", "") and "QFrame#strip" in sheet and "QFrame#tileframe" in sheet, theme.id
-        assert (
-            "border-bottom: 3px solid" in sheet.split("/* Tile")[1]
-        )  # 0.11.4: raised keys (a thick lower edge on the small keys)
-        assert sheet != themes.build_style(theme.colors, "calm")
-
-
-def test_tiles_take_their_own_key_colours_on_dark_and_light_while_the_look_colours_are_on():
-    from sluice import skin_tile
-
-    dark, light, contrast = themes.BUILT_IN["dark"], themes.BUILT_IN["light"], themes.BUILT_IN["contrast"]
-    try:
-        themes.set_skin_colors(True)
-        tiled = themes.skin_colors(dark, "tile")
-        assert tiled["panel"] == skin_tile.TILE_DARK["panel"] and tiled["text"] == "#eef2f5" and tiled["track"] == "#14171b"
-        oled = themes.BUILT_IN["oled"]
-        assert themes.skin_colors(oled, "tile")["panel"] == oled.colors["panel"]  # option A: only Dark and Light
-        assert themes.skin_colors(light, "tile")["panel"] == skin_tile.TILE_LIGHT["panel"]
-        assert themes.skin_colors(contrast, "tile") == themes.finish(contrast.colors)
-        assert themes.skin_colors(contrast, "calm") == themes.finish(contrast.colors)  # 0.12.2: Calm has its own Dark and Light
-        themes.set_skin_colors(False)
-        assert themes.skin_colors(dark, "tile") == themes.finish(dark.colors)
-    finally:
-        themes.set_skin_colors(False)  # 0.13.1: the default
-    assert not skin_tile.is_light(tiled["panel"]) and skin_tile.is_light(light.colors["panel"]) and skin_tile.is_light("#fff")
-    d, l = skin_tile.tile_colors(tiled, themes.mix), skin_tile.tile_colors(light.colors, themes.mix)
-    assert d["tile_edge"] != l["tile_edge"] and d["skirt"] != l["skirt"]
-
-
-def test_the_tile_look_has_no_rings_and_offers_reduce_effects(qapp, tmp_path):
-    """0.13.1-beta.2: Reduce effects turns off the grid and the glow in every skin, so it shows in every skin (it was left
-    showing only in the retired Nexus and Glass, so it could not be reached from the menu at all)."""
-    win, _ = make(qapp, tmp_path, "tile", "columns")
-    try:
-        assert all(getattr(s, "ring", None) is None for s in win.strips)
-        win._refresh_view_menu()
-        assert win.reduce_action.isVisible() and win.skin_colors_action.isVisible()
-    finally:
-        win.shutdown()
-
-
 # ------------------------------------------------------------------------------------ desktop widgets and the live meters
 def test_widget_specs_are_cleaned_and_saved(qapp, tmp_path):
     from sluice.model import MAX_DESKTOP_WIDGETS, Mixer, clean_widget_spec
@@ -636,36 +403,15 @@ def test_control_watch_streams_and_cleans_up(qapp, tmp_path):
         engine.shutdown()
 
 
-def test_calm_fits_in_a_wider_fallback_font(qapp, tmp_path):
-    """CI draws with DejaVu Sans, wider than the fonts on most desktops: nothing may be cut off there either."""
-    from PySide6.QtGui import QFont
-
-    saved = qapp.font()
-    qapp.setFont(QFont("DejaVu Sans", 10))
-    try:
-        found = []
-        for size in ((1456, 800), (900, 800), (1920, 1080)):
-            win, _ = make(qapp, tmp_path, "calm", "columns", size, many_apps=True)
-            try:
-                found += problems(win, size, f"calm/{size}")
-            finally:
-                win.shutdown()
-        assert found == [], "\n".join(map(str, found[:8]))
-    finally:
-        qapp.setFont(saved)
-
-
-@pytest.mark.parametrize("skin", ["calm"])  # (0.13.1: Nexus and Glass retired; Tile has its own grid)
-def test_the_default_window_shows_five_channels_in_one_row(qapp, tmp_path, skin):
-    """0.11.7: the default window was meant to fit five channels beside Listen and Broadcast; from 0.11.5 it fitted four, and a
-    report showed System pushed to a second row with the channel area scrolling."""
+def test_the_default_window_shows_several_channels_in_one_row(qapp, tmp_path):
+    """0.11.7: the default window fits a row of channels beside the mixes' master; 0.14.0-beta.2: in the console."""
     from sluice.ui_base import DEFAULT_SIZE, default_size
 
-    win, _ = make(qapp, tmp_path, skin, "columns", DEFAULT_SIZE)
+    win, _ = make(qapp, tmp_path, size=DEFAULT_SIZE)
     try:
-        tops = {strip.mapTo(win, strip.rect().topLeft()).y() for strip in win.strips[:5]}
-        assert len(win.strips) >= 5 and len(tops) == 1, (skin, sorted(tops))
-        assert win._dock == "right"
+        tops = {card.mapTo(win, card.rect().topLeft()).y() for card in win.console.cards[:3]}
+        assert win.console._columns >= 3 and len(tops) == 1, sorted(tops)
+        assert win.console.master.isVisible()
     finally:
         win.shutdown()
     assert default_size((1366, 728)) == (1326, 688)  # a smaller screen: it fits the screen instead

@@ -267,21 +267,6 @@ def test_a_saved_choice_of_an_imported_copy_counts_as_the_built_in_theme(tmp_pat
 THEME_PACK = Path(__file__).resolve().parent.parent / "themes"
 
 
-@pytest.mark.skipif(not THEME_PACK.is_dir(), reason="the theme collection folder is not part of this checkout")
-def test_every_theme_in_the_collection_imports_cleanly_and_is_readable():
-    """0.13.1: the pack is unmaintained (not held to the contrast test or new colour names), but every file still imports."""
-    files = sorted(THEME_PACK.glob("*.json"))
-    assert len(files) == 18
-    names = set()
-    for path in files:
-        theme, notes = themes.load_file(path)
-        assert notes == [], f"{path.name} has entries Sluice ignores: {notes}"
-        assert set(theme.colors) == set(themes.TOKEN_NAMES), path.name
-        assert theme.name not in names, f"two themes are called {theme.name}"
-        names.add(theme.name)
-        assert (THEME_PACK / "previews" / f"{path.stem}.jpg").exists(), f"no preview for {path.name}"
-
-
 def test_a_killed_process_that_has_not_been_cleared_away_counts_as_dead(state):
     import subprocess
 

@@ -1,0 +1,399 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""0.14.0: the console's dial, the level control on every channel card and in Master out. A 270-degree ring of 40 segments lights
+with the sound now (red past 0 dB, a white segment holds the peak); a needle and a glowing arc show where the level is set; the
+centre shows the mix, the value and the chosen readout (ui_readouts). Set it by dragging up or down (Shift: fine), the mouse wheel
+(once it is selected, so scrolling the window past it changes nothing) or the arrow keys; Home (or a double-click) puts it back to
+0 dB; Enter or a right-click lets you type a level."""
+
+from __future__ import annotations
+
+import math
+import time
+
+from PySide6.QtCore import QLineF, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import QInputDialog, QMenu, QSizePolicy, QWidget
+
+from . import ui_hud as hud
+from . import ui_readouts as readouts
+from .model import MAX_DB, MIN_DB
+
+SEGMENTS = 40
+MAJOR = (-40.0, -20.0, -10.0, 0.0, 6.0)
+READOUT_HZ = 9.0
+FRAME_S = 1 / 15
+
+
+def _angle(pos: float) -> float:
+    """Degrees (screen: clockwise from 3 o'clock) for 0..1 on the ring, which opens at the bottom."""
+    return 135 + 270 * pos
+
+
+def _pt(c: QPointF, r: float, pos: float) -> QPointF:
+    a = math.radians(_angle(pos))
+    return QPointF(c.x() + r * math.cos(a), c.y() + r * math.sin(a))
+
+
+class Dial(QWidget):
+    """``changed(db)`` while it is turned. ``set_db`` shows a value without emitting; ``push(peak)`` feeds the live sound."""
+
+    changed = Signal(float)
+
+    def __init__(self, caption: str, color: str, *, size: int = 144, stereo: bool = False, big: bool = False) -> None:
+        super().__init__()
+        self.caption = caption
+        self.color = color
+        self.stereo = stereo
+        self.big = big
+        self.db = 0.0
+        self.muted = False
+        self.linked = False
+        self.style_letter = readouts.DEFAULT
+        self.state = readouts.ReadoutState()
+        self.live = 0.0
+        self.live2 = 0.0
+        self.peak = 0.0
+        self.spin = 0.0
+        self._target = 0.0
+        self._last_frame = 0.0
+        self._last_step = 0.0
+        self._drag_y = None
+        self._drag_db = 0.0
+        self._shown = (-1, -1)  # the lit and peak segments last painted
+        self._idle = 0
+        self._dirty = True
+        self._base = None  # the parts that only change with the size, colour or state, drawn once (see _base_layer)
+        self._base_key = None
+        self.setFixedSize(size, size)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setCursor(Qt.CursorShape.SizeVerCursor)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self._describe()
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return self.size()
+
+    # ------------------------------------------------------------------ values
+    def set_db(self, db: float) -> None:
+        db = max(MIN_DB, min(MAX_DB, db))
+        if abs(db - self.db) > 1e-6:
+            self.db = db
+            self._describe()
+            self._dirty = True
+            self.update()
+
+    def set_muted(self, muted: bool) -> None:
+        if muted != self.muted:
+            self.muted = muted
+            self._describe()
+            self._dirty = True
+            self.update()
+
+    def set_linked(self, linked: bool) -> None:
+        if linked != self.linked:
+            self.linked = linked
+            self.update()
+
+    def set_style(self, letter: str) -> None:
+        if letter != self.style_letter:
+            self.style_letter = letter if letter in readouts.LETTERS else readouts.DEFAULT
+            self.update()
+
+    def _describe(self) -> None:
+        text = "muted" if self.muted else ("off" if self.db <= MIN_DB + 0.05 else f"{self.db:+.1f} dB".replace("-", "−"))
+        self.setAccessibleName(f"{self.caption} level")
+        self.setAccessibleDescription(text)
+        self.setToolTip(
+            f"{self.caption}: {text}. Drag up or down (Shift: finer), or select it and scroll or use the arrow keys. "
+            "Home or a double-click: 0 dB. Enter or a right-click: type a level."
+        )
+
+    def push(self, peak: float, peak2: float = None) -> None:
+        """The sound now (linear peak, 1.0 = 0 dBFS). Repaints at most 20 times a second, only when something it shows has
+        moved; after a moment of silence it stops drawing altogether (the readout and the ring hold still until sound returns)."""
+        self._target = 0.0 if self.muted else hud.peak_to_pos(peak)
+        target2 = 0.0 if self.muted else hud.peak_to_pos(peak if peak2 is None else peak2)
+        now = time.monotonic()
+        if now - self._last_frame < FRAME_S:
+            if self._target > self.live:  # (a new peak is not missed between frames)
+                self.live = self._target
+            return
+        fall = 0.06
+        self.live = self._target if self._target > self.live else max(self._target, self.live - fall)
+        self.live2 = target2 if target2 > self.live2 else max(target2, self.live2 - fall)
+        self.peak = self.live if self.live > self.peak else max(0.0, self.peak - 0.012)
+        silent = self._target <= 0 and self.live <= 0 and self.peak <= 0 and self.state.level < 0.01
+        self._idle = self._idle + 1 if silent else 0
+        if self._idle > 10 and not self._dirty:
+            return
+        changed = self._dirty
+        if now - self._last_step >= 1 / READOUT_HZ:
+            self._last_step = now
+            self.state.step(self.live / max(0.05, hud.db_to_pos(self.db)) if self.db > MIN_DB else 0.0)
+            if not hud.reduce():
+                self.spin = (self.spin + 2.4) % 360
+            changed = not hud.reduce() or changed
+        shown = (int(self.live * SEGMENTS), int(self.peak * SEGMENTS))
+        if shown != self._shown:
+            changed = True
+        if changed:
+            self._shown = shown
+            self._dirty = False
+            self._last_frame = now
+            self.update()
+
+    # ------------------------------------------------------------------ input
+    def _emit(self, db: float) -> None:
+        db = round(max(MIN_DB, min(MAX_DB, db)), 1)
+        if abs(db - self.db) < 1e-6:
+            return
+        self.set_db(db)
+        self.changed.emit(db)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_y = event.position().y()
+            self._drag_db = self.db
+            self.setFocus(Qt.FocusReason.MouseFocusReason)
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if self._drag_y is None:
+            return
+        per_px = (MAX_DB - MIN_DB) / (self.height() * 1.6)
+        if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+            per_px /= 5
+        self._emit(self._drag_db + (self._drag_y - event.position().y()) * per_px)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        self._drag_y = None
+        super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, _event) -> None:  # noqa: N802
+        self._emit(0.0)
+
+    def wheelEvent(self, event) -> None:  # noqa: N802
+        if not self.hasFocus():  # 0.14.0-beta.2: scrolling the window over a dial scrolls the window, it does not change a level
+            event.ignore()
+            return
+        notches = event.angleDelta().y() / 120.0
+        self._emit(self.db + notches * (0.2 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1.0))
+        event.accept()
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        key, fine = event.key(), bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        step = 0.1 if fine else 1.0
+        moves = {
+            Qt.Key.Key_Up: step,
+            Qt.Key.Key_Right: step,
+            Qt.Key.Key_Down: -step,
+            Qt.Key.Key_Left: -step,
+            Qt.Key.Key_PageUp: 6.0,
+            Qt.Key.Key_PageDown: -6.0,
+        }
+        if key in moves:
+            self._emit(self.db + moves[key])
+        elif key == Qt.Key.Key_Home:
+            self._emit(0.0)
+        elif key == Qt.Key.Key_End:
+            self._emit(MIN_DB)
+        elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_F2):
+            self.ask_level()
+        else:
+            super().keyPressEvent(event)
+
+    def ask_level(self) -> None:
+        """0.14.0-beta.2: type an exact level (the old cards had a number box)."""
+        value, ok = QInputDialog.getDouble(
+            self,
+            f"{self.caption} level",
+            f"{self.caption} level in dB ({MIN_DB:g} is off, up to +{MAX_DB:g}):",
+            round(self.db, 1),
+            MIN_DB,
+            MAX_DB,
+            1,
+        )
+        if ok:
+            self._emit(value)
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        menu = QMenu(self)
+        menu.addAction("Type a level…", self.ask_level)
+        menu.addAction("0 dB", lambda: self._emit(0.0))
+        menu.addAction("Off", lambda: self._emit(MIN_DB))
+        menu.exec(event.globalPos())
+        menu.deleteLater()
+
+    def focusInEvent(self, event) -> None:  # noqa: N802
+        self.update()
+        super().focusInEvent(event)
+
+    def focusOutEvent(self, event) -> None:  # noqa: N802
+        self.update()
+        super().focusOutEvent(event)
+
+    # ------------------------------------------------------------------ painting
+    def _base_layer(self, k: float, c: QPointF, color: str) -> QPixmap:
+        """The scale, the unlit segments and the scale's two ends: a picture redrawn only when the dial's size, colour or state
+        changes (0.14.0: the meters repaint many times a second; this keeps each repaint cheap)."""
+        ratio = self.devicePixelRatioF()
+        key = (self.width(), self.height(), ratio, color, self.muted, self.stereo, hud.reduce(), self.caption, self.big)
+        if self._base is not None and self._base_key == key:
+            return self._base
+        pixmap = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
+        pixmap.setDevicePixelRatio(ratio)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pixmap)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for i in range(21):
+            pos = i / 20
+            p.setPen(QPen(QColor("#2a3340"), 0.8 * k))
+            p.drawLine(_pt(c, 55.5 * k, pos), _pt(c, 58 * k, pos))
+        for db in MAJOR:
+            pos = hud.db_to_pos(db)
+            p.setPen(QPen(QColor(hud.WARN if db == 0 else "#5d6878"), 1.2 * k))
+            p.drawLine(_pt(c, 54 * k, pos), _pt(c, 58 * k, pos))
+        seg_w = 2.4 * k
+        for r_in, r_out in [(47, 52), (39.5, 44.5)] if self.stereo else [(43, 51)]:
+            p.setPen(QPen(QColor("#2a171b" if self.muted else hud.SEG_OFF), seg_w))
+            for i in range(SEGMENTS):
+                pos = (i + 0.5) / SEGMENTS
+                p.drawLine(_pt(c, r_in * k, pos), _pt(c, r_out * k, pos))
+        p.setFont(hud.mono_font(6 * k, 500))
+        p.setPen(QColor(hud.FAINT))
+        p.drawText(QPointF(c.x() - 33 * k, c.y() + 48 * k), "\u2212\u221e")
+        p.drawText(QPointF(c.x() + 24 * k, c.y() + 48 * k), "+12")
+        # the mix's name, made small enough to fit inside the ring at that height (0.14.0-beta.2: "BROADCAST" and "RECORDING"
+        # touched the ring on the smallest dials)
+        pixels = 8 * k * (1.1 if self.big else 1.0)
+        font = hud.hud_font(pixels, 600, 24)
+        caption = self.caption.upper()
+        room = 2 * math.sqrt(max(1.0, (41 * k) ** 2 - (30 * k) ** 2)) - 4 * k
+        while QFontMetricsF(font).horizontalAdvance(caption) > room and pixels > 5:
+            pixels -= 0.5
+            font = hud.hud_font(pixels, 600, 16)
+        p.setFont(font)
+        p.setPen(QColor(color))
+        p.drawText(QRectF(c.x() - 40 * k, c.y() - 30 * k, 80 * k, 10 * k), int(Qt.AlignmentFlag.AlignCenter), caption)
+        p.end()
+        rings = [(47, 52), (39.5, 44.5)] if self.stereo else [(43, 51)]
+        self._lines = [
+            [QLineF(_pt(c, r_in * k, (i + 0.5) / SEGMENTS), _pt(c, r_out * k, (i + 0.5) / SEGMENTS)) for i in range(SEGMENTS)]
+            for r_in, r_out in rings
+        ]
+        self._band = [  # the soft glow behind lit segments, as wide strokes (a wide arc path cost three times as much)
+            [
+                QLineF(_pt(c, (r_in - 2) * k, (i + 0.5) / SEGMENTS), _pt(c, (r_out + 2) * k, (i + 0.5) / SEGMENTS))
+                for i in range(SEGMENTS)
+            ]
+            for r_in, r_out in rings
+        ]
+        self._band_w = [2 * math.pi * ((r_in + r_out) / 2) * k * 0.75 / SEGMENTS for r_in, r_out in rings]
+        self._base, self._base_key = pixmap, key
+        return pixmap
+
+    def _set_layer(self, k: float, c: QPointF, color: str) -> QPixmap:
+        """Where it is set: a glowing arc and a white needle with a lit tip. Kept as a picture until the level, the colour or the
+        state changes (0.14.0-beta.2: the arcs were the costliest part of every repaint)."""
+        ratio = self.devicePixelRatioF()
+        reduce = hud.reduce()
+        key = (self.width(), self.height(), ratio, color, round(self.db, 2), self.muted, self.linked, self.stereo, reduce)
+        if getattr(self, "_set_key", None) == key:
+            return self._set
+        pixmap = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
+        pixmap.setDevicePixelRatio(ratio)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pixmap)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pos = hud.db_to_pos(self.db)
+        r_arc = (36 if self.stereo else 39) * k
+        mark = hud.TEXT if (self.linked and not self.muted) else color
+        if pos > 0.004:
+            path = QPainterPath(_pt(c, r_arc, 0))
+            path.arcTo(QRectF(c.x() - r_arc, c.y() - r_arc, 2 * r_arc, 2 * r_arc), -_angle(0), -270 * pos)
+            if not reduce:
+                p.setPen(QPen(hud.qcolor(mark, 0.25), 5 * k))
+                p.drawPath(path)
+            pen = QPen(QColor(mark), 2.2 * k)
+            if self.muted:
+                pen.setStyle(Qt.PenStyle.DashLine)
+            p.setPen(pen)
+            p.drawPath(path)
+        tip = _pt(c, 58 * k, pos)
+        p.setPen(QPen(QColor(hud.TEXT), 1.3 * k))
+        p.drawLine(_pt(c, r_arc - 3 * k, pos), tip)
+        p.setPen(Qt.PenStyle.NoPen)
+        if not reduce:
+            p.setBrush(hud.qcolor(color, 0.35))
+            p.drawEllipse(tip, 4.5 * k, 4.5 * k)
+        p.setBrush(QColor(hud.TEXT))
+        p.drawEllipse(tip, 2.4 * k, 2.4 * k)
+        p.end()
+        self._set, self._set_key = pixmap, key
+        return pixmap
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        side = min(self.width(), self.height())
+        k = side / 120.0
+        c = QPointF(self.width() / 2, self.height() / 2)
+        color = hud.MUTE if self.muted else self.color
+        reduce = hud.reduce()
+        p.drawPixmap(0, 0, self._base_layer(k, c, color))
+        rings = [(47, 52, self.live), (39.5, 44.5, self.live2)] if self.stereo else [(43, 51, self.live)]
+        seg_w = 2.4 * k
+        zero = hud.db_to_pos(0.0)
+        zero_index = int(zero * SEGMENTS)
+        for ring, (r_in, r_out, level) in enumerate(rings):
+            lines = self._lines[ring]
+            count = 0 if self.muted else min(SEGMENTS, int(level * SEGMENTS + 0.5))
+            if count and not reduce:  # one soft band behind the lit segments (cheaper than a halo on each)
+                p.setPen(QPen(hud.qcolor(color, 0.16), self._band_w[ring], Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+                p.drawLines(self._band[ring][:count])
+            if count:  # 0.14.0-beta.2: drawn in one call per colour (it was one call per segment)
+                p.setPen(QPen(QColor(color), seg_w))
+                p.drawLines(lines[: min(count, zero_index)])
+                if count > zero_index:
+                    p.setPen(QPen(QColor(hud.MUTE), seg_w))
+                    p.drawLines(lines[zero_index:count])
+            if not self.muted and self.peak > 0.02:
+                p.setPen(QPen(QColor(hud.TEXT), seg_w))
+                p.drawLine(lines[max(0, min(SEGMENTS - 1, int(self.peak * SEGMENTS)))])
+        # the turning dashed ring and its four marks (still with Reduce effects)
+        p.save()
+        p.translate(c)
+        p.rotate(self.spin)
+        pen = QPen(hud.qcolor(color, 0.3), 0.8 * k, Qt.PenStyle.CustomDashLine)
+        pen.setDashPattern([1.5, 4.0])
+        p.setPen(pen)
+        p.drawEllipse(QPointF(0, 0), 33 * k, 33 * k)
+        p.setPen(QPen(hud.qcolor(color, 0.5), 0.8 * k))
+        for a in range(4):
+            p.drawLine(QPointF(0, -34.5 * k), QPointF(0, -31.5 * k))
+            p.rotate(90)
+        p.restore()
+        if self.style_letter == "L":
+            readouts.draw_rain_field(p, c, 30 * k, self.state, self.color)
+        p.drawPixmap(0, 0, self._set_layer(k, c, color))
+        # the centre: the mix, the value, the unit and the readout
+        big, unit = hud.level_parts(self.db)
+        text = "MUTED" if self.muted else big
+        size = (13 if self.muted else 20 if not self.big else 23) * k
+        p.setFont(hud.mono_font(size, 600))
+        if not reduce and not self.muted:
+            p.setPen(hud.qcolor(color, 0.35))
+            p.drawText(QRectF(c.x() - 40 * k, c.y() - 21 * k + 1, 80 * k, 22 * k), int(Qt.AlignmentFlag.AlignCenter), text)
+        p.setPen(QColor(hud.MUTE_TEXT if self.muted else hud.TEXT))
+        p.drawText(QRectF(c.x() - 40 * k, c.y() - 21 * k, 80 * k, 22 * k), int(Qt.AlignmentFlag.AlignCenter), text)
+        p.setFont(hud.mono_font(7 * k, 500))
+        p.setPen(QColor(hud.DIM))
+        if not self.muted and unit:
+            p.drawText(QRectF(c.x() - 30 * k, c.y() + 0.5 * k, 60 * k, 8 * k), int(Qt.AlignmentFlag.AlignCenter), unit)
+        if self.style_letter != "L":
+            readouts.draw(p, QRectF(c.x() - 28 * k, c.y() + 10 * k, 56 * k, 17.5 * k), self.style_letter, self.state, self.color)
+        if self.hasFocus():
+            p.setPen(QPen(QColor(hud.TEXT), 1, Qt.PenStyle.DotLine))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(c, 60 * k - 1, 60 * k - 1)
+        p.end()

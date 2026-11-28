@@ -111,6 +111,7 @@ class Engine:
         self._guard_streak = 0
         self.mic_level = 0.0  # the loudest microphone channel at the last meter update (0 to 1), for the tray icon
         self.last_levels: dict = {}  # what levels() returned last, and when: see sample_levels()
+        self._readers: dict = {}  # reader name -> (the loudest of each level since it last asked, when it asked)
         self._levels_at = -1.0
         self.mic_muted = False  # not saved either: Sluice always starts with the microphone live
         self.hear_broadcast = False  # not saved: it always starts off, so nobody is surprised by the wrong mix
@@ -1237,19 +1238,36 @@ class Engine:
         self.apply_links()
 
     # ------------------------------------------------------------------ meters
-    def sample_levels(self, max_age: float = 0.02) -> dict:
+    def sample_levels(self, max_age: float = 0.02, reader: str = "") -> dict:
         """The meters for whoever wants them. ``levels()`` takes the peaks it reports, so two callers would each see only part of the
         sound; this lets the window's meters, the desktop widgets and the control socket share one reading (re-read only when the last
-        one is older than ``max_age`` seconds)."""
+        one is older than ``max_age`` seconds).
+
+        0.14.0-beta.2: with ``reader`` (a name for the caller), the caller gets the loudest of every reading taken since it last
+        asked, whoever took them, so a slow reader (the tray popover, the Effects graph) no longer misses the peaks the window's
+        meters took in between. A reader that has not asked for 10 seconds is forgotten."""
         now = time.monotonic()
         if self._levels_at < 0 or now - self._levels_at >= max_age:
             self.last_levels = self.levels()
             self._levels_at = now
-        return self.last_levels
+            readers = self._readers
+            for name in [n for n, (_held, seen) in readers.items() if now - seen > 10.0]:
+                del readers[name]
+            for held, _seen in readers.values():
+                for key, value in self.last_levels.items():
+                    if value > held.get(key, 0.0):
+                        held[key] = value
+        if not reader:
+            return self.last_levels
+        held, _seen = self._readers.get(reader, (None, 0.0))
+        result = dict(self.last_levels) if not held else held
+        self._readers[reader] = ({}, now)
+        return result
 
     def levels(self) -> dict:
         """Peak levels since the last call. 'ch:<id>:<mix>' is after the fader (and after the effects, except for a channel with
-        a microphone, which is measured before them); 'mix:<id>' is the output."""
+        a microphone, which is measured before them); 'in:<id>' is what comes into the channel, before its effects and faders;
+        'mix:<id>' is the output."""
         peaks = self.graph.take_peaks() if self.graph else {}
         result: dict = {}
         mic_level = 0.0
@@ -1263,6 +1281,9 @@ class Engine:
                 raw = peaks.get(f"in:{channel.id}", raw)
             for mix in self.mixer.mixes:
                 result[f"ch:{channel.id}:{mix.id}"] = min(1.0, raw * self.mixer.route_gain(channel, mix))
+            # 0.14.0-beta.2: the sound coming into the channel, before its effects and faders (for the Effects graph, which
+            # showed the level after the fader, so a muted or turned-down channel looked silent against the threshold)
+            result[f"in:{channel.id}"] = min(1.0, peaks.get(f"in:{channel.id}", peaks.get(f"ch:{channel.id}", 0.0)))
         for mix in self.mixer.mixes:
             result[f"mix:{mix.id}"] = min(1.0, peaks.get(f"mix:{mix.id}", 0.0))
         self.mic_level = min(1.0, mic_level)

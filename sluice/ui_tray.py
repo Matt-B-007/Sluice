@@ -227,7 +227,22 @@ class TrayMixin:
     def _on_tray_activated(self, reason) -> None:
         from PySide6.QtWidgets import QSystemTrayIcon
 
-        if reason == QSystemTrayIcon.ActivationReason.Trigger:  # a plain click: show it, or hide it if it is already in front
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:  # 0.14.0: a plain click opens the popover (the live-show controls)
+            popover = getattr(self, "_popover", None)
+            if popover is not None and popover.isVisible():
+                popover.hide()
+                return
+            if popover is None:
+                from .ui_popover import TrayPopover
+
+                popover = self._popover = TrayPopover(self)
+            geometry = self._tray.geometry() if self._tray is not None else None
+            anchor = geometry.center() if geometry is not None and geometry.isValid() and not geometry.isEmpty() else None
+            popover.show_near(anchor)
+        elif reason == QSystemTrayIcon.ActivationReason.DoubleClick:  # a double-click: the main window, as a click did before
+            popover = getattr(self, "_popover", None)
+            if popover is not None:
+                popover.hide()
             if self.isVisible() and not self.isMinimized() and self.isActiveWindow():
                 self.hide()
             else:

@@ -1,23 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Choosing, applying, importing and exporting themes for the main window.
+"""Applying the console's look to the main window: its accent, its readouts and Reduce effects (0.14.0-beta.2: the theme and skin
+choosers, theme import and export and the desktop widgets' own look, unreachable since 0.14.0, are gone).
 
 Part of the main window, split out of ``ui.py``: ``MainWindow`` inherits this class, so every method here is still a method of the window."""
 
 from __future__ import annotations
 
 import logging
-import json
-from functools import partial
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QActionGroup, QColor, QDesktopServices, QGuiApplication, QPalette
-from PySide6.QtWidgets import QFileDialog, QMessageBox
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QGuiApplication, QPalette
+from PySide6.QtWidgets import QWidget
 
-from . import ui_dialog
-from . import logs, themes
-from .ui_base import THEMES_URL
+from . import themes
 
 log = logging.getLogger("sluice.ui")
 
@@ -66,17 +63,55 @@ class ThemesMixin:
         return themes.themes_dir(self.config_file)
 
     def current_theme(self) -> "themes.Theme":
-        return themes.resolve(self.engine.mixer.theme, self._system_is_dark(), self._themes_folder())
+        """0.14.0: always the console, in the accent chosen in Settings > Appearance."""
+        return themes.console_theme(self.engine.mixer.accent)
+
+    def set_accent(self, key: str) -> None:
+        """Settings > Appearance > Accent: one of six, shown at once everywhere."""
+        from . import ui_hud
+
+        if key not in themes.CONSOLE_ACCENTS:
+            return
+        self.engine.mixer.accent = key
+        ui_hud.set_accent(key)
+        self.apply_theme()
+        console = getattr(self, "console", None)
+        if console is not None:
+            console.update()
+            for child in console.findChildren(QWidget):
+                child.update()
+        refresh = getattr(self, "_refresh_view_menu", None)
+        if refresh is not None:
+            refresh()
+        self.say(f"Accent: {ui_hud.ACCENTS[key][0]}.")
+
+    def set_readouts(self, mode=None, all_style=None, channel_id=None, style=None) -> None:
+        """Settings > Appearance > Dial readout: every channel, each its own, or chosen by type."""
+        mixer = self.engine.mixer
+        if mode in ("all", "each", "auto"):
+            mixer.readout_mode = mode
+        if all_style is not None:
+            mixer.readout_all = all_style
+        if channel_id is not None and style is not None:
+            mixer.readout_each = {**mixer.readout_each, channel_id: style}
+        console = getattr(self, "console", None)
+        if console is not None:
+            console.sync()
 
     def apply_theme(self, theme_id: Optional[str] = None) -> "themes.Theme":
         """Show a theme now (or the one saved in the settings): the style sheet, the palette and the meters."""
         if theme_id is not None:
             self.engine.mixer.theme = theme_id
+        from . import ui_hud
+
+        self.engine.mixer.skin = "calm"  # 0.14.0: one look; the old skins and themes are gone
+        ui_hud.set_accent(self.engine.mixer.accent)
+        ui_hud.set_reduce(self.engine.mixer.reduce_effects)
         theme = self.current_theme()
-        themes.set_skin(self.engine.mixer.skin)
+        themes.set_skin("calm")
         themes.set_reduce_effects(self.engine.mixer.reduce_effects)
-        themes.set_skin_colors(self.engine.mixer.skin_colors)
-        colors = themes.skin_colors(theme, self.engine.mixer.skin)
+        themes.set_skin_colors(False)
+        colors = themes.finish(dict(theme.colors)) if hasattr(themes, "finish") else dict(theme.colors)
         themes.set_current(colors)
         # The skin dresses the mixer (the window's content and its status bar); menus, the Settings window and the other windows
         # opened from it keep the shared style in every skin, in the theme's colours (0.11.6).
@@ -84,7 +119,7 @@ class ThemesMixin:
         # 0.11.7: on the whole application, not the window: the tray's menu, a desktop widget's menu and a message box with no
         # parent are windows of their own, which a sheet on the main window never reached. Narrowed as it is, none of it reaches
         # the mixer (that has only its skin's sheet).
-        shared = themes.shared_style(themes.skin_colors(theme, "calm"))
+        shared = themes.shared_style(colors)
         app = QGuiApplication.instance()
         if app is not None and hasattr(app, "setStyleSheet"):
             if app.styleSheet() != shared:
@@ -105,193 +140,24 @@ class ThemesMixin:
             settings.refresh()
         return theme
 
-    def _fill_skin_menu(self) -> None:
-        menu = self.skin_menu
-        menu.clear()
-        group = QActionGroup(menu)
-        for skin_id, text in themes.SKINS.items():
-            action = menu.addAction(text)
-            action.setCheckable(True)
-            action.setActionGroup(group)
-            action.setChecked(themes.valid_skin(self.engine.mixer.skin) == skin_id)
-            action.triggered.connect(lambda _c=False, skin_id=skin_id: self.choose_skin(skin_id))
-        menu.addSeparator()
-        menu.addAction("&Compare skins…").triggered.connect(self.compare_skins)
-        menu.setToolTipsVisible(True)
-
-    def compare_skins(self) -> None:
-        """A picture of each skin in the colours of the theme in use, to pick one: Settings > Themes and skins (0.12.2: one window
-        fewer; the pictures there are the same)."""
-        self.open_settings("Themes and skins")
-
-    def choose_skin(self, skin_id: str) -> None:
-        """Change the shapes and sizes of the window (the colours stay as chosen under View > Theme)."""
-        skin_id = themes.valid_skin(skin_id)
-        if skin_id == self.engine.mixer.skin:
-            return
-        self.engine.mixer.skin = skin_id
-        self.apply_theme()
-        if hasattr(self, "_restructure_for_skin"):
-            self._restructure_for_skin()
-        self.say(f"Skin: {themes.SKINS[skin_id]}.")
-
-    def set_skin_colors(self, on: bool) -> None:
-        """Nexus's and Tile's own colours on Dark (and Tile's white keys on Light), or every theme's own colours everywhere."""
-        self.engine.mixer.skin_colors = bool(on)
-        self.apply_theme()
-        self.say("Skins show their own colours on Dark and Light." if on else "Every theme shows its own colours in every skin.")
+    def dress_skin(self) -> None:
+        """Put the mixer's sheet on the window's content and its status bar (again once they exist, at start-up)."""
+        sheet = themes.build_style(themes._current, "calm")
+        for part in (self.centralWidget(), self.statusBar()):
+            if part is not None and part.styleSheet() != sheet:
+                part.setStyleSheet(sheet)
 
     def set_reduce_effects(self, on: bool) -> None:
         """No faint grid behind the window and no glow on the focused control (0.13.1, the House Standard's effects)."""
         self.engine.mixer.reduce_effects = bool(on)
         themes.set_reduce_effects(on)
         self.apply_theme()  # the grid is part of the style sheet
-        self.say("Effects reduced: no background grid and no glow." if on else "Effects back on.")
+        console = getattr(self, "console", None)
+        if console is not None:
+            for child in [console] + console.findChildren(QWidget):
+                child.update()
+        self.say("Effects reduced: no glow, grid, scan lines or turning rings." if on else "Effects back on.")
 
     def _on_system_scheme_changed(self, *_args) -> None:
-        if self.engine.mixer.theme == themes.SYSTEM and not self._closed:
+        if not self._closed:
             self.apply_theme()
-
-    def _fill_theme_menu(self) -> None:
-        menu = self.theme_menu
-        menu.clear()
-        group = QActionGroup(menu)
-        chosen = themes.canonical_id(self.engine.mixer.theme, self._themes_folder())
-
-        def add(theme_id: str, text: str, tip: str = "", theme=None) -> None:
-            action = menu.addAction(text)
-            action.setCheckable(True)
-            action.setActionGroup(group)
-            action.setChecked(chosen == theme_id)
-            if tip:
-                action.setToolTip(tip)
-            action.triggered.connect(lambda _c=False, theme_id=theme_id: self.choose_theme(theme_id))
-
-        from .ui_menus import heading
-
-        heading(menu, "Your themes")
-        for theme in themes.BUILT_IN.values():
-            add(theme.id, theme.name, theme=theme)
-        add(themes.SYSTEM, themes.SYSTEM_LABEL, "Dark or Light, following your desktop's own setting")
-        custom = themes.custom_themes(self._themes_folder())
-        if custom:
-            menu.addSeparator()
-            for theme in custom:
-                add(theme.id, theme.name, theme=theme)
-        if chosen.startswith(themes.CUSTOM_PREFIX) and not any(t.id == chosen for t in custom):  # not in the folder any more
-            menu.addSeparator()
-            missing = menu.addAction("An imported theme that is no longer in the themes folder (showing Dark)")
-            missing.setCheckable(True)
-            missing.setChecked(True)
-            missing.setEnabled(False)
-        heading(menu, "Manage")
-        menu.addAction("&Import theme\u2026", self.import_theme)
-        menu.addAction("&Export current theme\u2026", self.export_theme)
-        if custom:
-            remove = menu.addMenu("&Remove an imported theme")
-            for theme in custom:
-                remove.addAction(theme.name, partial(self.remove_theme, theme.id))
-        more = menu.addAction("&Get more themes", partial(self.open_link, THEMES_URL))  # a link: no "…"
-        more.setToolTip("Opens the theme collection on the project page in your browser: download a file, then Import theme")
-        menu.setToolTipsVisible(True)
-
-    def set_widget_dress(self, skin=None, theme=None) -> None:
-        """Settings > Themes and skins > Desktop widgets: their own skin and theme ("" is the same as the window), shown at once."""
-        mixer = self.engine.mixer
-        if skin is not None:
-            mixer.widget_skin = skin if skin in themes.SKINS else ""
-        if theme is not None:
-            mixer.widget_theme = theme
-        desktop = getattr(self, "desktop", None)
-        if desktop is not None:
-            desktop.restyle()
-        skin = themes.SKINS.get(mixer.widget_skin, "the window's skin")
-        self.say(
-            f"Desktop widgets: {skin}"
-            + (
-                f", {themes.resolve(mixer.widget_theme, self._system_is_dark(), self._themes_folder()).name}"
-                if mixer.widget_theme
-                else ", the window's theme"
-            )
-            + "."
-        )
-
-    def dress_skin(self) -> None:
-        """Put the skin's sheet on the mixer: the window's content and its status bar (again once they exist, at start-up)."""
-        skin = themes.build_style(themes._current, themes.valid_skin(self.engine.mixer.skin))
-        for part in (self.centralWidget(), self.statusBar()):
-            if part is not None and part.styleSheet() != skin:
-                part.setStyleSheet(skin)
-
-    def choose_theme(self, theme_id: str) -> None:
-        theme = self.apply_theme(theme_id)
-        if theme_id == themes.SYSTEM:
-            self.say(f"Theme: following your system (right now {theme.name}).")
-        else:
-            self.say(f"Theme: {theme.name}.")
-
-    def import_theme_from(self, path) -> "themes.Theme":
-        """Check a theme file, keep a copy in the themes folder and switch to it. Raises ThemeError."""
-        folder = self._themes_folder()
-        if folder is None:
-            raise themes.ThemeError("Demo mode does not keep imported themes.")
-        theme, notes = themes.load_file(path)
-        problems = themes.contrast_problems(theme.colors)
-        if problems:
-            ask = ui_dialog.question(
-                self,
-                "Hard to read",
-                f"The theme \u201c{theme.name}\u201d may be hard to read:\n\n"
-                + "\n".join("\u2022 " + p for p in problems[:4])
-                + "\n\nUse it anyway? You can switch back in Settings > Appearance.",
-            )
-            if ask != QMessageBox.StandardButton.Yes:
-                raise themes.ThemeError("The theme was not imported.")
-        stored = themes.save_custom(theme, folder)
-        self.apply_theme(stored.id)
-        self.say(f"Theme \u201c{stored.name}\u201d imported and in use." + (f" ({'; '.join(notes[:3])}.)" if notes else ""))
-        return stored
-
-    def import_theme(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Import theme", str(Path.home()), "Themes (*.json)")
-        if not path:
-            return
-        try:
-            self.import_theme_from(path)
-        except themes.ThemeError as exc:
-            ui_dialog.warning(self, "Could not import the theme", str(exc))
-
-    def export_theme_to(self, path) -> None:
-        theme = self.current_theme()
-        name = theme.name if theme.id.startswith(themes.CUSTOM_PREFIX) else f"{theme.name} copy"
-        data = themes.export_dict(themes.Theme(theme.id, name, theme.base, theme.colors))
-        Path(path).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-        self.say(
-            f"Theme saved to {logs.short_path(path)}. Edit the colours, then use Settings > Appearance > Theme > Import theme."
-        )
-
-    def export_theme(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Export current theme", str(Path.home() / "sluice-theme.json"), "Themes (*.json)"
-        )
-        if path:
-            try:
-                self.export_theme_to(path)
-            except OSError as exc:
-                ui_dialog.warning(self, "Could not save the theme", str(exc))
-
-    def remove_theme(self, theme_id: str) -> None:
-        if themes.remove_custom(theme_id, self._themes_folder()):
-            if self.engine.mixer.theme == theme_id:
-                self.apply_theme(themes.DEFAULT)
-            self.say("Theme removed.")
-        else:
-            self.say("That theme could not be removed.")
-
-    def open_theme_folder(self) -> None:
-        folder = self._themes_folder()
-        if folder is None:
-            self.say("Demo mode does not keep imported themes.")
-            return
-        folder.mkdir(parents=True, exist_ok=True)
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))

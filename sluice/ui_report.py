@@ -54,6 +54,7 @@ class ReportDialog(QDialog):
         self.story.setFixedHeight(96)
         layout.addWidget(self.story)
         self.settings_box = QCheckBox("Include my settings file (it names your channels, devices and apps)")
+        self.settings_box.setToolTip("Adds your settings file to the report, so a problem with them can be seen")
         self.settings_box.setAccessibleName("Include my settings file")
         self.settings_box.toggled.connect(lambda _on: self.refresh())
         layout.addWidget(self.settings_box)
@@ -64,15 +65,15 @@ class ReportDialog(QDialog):
         layout.addWidget(self.preview, 1)
 
         main = QHBoxLayout()
-        self.save_button = self._button(main, "Save to file…", self.save, primary=True)
-        self.copy_button = self._button(main, "Copy report", self.copy)
-        self._button(main, "Open log folder", window.open_log_folder)
+        self.save_button = self._button(main, "Save to file…", self.save, primary=True, tip="Save the report as a text file")
+        self.copy_button = self._button(main, "Copy report", self.copy, tip="Copy the whole report, to paste it anywhere")
+        self._button(main, "Open log folder", window.open_log_folder, tip="Open the folder where Sluice keeps its logs")
         main.addStretch(1)
         layout.addLayout(main)
         send = QHBoxLayout()
         send.addWidget(QLabel("Send it:"))
-        self._button(send, "Private ticket on Discord", self.discord)
-        self._button(send, "Open on GitHub…", self.github)
+        self._button(send, "Private ticket on Discord", self.discord, tip="Open Sluice's Discord to send the report privately")
+        self._button(send, "Open on GitHub…", self.github, tip="Open a public issue on GitHub (anyone can read it)")
         send.addStretch(1)
         layout.addLayout(send)
         note = QLabel(
@@ -85,6 +86,7 @@ class ReportDialog(QDialog):
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         close = QPushButton("Close")
+        close.setToolTip("Close without sending anything")
         close.setAutoDefault(False)
         close.clicked.connect(self.accept)
         row = QHBoxLayout()
@@ -95,9 +97,10 @@ class ReportDialog(QDialog):
         self.refresh()
 
     @staticmethod
-    def _button(row: QHBoxLayout, text: str, slot, primary: bool = False) -> QPushButton:
+    def _button(row: QHBoxLayout, text: str, slot, primary: bool = False, tip: str = "") -> QPushButton:
         button = QPushButton(text)
         button.setAccessibleName(text.rstrip("…"))
+        button.setToolTip(tip or text.rstrip("…"))
         button.clicked.connect(lambda _c=False: slot())
         button.setAutoDefault(False)  # 0.13.1-beta.3: Enter in the summary box opened the Save dialog
         row.addWidget(button)

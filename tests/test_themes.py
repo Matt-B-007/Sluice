@@ -56,11 +56,6 @@ def test_the_default_theme_is_dark_and_dark_is_the_new_look():
     assert themes.BUILT_IN["dark"].colors["accent"] == "#60a5fa"  # 0.13.1: Sluice's blue
 
 
-def test_switching_back_to_a_theme_reuses_its_style_sheet():
-    colors = themes.BUILT_IN["light"].colors
-    assert themes.build_style(colors) is themes.build_style(dict(colors))
-
-
 # ------------------------------------------------------------------- reading a theme file
 def test_a_theme_file_only_needs_a_name_and_the_colours_it_changes():
     theme, notes = themes.parse({"name": "Moonlight", "colors": {"accent": "#7c5cff"}})
@@ -263,13 +258,12 @@ def test_the_theme_is_saved_with_the_settings_and_junk_is_ignored():
 # ------------------------------------------------------------------- in the window
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QMessageBox  # noqa: E402
 
 from sluice.audio_io import NullIO  # noqa: E402
 from sluice.backend import MockSystem  # noqa: E402
 from sluice.engine import Engine  # noqa: E402
 from sluice.linker import NullLinker  # noqa: E402
-from sluice.ui import LevelMeter, MainWindow  # noqa: E402
+from sluice.ui import MainWindow  # noqa: E402
 
 
 @pytest.fixture
@@ -291,218 +285,9 @@ def _theme_menu(win):
     return menu
 
 
-def test_the_theme_menu_lists_the_themes_and_ticks_the_one_in_use(win):
-    menu = _theme_menu(win)
-    items = [
-        (a.text().replace("&", ""), a.isChecked())
-        for a in menu.actions()
-        if a.text() and a.isCheckable() and "Nexus colours" not in a.text()
-    ]
-    assert items == [
-        ("Dark", True),
-        ("Light", False),
-        ("High contrast", False),
-        ("Colour-blind friendly", False),
-        ("OLED Black", False),
-        ("Paper", False),
-        ("Synthwave", False),
-        ("Match my system", False),
-    ]  # 0.13.1
-    tail = [a.text().replace("&", "") for a in menu.actions() if a.text() and not a.isCheckable()]
-    assert tail == [
-        "Your themes",
-        "Manage",
-        "Import theme…",
-        "Export current theme…",
-        "Get more themes",
-    ]  # headings, then the rest
-
-
-def test_choosing_a_theme_changes_the_window_the_setting_and_the_tick(win):
-    dark_sheet = _sheet()
-    menu = _theme_menu(win)
-    next(a for a in menu.actions() if a.text() == "Synthwave").trigger()
-    assert win.engine.mixer.theme == "synthwave" and _sheet() != dark_sheet
-    assert themes.BUILT_IN["synthwave"].colors["bg"] in _sheet()
-    assert "Synthwave" in win.status_label.text()
-    menu = _theme_menu(win)
-    assert [a.text() for a in menu.actions() if a.isChecked() and "Nexus colours" not in a.text()] == ["Synthwave"]
-    assert win.autosave_timer.isActive()  # the choice is part of the settings that save themselves
-    assert json.loads(win._snapshot())["theme"] == "synthwave"
-
-
-def test_the_palette_follows_the_theme_for_dialogs_and_tooltips(win):
-    from PySide6.QtGui import QColor, QGuiApplication, QPalette
-
-    win.apply_theme("light")
-    palette = QGuiApplication.palette()
-    assert palette.color(QPalette.ColorRole.Window) == QColor(CALM_LIGHT["bg"])
-    assert palette.color(QPalette.ColorRole.ToolTipBase) == QColor(CALM_LIGHT["popup"])
-    win.apply_theme("dark")
-    assert QGuiApplication.palette().color(QPalette.ColorRole.Window) == QColor(CALM_DARK["bg"])
-
-
-def test_the_meters_pick_up_the_new_colours(win):
-    from PySide6.QtGui import QColor
-
-    meters = win.findChildren(LevelMeter)
-    assert meters and all(m._well == QColor(CALM_DARK["meter_bg"]) for m in meters)
-    meters[0]._lit_pixmap()
-    win.apply_theme("light")
-    assert all(m._well == QColor(CALM_LIGHT["meter_bg"]) for m in meters)
-    assert all(m._lit is None for m in meters)  # redrawn in the new colours on the next paint
-
-
-def test_match_my_system_follows_the_desktop(win, monkeypatch):
-    monkeypatch.setattr(win, "_system_is_dark", lambda: False)
-    win.choose_theme("system")
-    assert win.engine.mixer.theme == "system" and CALM_LIGHT["bg"] in _sheet()
-    assert "following your system" in win.status_label.text()
-    monkeypatch.setattr(win, "_system_is_dark", lambda: True)
-    win._on_system_scheme_changed()  # the desktop switched while Sluice was running
-    assert CALM_DARK["bg"] in _sheet()
-    win.apply_theme("synthwave")
-    before = _sheet()
-    monkeypatch.setattr(win, "_system_is_dark", lambda: False)
-    win._on_system_scheme_changed()  # not following the system any more: nothing changes
-    assert _sheet() == before
-
-
-def test_the_saved_theme_is_used_when_the_window_starts(qapp, tmp_path):
-    mixer = Mixer.demo()
-    mixer.theme = "contrast"
-    engine = Engine(mixer, MockSystem(), NullIO(realtime=False), NullLinker())
-    engine.start()
-    window = MainWindow(engine, config_file=tmp_path / "config.json")
-    try:
-        assert themes.BUILT_IN["contrast"].colors["accent"] in _sheet()
-    finally:
-        window.shutdown()
-        themes.set_current(themes.DARK)
-
-
 def _write(path, **data):
     path.write_text(json.dumps(data))
     return path
-
-
-def test_importing_a_theme_stores_it_applies_it_and_lists_it(win, tmp_path):
-    source = _write(tmp_path / "mine.json", name="Moonlight", colors={"accent": "#7c5cff"})
-    stored = win.import_theme_from(source)
-    assert stored.id == "custom:moonlight" and win.engine.mixer.theme == "custom:moonlight"
-    assert (tmp_path / "themes" / "moonlight.json").is_file()
-    assert "#7c5cff" in _sheet() and "imported" in win.status_label.text()
-    menu = _theme_menu(win)
-    assert ("Moonlight", True) in [(a.text(), a.isChecked()) for a in menu.actions() if a.isCheckable()]
-    assert any(a.menu() and "Remove" in a.text() for a in menu.actions())
-
-
-def test_a_hard_to_read_theme_asks_first_and_is_not_kept_on_no(win, tmp_path, monkeypatch):
-    source = _write(tmp_path / "faint.json", name="Faint", colors={"text": "#232830", "panel": "#232830", "bg": "#232830"})
-    asked = []
-    monkeypatch.setattr(
-        QMessageBox, "question", staticmethod(lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.No)
-    )
-    with pytest.raises(themes.ThemeError):
-        win.import_theme_from(source)
-    assert asked and "may be hard to read" in asked[0] and "Faint" in asked[0]
-    assert win.engine.mixer.theme == "dark" and not (tmp_path / "themes").exists()
-    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
-    assert win.import_theme_from(source).name == "Faint"
-    assert (tmp_path / "themes" / "faint.json").is_file()
-
-
-def test_a_bad_theme_file_changes_nothing(win, tmp_path):
-    before = _sheet()
-    for source in (_write(tmp_path / "a.json", name="A", colors={"accent": "url(x)"}), tmp_path / "missing.json"):
-        with pytest.raises(themes.ThemeError):
-            win.import_theme_from(source)
-    assert _sheet() == before and win.engine.mixer.theme == "dark"
-    assert not (tmp_path / "themes").exists()
-
-
-def test_import_theme_shows_the_problem_in_a_message_box(win, tmp_path, monkeypatch):
-    from PySide6.QtWidgets import QFileDialog
-
-    bad = _write(tmp_path / "bad.json", name="Bad", colors={"bg": "nope"})
-    shown = []
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (str(bad), "")))
-    monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: shown.append(a[2])))
-    win.import_theme()
-    assert shown and "not a colour" in shown[0]
-
-
-def test_export_writes_a_file_that_imports_back(win, tmp_path):
-    win.apply_theme("synthwave")
-    target = tmp_path / "export.json"
-    win.export_theme_to(target)
-    data = json.loads(target.read_text())
-    assert data["name"] == "Synthwave copy" and set(data["colors"]) == set(themes.TOKEN_NAMES)
-    stored = win.import_theme_from(target)
-    assert stored.colors == themes.BUILT_IN["synthwave"].colors
-
-
-def test_removing_the_theme_in_use_goes_back_to_dark(win, tmp_path):
-    win.import_theme_from(_write(tmp_path / "m.json", name="Moonlight", colors={"accent": "#7c5cff"}))
-    win.remove_theme("custom:moonlight")
-    assert win.engine.mixer.theme == "dark" and not (tmp_path / "themes" / "moonlight.json").exists()
-    assert CALM_DARK["bg"] in _sheet()
-
-
-def test_a_saved_choice_that_lost_its_file_shows_dark_and_says_so(win, tmp_path):
-    win.engine.mixer.theme = "custom:gone"
-    assert win.current_theme().id == "dark"
-    menu = _theme_menu(win)
-    assert any("no longer in the themes folder" in a.text() for a in menu.actions())
-
-
-def test_demo_mode_has_no_themes_folder(qapp):
-    engine = Engine(Mixer.demo(), MockSystem(), NullIO(realtime=False), NullLinker())
-    engine.start()
-    window = MainWindow(engine, config_file=None)
-    try:
-        with pytest.raises(themes.ThemeError, match="Demo mode"):
-            window.import_theme_from("whatever.json")
-        window.open_theme_folder()
-        assert "Demo mode" in window.status_label.text()
-        window.apply_theme("light")  # the built-in ones work everywhere
-        assert CALM_LIGHT["bg"] in _sheet()
-    finally:
-        window.shutdown()
-        themes.set_current(themes.DARK)
-
-
-def test_the_dialogs_that_set_their_own_colours_use_the_theme(win):
-    from sluice import ui_whatsnew
-
-    win.apply_theme("light")
-    dialog = ui_whatsnew.NotesDialog("t", "h", "see `code` and [a link](https://example.com)", "", "", win)
-    css = dialog.view.document().defaultStyleSheet()
-    assert CALM_LIGHT["link"] in css and CALM_LIGHT["code"] in css
-
-
-def test_get_more_themes_opens_the_collection_on_the_project_page(win, monkeypatch):
-    from PySide6.QtGui import QDesktopServices
-
-    from sluice import ui
-
-    opened = []
-    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url.toString()) or True)
-    menu = _theme_menu(win)
-    action = next(a for a in menu.actions() if a.text().replace("&", "") == "Get more themes")
-    action.trigger()
-    assert opened == [ui.THEMES_URL] and ui.THEMES_URL == ui.PROJECT_URL + "/tree/main/themes"
-
-
-def test_an_imported_copy_of_a_built_in_theme_shows_the_built_in_one_ticked(win, tmp_path):
-    folder = tmp_path / "themes"
-    folder.mkdir()
-    (folder / "oled-black.json").write_text(json.dumps(themes.export_dict(themes.BUILT_IN["oled"])))
-    win.engine.mixer.theme = "custom:oled-black"
-    menu = _theme_menu(win)
-    items = [(a.text().replace("&", ""), a.isChecked()) for a in menu.actions() if a.text() and a.isCheckable()]
-    assert items.count(("OLED Black", True)) == 1 and sum(1 for n, _ in items if n == "OLED Black") == 1
-    assert win.current_theme().name == "OLED Black"
 
 
 def test_the_window_tick_sends_the_heartbeat(win, monkeypatch):

@@ -1,5 +1,157 @@
 # Changelog
 
+## 0.14.0-beta.2
+A second test version of the console. Everything a click-everything pass over 0.14.0-beta.1 found is fixed, the unreachable code
+of the old looks is gone, and the console costs about half the CPU it did.
+
+**Fixed**
+- **The dials froze after adding or deleting a channel** (and Hear Broadcast then failed). Rebuilding the channel cards also
+  deleted the hidden Listen and Broadcast cards, which were still in use.
+- **An app or a device can be removed from a channel** again: *Remove from channel* in a card's ⋯ menu, and *Remove* in the
+  microphone button at the top (which now also adds). Beta.1 had no way to do either.
+- **The first-run card was unreadable**, its steps drawn over each other; it now sits at full height above the channel cards.
+- **The Limiter switch was missing**: each mix has one again in Master out.
+- **Small windows cut things off.** The window is now at least 1000 × 680 pixels (there is no compact list to fall back to); the
+  microphone and output panels keep room for their words, the voice chain shows as many effects as fit, and buttons and labels
+  that are squeezed end in "…" with the whole text in their tooltip.
+- **The cards could scroll sideways** (a long channel name, or the Recording mix in a narrow window). A long name now ends in
+  "…" and the number of columns is worked out from the cards' real width.
+- **Master out scrolled away** with the channel cards; it now stays in view at the right.
+- **Listen / Broadcast / Both was not remembered**; it is now saved with your settings.
+- **Show levels as did nothing in the console**: the dials and the tray popover now show dB, percent or both, as chosen.
+- **The Effects graph read the sound after the fader**, so a muted or turned-down channel looked silent against the threshold.
+  It now shows the sound coming into the channel, before its effects and faders.
+- **The Effects sliders were pushed out of view** by the graph; they now come first, with a shorter graph under them.
+- **A slow reader missed peaks**: the tray popover, the Effects graph and the desktop widgets now each see the loudest sound
+  since they last looked, not only what was left after the main window's meters took their share.
+- **Scrolling the window over a dial changed its level.** A dial now takes the mouse wheel only once it is selected.
+- **A level can be typed**: Enter or a right-click on a dial (the old cards had a number box).
+- **The Recording mix** is mint green with its own record icon (it was violet, next to the Plasma accent, with Broadcast's
+  orange mute button and icon).
+- **"BROADCAST" and "RECORDING" touched the ring** on the smallest dials; the name is now sized to fit.
+- **Text cut off mid-letter** ("Nothing here yet…", app names, the device under Master out) now ends in "…".
+- **The tray popover moved Listen too** on a linked channel without a word: a link mark and its tooltip now say so.
+- **Missing names and tooltips**: the master mutes are "Mute Listen" and "Mute Broadcast" to a screen reader, each FX button
+  names its channel, and the popover, the readout choices, Surprise me, the Effects window's Add, Remove and Close, the bug
+  report's buttons and every control in Settings now have a tooltip. Settings › Appearance no longer says the readouts show in
+  the tray.
+- **Desktop widgets kept a skin or theme chosen in 0.13** (Tile, Light...); they now always follow the console's look.
+- **Words from before the console**: the bug report named the skin and layout (it now names the accent, the readouts and the
+  dials shown), Ctrl+K suggested "theme", the tour spoke of faders, Keyboard shortcuts explained faders, and Reset all settings
+  mentioned a theme.
+
+**Speed and memory**
+- **About half the CPU with sound on every channel** (in our measurements: about 37% of one core before, 23% now).
+  - A dial draws its scale, name and set level once and keeps them; the lit segments are drawn in one call per colour; its glow
+    is drawn as strokes instead of a wide arc. A repaint costs about 0.6 ms instead of 1.2–2.2.
+  - A panel draws its grid once and copies it, so a dial repainting on top no longer redraws the card behind it.
+  - The meters are read 30 times a second instead of 60 (15 while another window is in front): the dials draw at most 15.
+  - The hidden old cards' meters are no longer fed 60 times a second for nothing, and the popover's sliders repaint only when
+    a segment changes.
+- **Memory**: each Effects window stayed in memory after it closed (about 4 MB each time); each opening of a channel's menu
+  left its submenus behind; each Listen / Both switch left the Link diamonds behind. All three are freed now.
+
+**Removed (unreachable since 0.14.0)**
+- The Tile skin's cards and dragging (`ui_tile.py`, `ui_tile_move.py`), the skin previews (`ui_skins.py`), Nexus's floor
+  (`ui_nexus.py`), the layout planner for Columns, Rows and the compact list (`sizing.py`), the theme and skin menus, theme
+  import and export and the desktop widgets' own look (in `ui_themes.py`), and some unused classes. About 1,900 lines.
+
+**Tests**
+- **New tests** in `test_console.py` for each fix above: the dials keep moving after a channel is added, removing an app and a
+  device, the first-run card shown whole, the limiters, Master out in view while scrolling, no sideways scrolling with a long
+  name or a Recording mix, Listen / Broadcast / Both remembered, Show levels as, the Effects graph's input level, the sliders
+  before the graph, peaks for a slow reader, the wheel needing a selected dial, typing a level, the Recording mix's colour,
+  the popover's link mark, nothing left behind by menus and Listen / Both, the desktop widgets ignoring an old look, and the
+  report's look line. `test_window_sizing.py` has a test of the minimum size (nothing cut off) and of resizing without
+  rebuilding the cards.
+- **Tests removed, and why** (16, all for code that is gone): the layout planner's tests (three in `test_window_sizing.py` and
+  one in `test_tile_keys_and_fonts.py`), the Tile's own colours and sheet (two in `test_window_sizing.py`, one in
+  `test_tile_keys_and_fonts.py`), importing a theme from the window (three in `test_themes.py`), the desktop widgets' own skin and
+  the skin previews (three in `test_glass_and_widget_skins.py`), and in `test_looks.py` the skin and layout choices and the old
+  bug-report line (three; the new look line has its own test).
+- **Tests changed, and why:** the window can no longer be made smaller than 1000 × 680 (it was 360 × 300 with the compact list),
+  so the small-window test became the minimum-size test and the accessibility sweep runs at 1000 × 680 instead of 560 wide; the
+  meter rate test expects 30 and 15 a second; the default-window test counts the console's cards; and three tests that switched
+  skins or layouts now switch Listen / Both or nothing.
+
+## 0.14.0-beta.1
+A test version of 0.14.0, the console: Sluice has a new look and one layout. The mixer is a set of channel cards with a dial for
+each mix, there is a strip across the top for you (your microphone, your voice chain and where the mixes go), and the tray has a
+popover for while you stream. The two skins, the three layouts and the seven themes are gone; in their place are six accent
+colours and sixteen live readouts for the dials.
+
+**The console**
+- **A card for each channel, with a dial for each mix.** The ring of segments lights with the sound now (red past 0 dB, a white
+  segment holds the peak); the needle and its glowing arc show where the level is set. Drag a dial up or down (Shift: finer),
+  scroll, or use the arrow keys; Home or a double-click puts it back to 0 dB. A mute under each dial, Link as a diamond between
+  them (white when Broadcast follows Listen), the apps on the channel with a light while it plays, FX and a ⋯ menu (add an app or
+  device, rename, offer as its own input, delete).
+- **Master out** down the right: a large dial for each mix, its mute (with its shortcut in the hint) and where it goes.
+- **You, across the top:** your microphone's mute inside a ring that lights as you talk, "YOU'RE LIVE" or "MUTED"; your voice
+  chain as modules with small live pictures (the gate opening, the compressor working); and where the mixes go: an ON AIR
+  strip (red when Broadcast is muted), the Listen output, Copy OBS name and Hear what OBS hears.
+- **Listen / Broadcast / Both** in the top bar (also Ctrl+1, Ctrl+2, Ctrl+3, which chose Columns, Rows and the compact list
+  before): show only the dials you need during a show.
+- **A card to add a channel,** with the apps playing on no channel: click one to give it a channel.
+- **The tray popover:** a click on the tray icon opens it: the microphone ring and mute, what OBS hears (each channel's Broadcast
+  level as a segmented slider that shows the sound now), Hear Broadcast, Mute Broadcast and Open console. A double-click
+  opens the main window, as a click did before.
+- **Effects:** the Noise Gate, Compressor and Limiter have a graph you drag (where the gate opens, where the compressor starts,
+  the limiter's ceiling), with your sound as a green diamond and segmented meters for in and out; the EQ shows its tone curve.
+
+**Appearance (Settings)**
+- **Accent colour:** Plasma (violet, the default), Arc (cyan), Nebula (pink), Toxic (lime), Solar (yellow) or Chrome (silver). None
+  is near the colours that mean something, which stay the same: Listen blue, Broadcast orange, muted red, live green.
+- **Dial readout:** the small live display under the number in every dial: pulse bars, phosphor scope, spectrum, dot matrix,
+  vectorscope, waterfall, atom, radar, DNA helix, heartbeat, warp rings, code rain, holo cube, ion thruster, pulsar or neural
+  net. One on every channel, each channel its own, or Auto by type (the default: a heartbeat for voices, warp rings for games, a
+  spectrum for music, pulse bars for the rest). Sluice measures loudness, not pitch, so the bar-shaped styles move with the
+  sound's loudness.
+- **Reduce effects** now also stops the glow, the grid, the scan lines and the turning rings, and holds the readouts still.
+
+**Gone**
+- **The Calm and Tile skins, the Columns, Rows and compact list layouts, and every theme** (Dark, Light, High contrast,
+  Colour-blind friendly, OLED Black, Paper, Synthwave and imported themes). Your settings move over on their own; the old
+  choices are kept in the settings file, so going back to 0.13 shows them again.
+- **The desktop widgets' own skin and theme** (they follow the window).
+
+**Speed**
+- A dial draws at most 15 times a second, only when something it shows has moved, and stops drawing after a moment of silence; its
+  scale and unlit segments are drawn once and kept.
+
+**Fonts**
+- **Chakra Petch** (SIL Open Font License 1.1, bundled like Inter and JetBrains Mono) for the console's labels and names.
+
+**For developers**
+- New: `ui_console.py` (the console), `ui_dial.py` (the dial), `ui_readouts.py` (the sixteen readouts), `ui_hud.py` (the drawing
+  kit: panels, buttons, colours), `ui_fxgraph.py` (the Effects graph), `ui_popover.py` (the tray popover) and
+  `ui_appearance.py` (Settings > Appearance). The old channel and mix cards stay alive, hidden, so the menus, controllers,
+  desktop widgets and the bug report keep working through them; the console drives the same engine calls.
+- **Tests removed, and why** (74 test functions, all for things that are gone):
+  - the Tile skin: its tiles, keys, trays, shadows and fold-outs (`test_tiles.py`, `test_tile_depth.py`, most of
+    `test_tile_keys_and_fonts.py`);
+  - choosing a theme, a skin or a layout: the Theme and Skin menus, importing and exporting themes, the theme collection in
+    `themes/` (removed with them), the skin previews, "Skin's own colours", the Glass and desktop-widget skins (in `test_themes.py`,
+    `test_looks.py`, `test_theme_depth.py`, `test_glass_and_widget_skins.py`, `test_settings_window.py`,
+    `test_report_log_and_sessions.py`);
+  - the layout plans: Columns, Rows and the compact list at every window size, and what they did when the window shrank
+    (`test_window_sizing.py`, `test_layout_icons_and_first_run.py`, `test_beta3_audit_fixes.py`);
+  - measurements of the old channel and mix cards on screen (alignment, buttons fitting, the device button, the mic mute
+    button, the Broadcast device name), which are hidden now (`test_buttons_fit.py`, `test_look_and_alignment.py`,
+    `test_house_ui.py`, `test_three_mixes_and_mic_mute.py`, `test_obs_routing.py`).
+  The tests of the theme code that still builds the style sheet were kept.
+- **Tests changed, and why:** the menu lists, Ctrl+K, the keyboard shortcuts (Ctrl+1/2/3 now choose the dials), Settings from the
+  keyboard (the accents and readout tiles instead of the skin cards), the bug report's window lines, the first-run card, the tray
+  click (now the popover; a double-click shows the window) and "switching looks never blanks the window" (now accents, readouts
+  and dials) say what 0.14.0 does. The promise that every control has a name, a tooltip and keyboard focus now covers the console.
+- **New tests** (`test_console.py`): the cards, the dials (keys, limits, what they say, no drawing while silent), mute and Link,
+  the mic ring, Hear Broadcast, Copy OBS name, no sideways scrolling, every readout drawing, Auto by type, the accents standing
+  apart, accent and readout saving, per-channel readouts, the effects graph, and the tray popover.
+- **Found by the new tests and fixed:** a channel card's Mute did nothing (the click lost its on/off state on the way); the mic
+  ring did not follow Ctrl+M from the menu or the tray; the Accent colour menu's tick did not follow a choice made in Settings;
+  some console buttons had no tooltip; arrow keys now move between the accents and around the readout grid; Open folder no
+  longer offers Themes.
+
 ## 0.13.1-beta.3
 The third test version of 0.13.1: the fixes from a click-everything pass over beta.2, which found 47 things. Nothing new to
 learn; a lot that now does what it says.

@@ -103,12 +103,13 @@ def test_command_search_finds_menu_items_channels_and_settings(win, qapp, monkey
     from sluice import ui_command
 
     labels = [label for label, _ in ui_command.commands(win)]
-    # 0.13.1-beta.3: a command is named for what it does (no "File ›", "Help ›": those menus are not on screen), and the themes,
-    # the skins and the "Play to" switch are found too
+    # 0.13.1-beta.3: a command is named for what it does (no "File ›", "Help ›": those menus are not on screen), and the
+    # "Play to" switch is found too; 0.14.0: the accent colours replace the themes and skins
     assert any(label.startswith("Report a problem") for label in labels)
     assert not any(label.startswith(("File ›", "Mixer ›", "Window ›", "Help ›")) for label in labels)
-    assert "Theme › Light" in labels and "Skin › Tile" in labels and any("Play to" in label for label in labels)
-    assert ui_command.matches("Rows (a line for each channel)", "rows") and not ui_command.matches("Effects on Browser", "rows")
+    assert "Accent colour › Arc (cyan)" in labels and any("Play to" in label for label in labels)
+    assert not any(label.startswith(("Theme ›", "Skin ›")) for label in labels)
+    assert ui_command.matches("Listen dials only", "listen") and not ui_command.matches("Effects on Browser", "listen")
     assert "Settings › Appearance" in labels
     assert any(label.startswith("Mute Mic in") or label.startswith("Unmute Mic in") for label in labels)
     assert ui_command.matches("Settings › Appearance", "set app")
@@ -173,44 +174,6 @@ def test_every_icon_is_a_bundled_lucide_icon_with_its_licence(qapp):
     assert bundled == set(ui_icons.LUCIDE.values())  # only the icons Sluice uses
     pixmap = ui_icons.render("gear", "#ff0000", 24).toImage()
     assert any(pixmap.pixelColor(x, y).red() > 200 for x in range(24) for y in range(24))  # drawn in the colour asked for
-
-
-@pytest.mark.parametrize("skin", ["calm", "tile"])
-def test_the_broadcast_device_name_ends_in_an_ellipsis_on_a_narrow_card_and_is_copied_whole(qapp, tmp_path, skin):
-    """0.13.1: on a narrow card the button showed "Sends to: Sluice (Broadcas", cut off; now it ends in an ellipsis."""
-    from PySide6.QtGui import QGuiApplication
-
-    from sluice.ui_base import ElidedButton
-
-    mixer = Mixer.demo()
-    mixer.skin = skin
-    mixer.hints_seen.append("firstrun")
-    engine = Engine(mixer, MockSystem(), NullIO(realtime=False), NullLinker())
-    engine.start()
-    window = MainWindow(engine, config_file=tmp_path / "config.json")
-    window.show()
-    try:
-        strip = next(s for s in window.mix_strips if s.mix.kind != "monitor")
-        if getattr(strip, "fold", None) is not None:  # Tile: the button is in the folded-out details
-            strip.fold.setChecked(True)
-            qapp.processEvents()
-        button = strip.device_button
-        assert button.isVisible()
-        assert (
-            isinstance(button, ElidedButton)
-            and f"\u201c{strip.mix.source_description}\u201d" in button.full_text()
-            or (button.full_text() == f"Sends to: {strip.mix.source_description}")
-        )
-        for width in (400, 180, 90):
-            button.setFixedWidth(width)
-            qapp.processEvents()
-            shown = button.text()
-            assert button.fontMetrics().horizontalAdvance(shown) <= width - ElidedButton.PADDING + 1, (width, shown)
-            assert shown == button.full_text() or shown.endswith("…")
-        button.click()
-        assert QGuiApplication.clipboard().text() == strip.mix.source_description  # the whole name, never the shortened one
-    finally:
-        window.shutdown()
 
 
 def test_a_rebuilt_engine_offers_a_restart(win, monkeypatch):

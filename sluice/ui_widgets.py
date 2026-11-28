@@ -306,7 +306,7 @@ class MicWidget(DesktopWidget):
         return "Microphone mute"
 
     def _level(self) -> float:
-        levels = self.engine.sample_levels(0.05)
+        levels = self.engine.sample_levels(0.05, reader=f"widget:{id(self)}")
         mix = self.engine.mixer.mixes[0].id if self.engine.mixer.mixes else "monitor"
         return max((levels.get(f"ch:{c.id}:{mix}", 0.0) for c in self.engine.mixer.channels if c.devices), default=0.0)
 
@@ -418,7 +418,7 @@ class DialWidget(DesktopWidget):
 
     def state(self) -> tuple:
         db, muted = self._values()
-        levels = self.engine.sample_levels(0.05)
+        levels = self.engine.sample_levels(0.05, reader=f"widget:{id(self)}")
         key = f"ch:{self.spec['channel']}:{self._mix_id()}" if self.spec.get("channel") else f"mix:{self._mix_id()}"
         return (round(db, 1), muted, round(levels.get(key, 0.0) * 20))
 
@@ -599,7 +599,7 @@ class StripWidget(DesktopWidget):
             self._watch_children()
         self.strip.sync_from_model()
         if self.strip.tile:  # the mini keys show the live signal too (they repaint only when it changes)
-            self.strip.push_levels(self.engine.sample_levels(0.05))
+            self.strip.push_levels(self.engine.sample_levels(0.05, reader=f"widget:{id(self)}"))
         return ()
 
     def mousePressEvent(self, event) -> None:
@@ -895,7 +895,7 @@ class ChannelWidget(LaneWidget):
         channel = self.channel()
         if channel is None:
             return []
-        levels = self.engine.sample_levels(0.05)
+        levels = self.engine.sample_levels(0.05, reader=f"widget:{id(self)}")
         from .ui_base import level_fraction
 
         return [
@@ -978,7 +978,7 @@ class MixWidget(LaneWidget):
         mix = self.mix()
         if mix is None:
             return []
-        level = self.engine.sample_levels(0.05).get(f"mix:{mix.id}", 0.0)
+        level = self.engine.sample_levels(0.05, reader=f"widget:{id(self)}").get(f"mix:{mix.id}", 0.0)
         return [(mix.id, mix.label, MIX_ICONS.get(mix.id, "speaker"), mix.gain_db, bool(mix.mute), level_fraction(level))]
 
     def state(self) -> tuple:
@@ -1053,23 +1053,9 @@ class DesktopWidgetManager:
         self._dressing = None  # (what it was worked out for, (skin, colours))
 
     def dressing(self) -> tuple:
-        """(skin, colours) the widgets draw in, or (None, None) when they look like the window (the default). Settings > Themes and
-        skins > Desktop widgets (0.11.6). Worked out once per change: it is asked on every event and meter frame."""
-        mixer = self.window.engine.mixer
-        skin, theme_id = getattr(mixer, "widget_skin", ""), getattr(mixer, "widget_theme", "")
-        if not skin and not theme_id:
-            return None, None
-        key = (skin, theme_id, mixer.skin, mixer.theme, themes.skin_colors_on())
-        if self._dressing is None or self._dressing[0] != key:
-            skin = themes.valid_skin(skin or mixer.skin)
-            window = self.window
-            theme = (
-                themes.resolve(theme_id, window._system_is_dark(), window._themes_folder())
-                if theme_id
-                else window.current_theme()
-            )
-            self._dressing = (key, (skin, themes.skin_colors(theme, skin)))
-        return self._dressing[1]
+        """(skin, colours) the widgets draw in: (None, None), the window's look. 0.14.0-beta.2: a desktop widget skin or theme
+        chosen in 0.13 (Tile, Light...) no longer applies: the widgets follow the console's look like everything else."""
+        return None, None
 
     @property
     def specs(self) -> list:

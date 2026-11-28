@@ -2,12 +2,9 @@
 """No button may be bigger than the space made for it: a style sheet's border and minimum height once added 2 px to the microphone
 mute button of the Mic card, so its bottom edge was cut off."""
 
-import pytest
-
 from PySide6.QtCore import QPoint, QRect
 from PySide6.QtWidgets import QPushButton
 
-from sluice import themes
 from sluice.audio_io import NullIO
 from sluice.backend import MockSystem
 from sluice.engine import Engine
@@ -53,17 +50,6 @@ def _problems(win):
                     break
                 parent = parent.parentWidget()
     return found
-
-
-@pytest.mark.parametrize("layout", ["columns", "rows"])
-@pytest.mark.parametrize("theme", ["dark", "light"])
-def test_no_button_on_a_channel_is_cut_off_or_resized_by_the_style(qapp, tmp_path, layout, theme):
-    win = _window(qapp, tmp_path, layout, theme)
-    try:
-        assert _problems(win) == []
-    finally:
-        win.shutdown()
-        themes.set_current(themes.DARK)
 
 
 def test_the_self_check_can_tell_which_effects_engine_is_used():

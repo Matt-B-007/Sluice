@@ -201,20 +201,6 @@ def test_a_fader_tells_screen_readers_its_level_before_it_is_moved(win, qapp):
     assert fader.accessibleDescription() == "off"
 
 
-def test_the_grid_is_painted_not_styled(win, qapp):
-    from sluice.ui_nexus import CardFloor, GridFloor
-
-    assert "repeat" not in win.styleSheet() + win.centralWidget().styleSheet()  # (the rule that blackened Rows is gone)
-    assert isinstance(win.channels_widget, CardFloor) and themes.grid_on()
-    win.set_layout("rows")
-    qapp.processEvents()
-    assert isinstance(win.channels_widget, GridFloor)
-    image = win.channels_widget.grab().toImage()
-    assert image.pixelColor(2, 2).lightness() > 0 or themes.luminance(themes.color("bg")) < 0.1
-    corner = image.pixelColor(1, 1)
-    assert abs(corner.lightness() - themes.luminance(themes.color("bg")) * 255) < 40  # the theme's background, not black
-
-
 def test_ticked_boxes_have_a_tick_and_radios_are_round():
     css = themes.build_style(dict(themes.DARK))
     box = re.search(r"QCheckBox::indicator:checked \{([^}]*)\}", css).group(1)

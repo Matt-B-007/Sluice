@@ -2,28 +2,17 @@
 """Every look on every theme: depth colours worked out from the theme, readable small text, visible handles and channel colours,
 keys that stand out from their tray, and each theme keeping its own identity (0.11.5)."""
 
-import glob
-from pathlib import Path
-
 import pytest
 
 from sluice import depth, skin_tile, themes
 from sluice.model import Mixer
 
-PACK = Path(__file__).resolve().parent.parent / "themes"
-
 
 def all_themes():
-    found = list(themes.BUILT_IN.values())
-    found += [themes.load_file(path)[0] for path in sorted(glob.glob(str(PACK / "*.json")))]
-    return found
+    return list(themes.BUILT_IN.values())  # 0.14.0: the themes/ collection went with the themes
 
 
 THEMES = all_themes()
-
-
-def test_there_are_25_themes():
-    assert len(THEMES) == 25  # 0.13.1: 7 built in (3 moved in from the pack) + 18 in the pack (28 before)
 
 
 @pytest.mark.parametrize("skin", list(themes.SKINS))
@@ -78,13 +67,6 @@ def test_high_contrast_is_flat_and_light_themes_have_no_glow():
     assert d["flat"] and d["shadow_alpha"] == 0 and d["key_top"] == d["key_bottom"] and not d["glow"]
     assert not depth.depth_colors(themes.BUILT_IN["light"].colors)["glow"]
     assert depth.depth_colors(themes.BUILT_IN["dark"].colors)["glow"]
-
-
-def test_shadows_are_tinted_by_the_theme_not_black():
-    desert = themes.load_file(PACK / "desert.json")[0]
-    shadow = depth.depth_colors(desert.colors)["shadow"]
-    r, g, b = depth._rgb(shadow)
-    assert shadow != "#000000" and r >= b  # a warm theme casts a warm shadow
 
 
 def test_a_theme_file_can_set_depth_colours_by_hand():

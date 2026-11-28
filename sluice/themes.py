@@ -597,6 +597,85 @@ DEFAULT = "dark"
 SYSTEM_LABEL = "Match my system"
 
 
+# 0.14.0: the console look is the only one. Its colours, with the accent chosen in Settings > Appearance (one of six, ui_hud.ACCENTS);
+# the fixed colours that mean something (Listen blue, Broadcast orange, muted red, live green) are the same in every accent.
+CONSOLE_ACCENTS = {
+    "plasma": "#9d7bff",
+    "arc": "#1ee3ff",
+    "nebula": "#ff4fa3",
+    "toxic": "#b6f22e",
+    "solar": "#ffe14a",
+    "chrome": "#e6eaf0",
+}
+
+
+def console_colors(accent_key: str = "plasma") -> dict:
+    """The console's colours (every token a theme has), with the chosen accent."""
+    accent = CONSOLE_ACCENTS.get(accent_key, CONSOLE_ACCENTS["plasma"])
+    colors = dict(DARK)
+    colors.update(
+        {
+            "bg": "#07090c",
+            "panel": "#0b0e13",
+            "mix": "#0b0e13",
+            "border": "#26303d",
+            "border_soft": "#1a212b",
+            "text": "#eef2f7",
+            "text_dim": "#8b97a6",
+            "text_faint": "#8b97a6",
+            "text_off": "#5d6878",
+            "title": "#f5f8fb",
+            "strong": "#f5f8fb",
+            "input": "#080a0e",
+            "well": "#080a0e",
+            "chip": "#111720",
+            "button": "#0f141c",
+            "button_text": "#eef2f7",
+            "button_border": "#3a4a5e",
+            "hover": "#3a4a5e",
+            "line": "#26303d",
+            "popup": "#0b0e13",
+            "dialog": "#0b0e13",
+            "scroll_track": "#0b0e13",
+            "row_hover": "#141b25",
+            "surface2": "#111720",
+            "border2": "#3a4a5e",
+            "text2": "#c9d2dd",
+            "track": "#1a2029",
+            "meter_bg": "#080a0e",
+            "sidebar": "#07090c",
+            "ok": "#3ddc84",
+            "live_fg": "#7ef0ad",
+            "live_bg": "#0d1a13",
+            "mute": "#ff5d5d",
+            "mute_fg": "#ff8a8a",
+            "mute_bg": "#2a1214",
+            "warn": "#f2b84b",
+        }
+    )
+    colors.update(
+        {
+            "accent": accent,
+            "fill": accent,
+            "linked": accent,
+            "focus": accent,
+            "link": mix(accent, "#ffffff", 0.35),
+            "accent_text": accent,
+            "accent_bg": mix(accent, "#0b0e13", 0.82),
+            "select": mix(accent, "#0b0e13", 0.7),
+            "select_soft": mix(accent, "#0b0e13", 0.82),
+            "applied": mix(accent, "#0b0e13", 0.82),
+            "card_edge": mix(accent, "#0b0e13", 0.75),
+            "on_color": "#07090c",
+        }
+    )
+    return colors
+
+
+def console_theme(accent_key: str = "plasma") -> "Theme":
+    return Theme("console", "Console", "dark", console_colors(accent_key))
+
+
 class ThemeError(ValueError):
     """A theme file that cannot be used; the message is meant for the person who chose it."""
 
@@ -1104,7 +1183,22 @@ def build_style(colors: dict, skin: str = DEFAULT_SKIN, see: Optional[bool] = No
     """The window's style sheet for a complete colour set in a look (cached: switching back costs nothing). Glass has a second
     form for a see-through window (``see``; the window's own state when not given)."""
     skin = valid_skin(skin)
-    return _style_for(tuple(sorted(colors.items())), skin)
+    return squared(_style_for(tuple(sorted(colors.items())), skin))
+
+
+_RADIUS = re.compile(r"border-radius:\s*(\d+(?:\.\d+)?)px")
+
+
+def squared(css: str) -> str:
+    """0.14.0: the console look has square edges: every rounded corner in the style sheet becomes 2 px (the round switches and
+    radio dots are drawn, and keep their shape)."""
+    parts = css.split("}")
+    for i, part in enumerate(parts):
+        selector = part.split("{", 1)[0]
+        if "indicator" in selector or "handle" in selector:  # radio dots, check boxes and slider handles keep their shape
+            continue
+        parts[i] = _RADIUS.sub(lambda m: "border-radius: 2px" if float(m.group(1)) > 2 else m.group(0), part)
+    return "}".join(parts)
 
 
 # Menus, tooltips and their headings are windows of their own: these rules reach them wherever they open.
@@ -1146,7 +1240,7 @@ def _shared_for(items: tuple) -> str:
 
 def shared_style(colors: dict) -> str:
     """The sheet the main window carries in every skin: Calm, for its dialogs, menus and tooltips only (cached)."""
-    return _shared_for(tuple(sorted(colors.items())))
+    return squared(_shared_for(tuple(sorted(colors.items()))))
 
 
 # ----------------------------------------------------------------------------- the theme in use

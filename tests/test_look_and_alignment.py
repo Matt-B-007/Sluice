@@ -40,36 +40,6 @@ def span(widgets, ref) -> float:
     return (left + right) / 2
 
 
-@pytest.mark.parametrize("skin", ["calm"])  # (Nexus and Glass retired in 0.13.1; Tile lays its lanes out its own way)
-def test_each_fader_and_its_meter_sit_as_a_pair_under_their_name_and_over_their_level(qapp, tmp_path, skin):
-    win, _ = make(qapp, tmp_path, skin)
-    try:
-        for strip in win.strips:
-            for index, mix_id in enumerate(strip.faders):
-                pair = span([strip.faders[mix_id], strip.meters[mix_id]], strip)
-                assert abs(pair - centre(strip.tags[index], strip)) <= 1, (skin, strip.channel.id, mix_id)
-                assert abs(pair - centre(strip.readouts[mix_id], strip)) <= 1
-        for card in win.mix_strips:
-            pair = span([card.fader, card.meter], card)
-            assert abs(pair - centre(card.readout, card)) <= 1
-            gap = card.meter.mapTo(card, QPoint(0, 0)).x() - (card.fader.mapTo(card, QPoint(0, 0)).x() + card.fader.width())
-            assert gap <= 16  # one pair, not two things 40 px apart
-    finally:
-        win.shutdown()
-
-
-def test_the_tile_tray_ends_with_the_tiles(qapp, tmp_path):
-    win, _ = make(qapp, tmp_path, "tile")
-    try:
-        tray = win.channels_widget
-        size = tray.content_size()
-        assert size.height() < tray.height() - 100 and size.width() <= tray.width()
-        bottom = max(s.geometry().bottom() for s in win.strips)
-        assert size.height() > bottom  # every tile still on the tray
-    finally:
-        win.shutdown()
-
-
 def test_the_effects_window_opens_on_the_chain_with_no_gap_and_arrows_only_for_plugins(qapp, tmp_path):
     from PySide6.QtWidgets import QApplication
 

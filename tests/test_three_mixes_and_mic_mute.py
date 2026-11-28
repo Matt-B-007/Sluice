@@ -149,24 +149,6 @@ def test_the_faders_line_up_across_strips_with_and_without_a_microphone(three):
 
 
 # ------------------------------------------------------------------- the mic mute on the Mic strip
-def test_only_strips_with_a_microphone_show_the_mute_button_and_every_card_is_the_same_height(two):
-    win, engine, _ = two
-    win.show()
-    QTest.qWait(50)
-    mic, browser = strip_for(win, "mic"), strip_for(win, "browser")
-    assert mic.mic_button.isVisibleTo(win) and not browser.mic_button.isVisibleTo(win)
-    assert mic.sources_scroll.height() == browser.sources_scroll.height() == max(s.sources_needed() for s in win.strips)
-    assert len({s.frame.height() for s in win.strips}) == 1
-    # give the Browser channel a microphone: it gets the button, and nothing else moves
-    browser.engine.add_device("browser", "")
-    browser.refresh_sources()
-    assert browser.mic_button.isVisibleTo(win) and browser.sources_scroll.height() == mic.sources_scroll.height()
-    browser.engine.remove_device("browser", "")
-    browser.refresh_sources()
-    assert not browser.mic_button.isVisibleTo(win)
-    win.hide()
-
-
 def test_the_status_bar_no_longer_has_a_mic_button(two):
     win, _, _ = two
     assert not hasattr(win, "mic_button")
@@ -495,8 +477,9 @@ def test_every_shortcut_survived_the_move(two):
     assert keys["Full screen"] == "F11" and keys["Keyboard shortcuts"] == "F1" and keys["Save settings"] == "Ctrl+S"
     assert (
         keys["Quit"] == "Ctrl+Q"
-        and keys["Columns (a card for each channel)"] == "Ctrl+1"
-        and keys["Rows (a line for each channel)"] == "Ctrl+2"
+        and keys["Listen dials only"] == "Ctrl+1"  # 0.14.0: the layouts' keys now choose which dials the console shows
+        and keys["Broadcast dials only"] == "Ctrl+2"
+        and keys["Both (every mix)"] == "Ctrl+3"
     )
     assert keys["Reset window size"] == "Ctrl+0" and keys["Show or hide my widgets"] == "Ctrl+Shift+W"
 

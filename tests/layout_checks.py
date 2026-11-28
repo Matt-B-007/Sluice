@@ -43,7 +43,11 @@ def problems(win, size, tag: str) -> list:
     if scroll is not None and scroll.horizontalScrollBar().maximum() > 0:
         found.append((tag, "sideways scrolling in the channel area", scroll.horizontalScrollBar().maximum()))
     for widget in shown:
-        if isinstance(widget, (QLabel, QAbstractButton)) and type(widget).__name__ != "ElidedLabel":
+        if (
+            isinstance(widget, (QLabel, QAbstractButton))
+            and type(widget).__name__ != "ElidedLabel"
+            and not getattr(widget, "elides", False)
+        ):
             text = widget.text()
             if not text or "<" in text or (isinstance(widget, QLabel) and widget.wordWrap()):
                 continue
@@ -94,7 +98,11 @@ def window_problems(window, tag: str) -> list:
                 )
             )
     for widget in shown:
-        if isinstance(widget, (QLabel, QAbstractButton)) and type(widget).__name__ != "ElidedLabel":
+        if (
+            isinstance(widget, (QLabel, QAbstractButton))
+            and type(widget).__name__ != "ElidedLabel"
+            and not getattr(widget, "elides", False)
+        ):
             text = widget.text()
             if not text or "<" in text or (isinstance(widget, QLabel) and widget.wordWrap()):
                 continue

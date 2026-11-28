@@ -34,6 +34,10 @@ from typing import Optional
 
 LEVEL_UNITS = ("both", "db", "percent")  # 0.12.3: how levels are shown
 
+# 0.14.0: the console look's choices (their colours and pictures are in ui_hud and ui_readouts)
+ACCENT_KEYS = ("plasma", "arc", "nebula", "toxic", "solar", "chrome")
+READOUT_LETTERS = tuple("ABCDEFGHIJKLMNOP")
+READOUT_MODES = ("all", "each", "auto")
 MIN_DB = -60.0
 MAX_DB = 12.0
 CONFIG_VERSION = 2
@@ -285,7 +289,13 @@ class Mixer:
         self.widget_skin = ""  # 0.11.6: the desktop widgets' own skin; "" is the same as the window
         self.widget_theme = ""  # ...and their own theme; "" is the same as the window
         self.skin_colors = False  # 0.13.1: off by default (the House Standard's colours in every skin); on: Calm and Tile show their own colours on Dark and Light
-        self.reduce_effects = False  # Nexus: no shimmer on the rings and no waveform on the faders (for slow or busy machines)
+        self.reduce_effects = False  # no glow, grid, scan lines or turning rings; the readouts hold still (slow machines, motion)
+        # 0.14.0: the console look's choices (Settings > Appearance): one of six accent colours, and the readout under each dial
+        self.accent = "plasma"
+        self.readout_mode = "auto"  # "all": one style on every dial; "each": a style per channel; "auto": chosen by channel type
+        self.readout_all = "G"
+        self.readout_each: dict = {}  # channel id -> style letter
+        self.console_focus = "both"  # 0.14.0-beta.2: the dials shown on the cards ("monitor", "stream" or "both"), remembered
         self.desktop_widgets: list = []  # widgets left on the desktop: [{kind, mix, channel, x, y}], see ui_widgets
         self.hidden_widgets: list = []  # 0.11.7: the ones Ctrl+Shift+W put away, kept so the same key brings them back after a restart
         self.skin = "calm"  # the skin: the shapes and sizes of the window ("calm" or "tile"; "nexus" and "glass", retired in 0.13.1, load as "tile" and "calm"), apart from the colour theme
@@ -487,6 +497,11 @@ class Mixer:
             # version, which reads "skin". Settings that still have them load as before.)
             "widget_theme": self.widget_theme,
             "reduce_effects": self.reduce_effects,
+            "accent": self.accent,
+            "readout_mode": self.readout_mode,
+            "readout_all": self.readout_all,
+            "readout_each": dict(self.readout_each),
+            "console_focus": self.console_focus,
             "desktop_widgets": [dict(w) for w in self.desktop_widgets],
             "hidden_widgets": [dict(w) for w in self.hidden_widgets],
             "channels": [
@@ -579,6 +594,17 @@ class Mixer:
         else:  # 0.13.1: settings from before start on the House Standard's colours (the skins' own were on by default)
             mixer.skin_colors = False
         mixer.reduce_effects = data.get("reduce_effects") is True
+        if data.get("accent") in ACCENT_KEYS:
+            mixer.accent = data["accent"]
+        if data.get("readout_mode") in READOUT_MODES:
+            mixer.readout_mode = data["readout_mode"]
+        if data.get("readout_all") in READOUT_LETTERS:
+            mixer.readout_all = data["readout_all"]
+        if data.get("console_focus") in ("monitor", "stream", "both"):
+            mixer.console_focus = data["console_focus"]
+        each = data.get("readout_each")
+        if isinstance(each, dict):
+            mixer.readout_each = {str(k): v for k, v in list(each.items())[:64] if v in READOUT_LETTERS}
         for key_name in ("desktop_widgets", "hidden_widgets"):
             widgets = data.get(key_name)
             if not isinstance(widgets, list):

@@ -33,9 +33,9 @@ QT_QPA_PLATFORM=offscreen sluice --demo --screenshot out.png
 | `sluice/ui_menus.py`, `ui_themes.py`, `ui_tray.py`, `ui_updating.py` | parts of the main window: the menus, the themes, the tray icon and updating in place (`MainWindow` inherits them) |
 | `sluice/ui_settings.py` | the Settings window (bound to the same actions as the menus) |
 | `sluice/depth.py` | depth colours worked out from any theme: keys, glass, shadows, grooves, trays, channel colours on light themes |
-| `sluice/skin_tile.py`, `ui_tile.py`, `ui_tile_paint.py`, `ui_tile_move.py` | the Tile skin: its colours and style rules, the tiles and mix keys, how keys and trays are painted, and moving a tile |
-| `sluice/skin_nexus.py`, `ui_nexus.py` | the Nexus skin: its colours and style rules, and the glass floor that paints shadows and the sound glow |
-| `sluice/skin_calm.py`, `skin_glass.py`, `skin_nexus.py`, `skin_tile.py`, `ui_skins.py` | each skin's own colours and styles (0.12.2), and the pictures of the skins in Settings |
+| `sluice/ui_console.py`, `ui_dial.py`, `ui_readouts.py`, `ui_hud.py` | 0.14.0: the console (the only layout): the channel cards, the master and the you band; the dial; the sixteen readouts; the drawing kit (panels, buttons, colours, accents) |
+| `sluice/ui_fxgraph.py`, `ui_popover.py`, `ui_appearance.py` | the Effects graph, the tray popover, and Settings > Appearance (accent and readouts) |
+| `sluice/skin_tile.py`, `ui_tile_paint.py`, `skin_calm.py`, `depth.py` | colours and painting helpers from the skins of 0.13, still used by the hidden old cards and the desktop widgets (the rest of the old looks was removed in 0.14.0-beta.2) |
 | `sluice/ui_dialog.py` | Sluice's message window and the panels that drop from a card (0.12.2) |
 | `sluice/ui_widgets.py`, `sluice/desktop_place.py` | the desktop widgets, and where they go (snapping, a place per screen, KDE layer-shell, the KWin rule) |
 | `sluice/ui_mini.py` | the compact list |
@@ -52,7 +52,7 @@ QT_QPA_PLATFORM=offscreen sluice --demo --screenshot out.png
 | `sluice/presets.py` | the built-in and your own effect presets |
 | `sluice/reconnect.py` | waiting for the audio server and restarting Sluice after it was restarted |
 | `sluice/room.py`, `sluice/ui_room.py` | *Measure my room* and *Check my voice level*: the analysis and its windows |
-| `sluice/themes.py` | the colour themes, the style sheet built from them, and theme import and export |
+| `sluice/themes.py` | the style sheet and its colours (0.14.0: `console_colors` for each accent; the old themes are no longer offered) |
 | `tools/` | `benchmark.py` (CPU and memory), `tune_room.py` (how the effect defaults were chosen), `tune_reducers.py` (scores the two reducers; needs `pystoi` and `espeakng-loader`), `set-github-repo.sh` (fills in your GitHub name) |
 | `sluice/logs.py`, `sluice/report.py` | the log files, crash hooks and `--report` |
 
@@ -61,8 +61,8 @@ QT_QPA_PLATFORM=offscreen sluice --demo --screenshot out.png
 The tests are named by what they check (for example `test_theme_depth.py`, `test_settings_window.py`, `test_drawing_budget.py`), not by the
 version that added them. A few to know about:
 
-- `test_theme_depth.py` runs every look on every theme and checks that small text, handles, channel colours and keys can be seen.
-- `test_window_sizing.py` sweeps window sizes in every look and layout for overlaps and anything cut off.
+- `test_console.py` covers the console: the cards, the dials, the readouts, the accents, the effects graph and the tray popover.
+- `test_window_sizing.py` checks the minimum window size, resizing, the bug report's window lines and the desktop widgets; `test_console.py` sweeps sizes for sideways scrolling.
 - `test_drawing_budget.py` keeps a meter update under 1.5 ms in every look (scaled for slower machines).
 
 Run them one Python version at a time on a small machine: the window tests use a fair amount of memory.

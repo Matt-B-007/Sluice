@@ -163,7 +163,7 @@ class ControlApi:
 
     def meters(self) -> dict:
         """The live levels, 0 to 1: ``ch:<channel>:<mix>`` after effects and fader, ``mix:<mix>`` at each output."""
-        return {key: round(float(value), 3) for key, value in self.engine.sample_levels(0.05).items()}
+        return {key: round(float(value), 3) for key, value in self.engine.sample_levels(0.05, reader="socket").items()}
 
     def _meters(self, _request: dict) -> dict:
         return {"meters": self.meters(), "mic_muted": self.engine.mic_muted}

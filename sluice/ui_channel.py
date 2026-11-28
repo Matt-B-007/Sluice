@@ -317,7 +317,7 @@ class ChannelStrip(QWidget):
 
     # ------------------------------------------------------------------ building
     def _make_frame(self, rows: bool) -> QFrame:
-        """The card behind the controls (the Tile look paints its own: see ui_tile.TileStrip)."""
+        """The card behind the controls."""
         if rows:
             return RowCard(self.tint)
         frame = CardFrame()
@@ -701,6 +701,8 @@ class ChannelStrip(QWidget):
 
     def _build_add_menu(self) -> None:
         menu = self.add_menu
+        for sub in menu.findChildren(QMenu, options=Qt.FindChildOption.FindDirectChildrenOnly):
+            sub.deleteLater()  # 0.14.0-beta.2: clear() keeps the submenus it made last time (one more each time it opened)
         menu.clear()
         engine = self.engine
 
@@ -792,7 +794,9 @@ class ChannelStrip(QWidget):
             self.window.remove_channel(self.channel.id)
 
     def open_effects(self) -> None:
-        EffectsDialog(self.engine, self.channel, self.window).exec()
+        dialog = EffectsDialog(self.engine, self.channel, self.window)
+        dialog.exec()
+        dialog.deleteLater()  # 0.14.0-beta.2: each Effects window stayed in memory after it closed (about 4 MB each time)
         self._update_fx_button()
 
     def _update_fx_button(self) -> None:

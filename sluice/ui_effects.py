@@ -286,6 +286,7 @@ class EffectsDialog(QDialog):
         bottom.setContentsMargins(24, 0, 24, 0)
         bottom.addStretch(1)
         self.close_button = QPushButton("Close")
+        self.close_button.setToolTip("Close the effects (every change is already saved)")
         self.close_button.clicked.connect(self.accept)
         bottom.addWidget(self.close_button)
         outer.addLayout(bottom)
@@ -442,10 +443,12 @@ class EffectsDialog(QDialog):
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
         self.add_button = QPushButton("Add")
+        self.add_button.setToolTip("Add an effect: a built-in one or a VST3 plugin")
         icons.dropdown(self.add_button)
         self.add_button.setMenu(QMenu(self.add_button))
         self.add_button.menu().aboutToShow.connect(self._build_add_menu)
         up, down, remove = QPushButton(), QPushButton(), QPushButton("Remove")
+        remove.setToolTip("Take the selected effect out of the chain")
         for button, name, label in (
             (up, "chevron_left", "Move earlier"),
             (down, "chevron_right", "Move later"),
@@ -910,10 +913,21 @@ class EffectsDialog(QDialog):
             self.editor_button.show()
         infos = instance.param_infos()
         self._rows = {}
+        graph = None
+        from .ui_fxgraph import GRAPH_TYPES, FxGraph
+
         for info in infos[:MAX_VST3_PARAMS]:
             row = ParamRow(info, partial(self._param_changed, effect.id))
             self._rows[info.key] = row
             layout.addWidget(row)
+        if effect.kind == "builtin" and effect.type in GRAPH_TYPES and instance.usable:
+            # 0.14.0: the console graph, its line dragged like the threshold (or ceiling) slider above it. 0.14.0-beta.2: under
+            # the sliders and shorter, so the sliders are in view without scrolling (the graph pushed them out of sight)
+            graph = FxGraph(self.engine, self.channel, effect, self._rows)
+            layout.addSpacing(6)
+            layout.addWidget(graph)
+            for row in self._rows.values():
+                row.slider.valueChanged.connect(lambda _v, g=graph: g.update())
         if any(info.default is not None for info in infos):
             reset = QPushButton("Reset this effect")
             reset.setAutoDefault(False)

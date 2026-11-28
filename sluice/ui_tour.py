@@ -17,7 +17,7 @@ STEPS = (
     ),
     (
         "Listen and Broadcast",
-        "Every channel has two faders. Listen is what you hear in your headphones. Broadcast is what your "
+        "Every channel has a dial for each mix. Listen is what you hear in your headphones. Broadcast is what your "
         "stream gets. Hear Broadcast lets you listen to exactly what your audience hears.",
         None,
     ),
@@ -30,13 +30,13 @@ STEPS = (
     ),
     (
         "Effects",
-        "Your microphone's effects (noise and echo reducers, EQ, compressor, limiter) are on its card under Effects. "
+        "Your microphone's effects (noise and echo reducers, EQ, compressor, limiter) are under FX on its card, and in the voice chain at the top. "
         "Each can be switched off or removed.",
         "microphone",
     ),
     (
         "Playing now",
-        "The Playing now button at the top shows every app making sound, including any that is not on a channel "
+        "The Playing now button at the top, and the Add channel card, show every app making sound, including any not on a channel "
         "yet: click one to put it on a channel.",
         None,
     ),

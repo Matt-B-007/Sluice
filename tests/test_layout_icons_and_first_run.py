@@ -29,20 +29,6 @@ def rig(qapp, tmp_path):
     win.shutdown()
 
 
-def test_layout_switch_changes_the_screen_and_is_remembered(rig, tmp_path):
-    win, engine = rig
-    assert engine.mixer.layout == "columns"
-    win.set_layout("rows")
-    assert engine.mixer.layout == "rows" and win.layout_mode == "rows"
-    assert all(s.rows for s in win.strips)
-    win.set_layout("nonsense")
-    assert engine.mixer.layout == "rows"
-    engine.save_config(tmp_path / "saved.json")
-    assert Mixer.load(tmp_path / "saved.json").layout == "rows"
-    win.set_layout("columns")
-    assert not any(s.rows for s in win.strips)
-
-
 def test_old_settings_without_a_layout_open_as_columns(tmp_path):
     path = tmp_path / "old.json"
     Mixer.demo().save(path)
@@ -95,21 +81,6 @@ def test_theme_file_without_the_new_colours_still_loads_and_gets_them(tmp_path):
     assert theme.colors["accent"] == "#ff8844"
 
 
-def test_the_downloadable_themes_still_import():
-    """0.13.1: the themes/ folder is unmaintained (community themes, as they are): it is not held to the contrast test or to
-    new colour names, but every file must still import, the missing colours filled in from its base."""
-    import pathlib
-
-    folder = pathlib.Path(__file__).resolve().parent.parent / "themes"
-    files = sorted(folder.glob("*.json"))
-    assert len(files) == 18  # 21 until 0.13.1: three of them are built in now
-    built_in = {t.name for t in themes.BUILT_IN.values()}
-    for path in files:
-        theme, _notes = themes.parse(json.loads(path.read_text()))
-        assert theme.name not in built_in, path.name  # no theme twice
-        assert set(theme.colors) >= set(themes.TOKEN_NAMES), path.name
-
-
 def test_every_built_in_theme_passes_the_contrast_test():
     """0.13.1 (House Standard v1.3): every text colour on every surface it sits on, in every built-in theme."""
     for theme in themes.BUILT_IN.values():
@@ -122,8 +93,8 @@ def test_clicking_a_control_never_changes_its_size_or_the_window(rig):
     from PySide6.QtWidgets import QComboBox, QLineEdit, QPushButton, QToolButton
 
     win, _engine = rig
-    for layout in ("columns", "rows"):
-        win.set_layout(layout)
+    for focus in ("both", "monitor"):  # 0.14.0-beta.2: the console's Listen / Both instead of the layouts
+        win.set_focus_mix(focus)
         QTest.qWait(20)
         controls = [
             w for kind in (QPushButton, QToolButton, QComboBox, QLineEdit) for w in win.findChildren(kind) if w.isVisible()
@@ -135,7 +106,7 @@ def test_clicking_a_control_never_changes_its_size_or_the_window(rig):
             widget.setFocus(Qt.FocusReason.TabFocusReason)
             QTest.qWait(1)
             assert widget.sizeHint() == before, (
-                layout,
+                focus,
                 widget.objectName(),
                 widget.text() if hasattr(widget, "text") else "",
                 before,
@@ -221,13 +192,3 @@ def test_listen_and_broadcast_have_their_own_colours_in_every_theme(rig):
         assert colors["listen"] != colors["broadcast"], path.name
         assert themes.contrast_ratio(colors["listen_text"], colors["listen_tint"]) >= 4.5, path.name
         assert themes.contrast_ratio(colors["broadcast_text"], colors["broadcast_tint"]) >= 4.5, path.name
-
-
-def test_rows_tell_the_mixes_apart(rig):
-    from PySide6.QtWidgets import QFrame
-
-    win, engine = rig
-    win.set_layout("rows")
-    QTest.qWait(20)
-    cells = [f for f in win.findChildren(QFrame) if f.objectName() == "mixcell"]
-    assert {c.property("mix") for c in cells} == {"monitor", "stream"}

@@ -534,19 +534,20 @@ def engine_summary(
     return line + ".\n"
 
 
-def skin_summary() -> str:
-    """One line on what is on screen: the look, the layout shown (a saved Free, gone in 0.11.5, shows Columns) and whether effects are reduced."""
+def look_summary() -> str:
+    """One line on the look (0.14.0-beta.2: the console, its accent, the readouts and whether effects are reduced; it named the
+    skin and layout, which are gone)."""
     from . import themes
 
     try:
         saved = json.loads(config_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         saved = {}
-    skin = themes.current_skin()
-    chosen = saved.get("layout", "columns") if isinstance(saved, dict) else "columns"
-    shown = chosen if chosen in ("columns", "rows") else "columns"
-    note = f" (saved as {chosen})" if shown != chosen else ""
-    return f"Skin: {skin}. Layout shown: {shown}{note}. Effects reduced: {'yes' if themes.reduce_effects() else 'no'}.\n"
+    saved = saved if isinstance(saved, dict) else {}
+    return (
+        f"Look: console, accent {saved.get('accent', 'plasma')}, readouts {saved.get('readout_mode', 'auto')}, "
+        f"dials for {saved.get('console_focus', 'both')}. Effects reduced: {'yes' if themes.reduce_effects() else 'no'}.\n"
+    )
 
 
 _window_source = None  # a function returning what the window knows about its own arrangement (set by the window)
@@ -572,14 +573,10 @@ def window_summary() -> str:
         return ""
     if info.get("error"):
         return f"Window: (could not read: {info['error']})\n"
-    dock = {"right": "Listen and Broadcast beside the channels", "bottom": "Listen and Broadcast in a bar under the channels"}
-    automatic = "yes" if info["mode"] != info["chosen"] else "no"
     return (
         f"Window: {info['width']}x{info['height']} px{' (full screen)' if info.get('fullscreen') else ''} on a {info['screen']} screen at scale "
-        f"{info['scale']}. Size step: {info['step']}. Arrangement: {info['mode']}"
-        f"{'' if info['mode'] == 'mini' else ', ' + dock.get(info['dock'], info['dock'])} (chosen: {info['chosen']}; "
-        f"switched by the window's size: {automatic}). Rearranged {info['relayouts']} times this session. "
-        f"Skin's own colours: {'on' if info.get('look_colors', True) else 'off'}.\n"
+        f"{info['scale']}. Size step: {info['step']}. Console: {info.get('console', '?')}. "
+        f"Rearranged {info['relayouts']} times this session.\n"
         f"Desktop widgets: {info.get('widgets', 'none open')}.\n"
         + (f"Minimizing: {info['minimize']}.\n" if info.get("minimize") else "")
     )
@@ -644,7 +641,7 @@ def build_report(log_lines: int = LOG_LINES, include_settings: bool = True) -> s
         "It still contains device names, app names and plugin file paths. Look it over before sharing it.\n"
         f"Created: {time.strftime('%Y-%m-%d %H:%M:%S %Z')} by Sluice {__version__}\n"
         + _safe(header)
-        + skin_summary()
+        + look_summary()
         + window_summary()
         + _safe(engine_summary)
         + _safe(lambda: update_history(logs.log_path().read_text(encoding="utf-8", errors="replace")))

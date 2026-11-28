@@ -78,8 +78,6 @@ class MiniStrip(QWidget):
 
     # ---------------------------------------------------------------- building
     def _make_row(self, text: str, channel) -> QWidget:
-        if self.tile:
-            return self._make_tile(text, channel)
         row = QWidget()
         line = QHBoxLayout(row)
         line.setContentsMargins(0, 0, 0, 0)
@@ -113,17 +111,6 @@ class MiniStrip(QWidget):
         line.addWidget(readout)
         line.addWidget(mute)
         row.fader, row.readout, row.mute, row.name, row.channel = fader, readout, mute, name, channel
-        return row
-
-    def _make_tile(self, text: str, channel) -> QWidget:
-        from . import skin_tile
-        from .ui_tile import MiniTile  # here: ui_tile imports the channel cards, which the window imports with this module
-
-        if channel is not None:
-            row = MiniTile(text, skin_tile.channel_color(channel), skin_tile.channel_icon(channel))
-        else:
-            row = MiniTile(text, themes.color("accent"), "speaker")
-        row.channel = channel
         return row
 
     def push_levels(self, levels: dict) -> None:

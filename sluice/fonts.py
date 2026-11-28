@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The fonts Sluice ships: Inter for the Tile look's text and JetBrains Mono for its values (both SIL Open Font License 1.1; the
+"""The fonts Sluice ships: Inter for text, JetBrains Mono for values and Chakra Petch for the console's labels (both SIL Open Font License 1.1; the
 licences are next to the files in ``sluice/data/fonts``). They are added for Sluice alone, not installed on the system, so the Tile
 look reads the same on every computer. A missing or unreadable file only means the next font in the style sheet's list is used."""
 
@@ -21,7 +21,13 @@ FILES = (
     # from whatever the computer had, so a name fitted on one computer and was cut off on another (GitHub's).
     "JetBrainsMono-SemiBold.ttf",
     "JetBrainsMono-Bold.ttf",
+    # 0.14.0: Chakra Petch for the console's labels, names and headings (SIL Open Font License 1.1)
+    "ChakraPetch-Medium.ttf",
+    "ChakraPetch-SemiBold.ttf",
+    "ChakraPetch-Bold.ttf",
 )
+HUD_FAMILY = "Chakra Petch"
+MONO_FAMILY = "JetBrains Mono"
 UI_FAMILY = "Inter"
 UI_POINT_SIZE = 10
 _loaded: list = []

@@ -180,24 +180,11 @@ class LevelMeter(QWidget):
         if self._shown() != self._painted:  # a silent, settled meter costs nothing
             self.update()
 
-    def showEvent(self, event) -> None:
-        super().showEvent(event)
-        from .ui_nexus import card_backdrop
-
-        self._backdrop = card_backdrop(self) is not None  # on a card: paint what is behind, be opaque (cheap)
-        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, self._backdrop)
-
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
         p.setRenderHints(
             QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform
         )  # 0.12.2: smooth edges everywhere
-        if getattr(self, "_backdrop", False):
-            from .ui_nexus import card_backdrop
-
-            brush = card_backdrop(self)
-            if brush is not None:
-                p.fillRect(self.rect(), brush)
         rect = QRectF(self.rect())
         radius = min(rect.width(), rect.height()) / 2
         well, lit = self._rounded_pixmaps()
