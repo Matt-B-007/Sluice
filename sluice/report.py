@@ -361,18 +361,63 @@ def _stream_blocks(text: str, header: str, target: str) -> list:
     return rows
 
 
-def stream_routes(streams_text: str, devices_text: str, header: str, target: str, verb: str) -> str:
+INVALID_INDEX = "4294967295"  # what pactl prints for "no device it knows of"
+
+
+def _block_nodes(text: str, header: str) -> dict:
+    """{stream index: its PipeWire node name (or app name)}, from ``pactl list sink-inputs`` (or source-outputs)."""
+    nodes, index, app = {}, None, ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith(header + " #"):
+            index, app = line.split("#", 1)[1].strip(), ""
+        elif index is None:
+            continue
+        elif line.startswith("application.name = "):
+            app = line.split("=", 1)[1].strip().strip('"')
+            nodes.setdefault(index, app)
+        elif line.startswith("node.name = "):
+            nodes[index] = line.split("=", 1)[1].strip().strip('"')
+    return nodes
+
+
+def _links_from(links_text: str) -> dict:
+    """{node: {nodes it plays into}} from ``pw-link -l`` (a port line, then "|-> other port" lines)."""
+    out: dict = {}
+    current = None
+    for raw in links_text.splitlines():
+        if not raw.strip():
+            continue
+        if not raw.startswith((" ", "\t")):
+            current = raw.strip().rsplit(":", 1)[0]
+        elif current and raw.strip().startswith("|->"):
+            out.setdefault(current, set()).add(raw.strip()[3:].strip().rsplit(":", 1)[0])
+    return out
+
+
+def stream_routes(streams_text: str, devices_text: str, header: str, target: str, verb: str, links_text: str = "") -> str:
     """0.12.4: every app's stream and the device it is on, e.g. "201  Shred A Billion (shredabillion.exe) → sluice_ch_game".
     This is what shows whether OBS records a channel's "Monitor of" (before the faders) or Sluice's recording device."""
     if streams_text.startswith("("):
         return streams_text
     names = _short_names(devices_text)
     rows = []
+    nodes = _block_nodes(streams_text, header) if links_text else {}
+    links = _links_from(links_text) if links_text else {}
     for index, app, binary, where in _stream_blocks(streams_text, header, target):
         who = app or binary or "(no name)"
         if binary and binary.lower() not in who.lower():
             who += f" ({binary})"
-        rows.append(f"{index:>5}  {who} → {names.get(where, where or '?')}")
+        shown = names.get(where, where or "?")
+        if where == INVALID_INDEX:
+            # 0.14.0-beta.3: on one of Sluice's hidden devices, which PulseAudio does not list (it printed 4294967295)
+            into = sorted(links.get(nodes.get(index, ""), ()))
+            shown = (
+                ", ".join(into) + " (a hidden Sluice device, linked directly)"
+                if into
+                else "a device PulseAudio does not list (one of Sluice's hidden devices, or none)"
+            )
+        rows.append(f"{index:>5}  {who} → {shown}")
     return "\n".join(rows) if rows else f"No app is {verb} right now."
 
 
@@ -546,6 +591,7 @@ def look_summary() -> str:
     saved = saved if isinstance(saved, dict) else {}
     return (
         f"Look: console, accent {saved.get('accent', 'plasma')}, readouts {saved.get('readout_mode', 'auto')}, "
+        f"smoothness {saved.get('smoothness', 'smooth')}, "
         f"dials for {saved.get('console_focus', 'both')}. Effects reduced: {'yes' if themes.reduce_effects() else 'no'}.\n"
     )
 
@@ -678,7 +724,12 @@ def build_report(log_lines: int = LOG_LINES, include_settings: bool = True) -> s
         _section(
             "Apps playing and where their sound goes (pactl list sink-inputs)",
             stream_routes(
-                _run(["pactl", "list", "sink-inputs"]), _run(["pactl", "list", "short", "sinks"]), "Sink Input", "Sink", "playing"
+                _run(["pactl", "list", "sink-inputs"]),
+                _run(["pactl", "list", "short", "sinks"]),
+                "Sink Input",
+                "Sink",
+                "playing",
+                links_text=_run(["pw-link", "-l"]),
             ),
         )
     )

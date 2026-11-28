@@ -44,8 +44,10 @@ def node_of(port: str) -> str:
 
 
 def ignorable(node: str) -> bool:
-    lowered = node.lower()
-    return any(word in lowered for word in IGNORED)
+    """A level meter or session tool, not a recording; or a stream with no name at all (0.14.0-beta.3: one was reported as
+    " hears your raw mic", with nothing to tell which app to change)."""
+    lowered = node.lower().strip()
+    return not lowered or any(word in lowered for word in IGNORED)
 
 
 def processed(channel) -> bool:
@@ -91,6 +93,7 @@ def short(app: str) -> str:
 # ----------------------------------------------------------------------------- 0.12.4: recording around Sluice's faders
 MONITOR = " · monitor"  # warning keys: "OBS · monitor" (the plain app name is the raw-microphone warning)
 LOOP = " · loop"
+HEADPHONES = " · headphones"  # 0.14.0-beta.3: an app recording what your headphones play (OBS's Desktop Audio)
 FORGET_SECONDS = 60.0  # 0.12.6: a warning that stops is remembered this long, so a quick reconnect does not repeat it
 
 
@@ -177,8 +180,44 @@ def loop_short(app: str) -> str:
     return f"⚠ {app} can hear itself on Broadcast"
 
 
+def find_listen_capture(links: Iterable, listen_sink: str) -> list:
+    """0.14.0-beta.3: apps recording the device Listen plays to (its "Monitor of"). That is everything you hear: OBS's Desktop
+    Audio set to your headphones records Sluice's whole Listen mix, on top of the Sluice devices added in OBS, so the stream
+    gets it twice."""
+    found = []
+    if not listen_sink:
+        return found
+    for out_port, in_port in links:
+        out_node, app = node_of(out_port), node_of(in_port)
+        if (
+            out_node == listen_sink
+            and ":monitor_" in out_port
+            and not app.startswith("sluice")
+            and not app.startswith("input.sluice")
+            and not ignorable(app)
+            and app not in found
+        ):
+            found.append(app)
+    return found
+
+
+def headphones_message(app: str, device: str) -> str:
+    return (
+        f"{app} records {device}, the device Sluice plays your Listen mix to: that is everything you hear, so {app} gets "
+        f"your channels twice (once from the Sluice devices added in it, once from your headphones) and your stream can echo "
+        f"or sound doubled. In {app}, turn off the source that records {device} (in OBS that is usually Desktop Audio: "
+        f"Settings › Audio › Desktop Audio › Disabled), or play Listen to another device."
+    )
+
+
+def headphones_short(app: str) -> str:
+    return f"⚠ {app} records your headphones: audio doubled"
+
+
 def short_for(key: str) -> str:
     """The status-bar line for a warning key."""
+    if key.endswith(HEADPHONES):
+        return headphones_short(key[: -len(HEADPHONES)])
     if key.endswith(MONITOR):
         return monitor_short(key[: -len(MONITOR)])
     if key.endswith(LOOP):

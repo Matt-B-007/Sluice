@@ -210,6 +210,20 @@ class MenusMixin:
             self.accent_actions[key] = action
         self.accent_menu.aboutToShow.connect(self._refresh_view_menu)
         self._action(view_menu, "Dial &readout\u2026", lambda: self.open_settings("Appearance"))
+        self.smoothness_menu = view_menu.addMenu("&Smoothness")  # 0.14.0-beta.3
+        self.smoothness_menu.setToolTipsVisible(True)
+        smooth_group = QActionGroup(self)
+        self.smoothness_actions = {}
+        for key, text, tip in (
+            ("light", "&Light (15 frames a second)", "The least CPU: the dials move 15 times a second"),
+            ("smooth", "&Smooth (30 frames a second)", "The default: the dials move 30 times a second"),
+            ("max", "&Max (follows the audio)", "As often as new levels arrive (about 45 times a second): a little more CPU"),
+        ):
+            action = self._action(self.smoothness_menu, text, partial(self.set_smoothness, key), checkable=True)
+            action.setActionGroup(smooth_group)
+            action.setToolTip(tip)
+            self.smoothness_actions[key] = action
+        self.smoothness_menu.aboutToShow.connect(self._refresh_view_menu)
         self.reduce_action = self._action(
             view_menu, "Re&duce effects", lambda: self.set_reduce_effects(self.reduce_action.isChecked()), checkable=True
         )
@@ -390,6 +404,8 @@ class MenusMixin:
         for key, action in getattr(self, "units_actions", {}).items():
             action.setChecked(self.engine.mixer.level_units == key)
         self.reduce_action.setChecked(self.engine.mixer.reduce_effects)
+        for key, action in getattr(self, "smoothness_actions", {}).items():
+            action.setChecked(key == self.engine.mixer.smoothness)
         for key, action in getattr(self, "accent_actions", {}).items():
             action.setChecked(self.engine.mixer.accent == key)
 

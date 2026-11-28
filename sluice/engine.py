@@ -60,6 +60,9 @@ XRUN_LOG_SECONDS = 10.0  # dropouts are summed up into one log line per this man
 SETTLE_SECONDS = 8.0  # dropouts while starting up or loading effects are expected and are not shown in the status bar
 CHANGE_SETTLE_SECONDS = 3.0  # the same quiet time after a change such as adding an effect
 RULES_SECONDS = 0.5
+FORGET_DELAY = (
+    2.0  # 0.14.0-beta.3: after moving an app onto a Sluice device, clear the session manager's memory of it this much later
+)
 MOVE_RETRY_SECONDS = 5.0
 FIGHT_MOVES = 3  # this many moves of one app within FIGHT_WINDOW seconds means something moves it back
 FIGHT_WINDOW = 10.0
@@ -111,7 +114,10 @@ class Engine:
         self._guard_streak = 0
         self.mic_level = 0.0  # the loudest microphone channel at the last meter update (0 to 1), for the tray icon
         self.last_levels: dict = {}  # what levels() returned last, and when: see sample_levels()
-        self._readers: dict = {}  # reader name -> (the loudest of each level since it last asked, when it asked)
+        self._readers: dict = {}
+        self._forget_at: Optional[float] = (
+            None  # 0.14.0-beta.3: when to clear the session manager's memory of Sluice devices  # reader name -> (the loudest of each level since it last asked, when it asked)
+        )
         self._levels_at = -1.0
         self.mic_muted = False  # not saved either: Sluice always starts with the microphone live
         self.hear_broadcast = False  # not saved: it always starts off, so nobody is surprised by the wrong mix
@@ -186,6 +192,7 @@ class Engine:
         self.io.start(self.graph)
         self._started = True
         self.refresh_devices()
+        self._forget_remembered()  # 0.14.0-beta.3: no app starts straight on a Sluice device it was moved to last time
         self.apply_links()
         self.apply_rules(time.monotonic())
         log.info("started")
@@ -525,6 +532,7 @@ class Engine:
             for out_port, in_port in sorted(removed):
                 log.debug("link - %s -> %s", out_port, in_port)
         self._last_links = set(desired)
+        self._share_link_sinks()
         failed = set(failed or ())
         if failed and failed != self._last_failed:
             log.warning("could not create %d link(s), will retry: %s", len(failed), sorted(failed)[:6])
@@ -535,6 +543,32 @@ class Engine:
             log.debug("some ports do not exist yet; will retry")
 
     # ------------------------------------------------------------------- apps
+
+    def _share_link_sinks(self) -> None:
+        """0.14.0-beta.3: tell the audio system which Sluice sink each app's sound is linked into (it finds apps on hidden sinks
+        that way), and tell the graph watcher which devices matter (changes that touch nothing of Sluice's are not checked)."""
+        fresh = getattr(self.linker, "fresh_links", None)
+        links = fresh() if fresh is not None else None
+        if links is not None:
+            sinks: dict = {}
+            for out_port, in_port in links:
+                in_node = in_port.rsplit(":", 1)[0]
+                if in_node.startswith(PREFIX) and ":playback_" in in_port:
+                    sinks[out_port.rsplit(":", 1)[0]] = in_node
+            self._guard(self.system.set_link_sinks, sinks)
+        watcher = getattr(self.linker, "watcher", None)
+        if watcher is not None and hasattr(watcher, "watch"):
+            names = {self.resolve_mix_sink(m) for m in self.mixer.mixes}
+            names |= {self.resolve_source(d) for c in self.mixer.channels for d in c.devices}
+            names |= {self.default_sink, self.default_source}
+            watcher.watch({n for n in names if n})
+
+    def _forget_remembered(self) -> None:
+        self._forget_at = None
+        forgotten = self._guard(self.system.forget_remembered_targets) or []
+        if forgotten:
+            events.record(f"forgot remembered Sluice devices: {', '.join(forgotten)[:120]}")
+
     def _describe_stream_changes(self, streams: list) -> None:
         """Apps starting and stopping playback: a call or a game starting rearranges the audio graph for a moment."""
         current = {s.index: s.name for s in streams if not s.name.lower().startswith("sluice")}
@@ -557,6 +591,11 @@ class Engine:
         self._stream_signature = signature
         self.streams = streams
         self._describe_stream_changes(streams)
+        restored = getattr(self.system, "restored_onto_hidden", None)
+        while restored:  # 0.14.0-beta.3: an app the session manager started straight on a hidden Sluice device
+            app, sink = restored.pop(0)
+            self._note(f"{app} started on {sink} by itself (remembered from an earlier move); its memory is cleared")
+            self._forget_at = min(self._forget_at or float("inf"), now + 0.5)
 
         for (
             stream
@@ -592,6 +631,8 @@ class Engine:
                 history.append(now)
                 self._move_history[stream.index] = history
                 log.info("moved %s (stream %d) from %s to %s", stream.name, stream.index, stream.sink, target)
+                if target.startswith(PREFIX):  # 0.14.0-beta.3: the session manager remembers this move; it is undone in a moment
+                    self._forget_at = min(self._forget_at or float("inf"), now + FORGET_DELAY)
                 if self._internal_sink(stream.sink):
                     self._notices.append(
                         f"Sluice moved {stream.name} off \u201c{self._sink_label(stream.sink)}\u201d, one of "
@@ -693,6 +734,8 @@ class Engine:
         if now - self._last_rules >= RULES_SECONDS:
             if self.apply_rules(now):
                 changed.add("streams")
+        if getattr(self, "_forget_at", None) is not None and now >= self._forget_at:
+            self._forget_remembered()
         if relink or self._link_retry:
             self.apply_links()
         if relink or self._raw_check_due(now, watcher):
@@ -779,6 +822,12 @@ class Engine:
         )
         for app, (channel, via) in rawmic.find_loops(links, self.streams, self.channel_for_stream, in_broadcast).items():
             found[app + rawmic.LOOP] = rawmic.loop_message(app, channel, via)
+        listen = self.mixer.mix(MONITOR)
+        listen_sink = self.resolve_mix_sink(listen) if listen is not None else None
+        if listen_sink:  # 0.14.0-beta.3: an app recording your headphones (doubles everything you hear)
+            device = next((d.description for d in self.sinks if d.name == listen_sink), listen_sink)
+            for app in rawmic.find_listen_capture(links, listen_sink):
+                found[app + rawmic.HEADPHONES] = rawmic.headphones_message(app, f"\u201c{device}\u201d")
         for key in [k for k in self._raw_first_seen if k not in found]:
             self.raw_mic.pop(key, None)  # gone from the status bar at once
             if now - self._raw_last_seen.get(key, 0.0) >= rawmic.FORGET_SECONDS:  # 0.12.6: and forgotten only after a minute,

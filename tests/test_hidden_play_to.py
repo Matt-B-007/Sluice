@@ -188,3 +188,74 @@ def test_an_update_refreshes_the_launchers_icon_once(tmp_path, monkeypatch):
     assert old.read_bytes() == launcher.bundled_icon().read_bytes()
     assert all(t.read_bytes() == s.read_bytes() for s, t in launcher._icon_pairs() if s.is_file())
     assert launcher.refresh_icons() is False  # the same now: nothing copied, no cache refresh
+
+
+# ---------------------------------------------------------------------------------------------- 0.14.0-beta.3
+def test_an_app_the_session_manager_started_on_a_hidden_sink_is_seen_through_the_links(system):
+    """A 0.14.0-beta.2 report: Chrome, remembered on "Play to Sluice (Browser)", started straight there. The sink list cannot show
+    a hidden sink and Sluice had not put it there, so Chrome was invisible to Sluice (and silent)."""
+    system.ensure_null_sink("sluice_ch_browser", "Play to Sluice (Browser)", hidden=True)
+    chrome = playing(12, INVALID_INDEX, 520, binary="chrome")
+    chrome.proplist["node.name"] = "Google Chrome"
+    chrome.proplist["application.name"] = "Google Chrome"
+    system._pulse.inputs = [chrome]
+    assert system.list_streams() == []  # before the links are known, as in beta.2
+    system.set_link_sinks({"Google Chrome": "sluice_ch_browser"})
+    (stream,) = system.list_streams()
+    assert stream.sink == "sluice_ch_browser" and stream.key == "chrome"
+    assert system.restored_onto_hidden == [("Google Chrome", "sluice_ch_browser")]
+    system.restored_onto_hidden.clear()
+    system.list_streams()
+    assert system.restored_onto_hidden == []  # said once per stream
+
+
+def test_remembered_sluice_devices_are_forgotten_and_others_kept(system):
+    entries = [
+        SimpleNamespace(name="sink-input-by-application-name:Google Chrome", device="sluice_ch_browser"),
+        SimpleNamespace(name="sink-input-by-application-name:libcanberra", device="sluice_solo_chat"),
+        SimpleNamespace(name="sink-input-by-application-name:Firefox", device="alsa_output.speakers"),
+        SimpleNamespace(name="sink-input-by-media-role:event", device=None),
+    ]
+    deleted = []
+    system._pulse.stream_restore_list = lambda: list(entries)
+    system._pulse.stream_restore_delete = lambda names: deleted.extend(names)
+    forgotten = system.forget_remembered_targets()
+    assert (
+        sorted(forgotten)
+        == sorted(deleted)
+        == [
+            "sink-input-by-application-name:Google Chrome",
+            "sink-input-by-application-name:libcanberra",
+        ]
+    )
+
+
+def test_forgetting_on_a_server_without_the_list_changes_nothing(system):
+    def unsupported():
+        raise RuntimeError("not supported")
+
+    system._pulse.stream_restore_list = unsupported
+    assert system.forget_remembered_targets() == []
+
+
+def test_the_engine_clears_the_memory_at_start_and_after_moving_an_app_onto_a_channel():
+    from sluice.backend import Stream
+
+    mixer = Mixer.demo()
+    system = MockSystem()
+    system.remembered = {"Google Chrome": "sluice_ch_browser", "Firefox": "alsa_output.usb-Headset.analog-stereo"}
+    engine = Engine(mixer, system, NullIO(realtime=False), NullLinker())
+    engine.start()
+    try:
+        assert system.forgotten == ["Google Chrome"] and "Firefox" in system.remembered  # at start
+        system.streams = [Stream(5, "spotify", "Spotify", system.default_snk)]
+        now = 1000.0
+        engine.apply_rules(now)
+        assert system.moves and system.moves[-1][1].startswith("sluice_")
+        system.remembered["Spotify"] = system.moves[-1][1]  # what the session manager does after a move
+        engine.tick(now + 0.5)
+        assert "Spotify" in system.remembered  # not at once: the move is still being remembered
+        engine.tick(now + 2.5)
+        assert "Spotify" not in system.remembered and system.forgotten[-1] == "Spotify"
+    finally:
+        engine.shutdown()

@@ -277,6 +277,15 @@ class SettingsWindow(QDialog):
         column.addWidget(_heading("Dial readout"))
         column.addWidget(_note("The small live display under the number in every dial in the main window."))
         column.addWidget(self.appearance.readout_area)
+        smooth = self._group(  # 0.14.0-beta.3
+            column,
+            "Smoothness",
+            "How often the dials, the mic ring, the tray popover and the Effects graph redraw. Smoother uses a little more CPU "
+            "while sound plays (none while it is quiet). Reduce effects keeps it at Light.",
+        )
+        choice = QButtonGroup(self)
+        for action in w.smoothness_actions.values():
+            self._bind(smooth, action, choice)
         window = self._group(column, "Motion")
         self._bind(window, w.reduce_action)
         self._levels(column)

@@ -31,7 +31,7 @@ class FxGraph(QWidget):
         self.setAccessibleName(f"{effect.name} graph")
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
-        self.timer.start(110)
+        self.timer.start(max(20, round(hud.frame_seconds() * 1000)))  # Smoothness (0.14.0-beta.3: it was 110 ms)
         self._describe()
 
     def sizeHint(self) -> QSize:  # noqa: N802

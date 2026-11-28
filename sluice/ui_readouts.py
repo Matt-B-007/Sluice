@@ -118,48 +118,65 @@ class ReadoutState:
             for _ in range(12)
         ]
 
-    def step(self, level: float) -> None:
+    def step(self, level: float, style: str = None) -> None:
+        """Move on one frame. With ``style`` (0.14.0-beta.3) only what that readout draws is worked out: a dial shows one style,
+        and working out all sixteen every frame cost most of a readout's time."""
         r = self.rand
         level = max(0.0, min(1.0, level))
         self.level = self.level * 0.45 + level * 0.55
         lv = self.level
         self.phase += 0.9
         self.hist = self.hist[1:] + [lv]
-        self.spec = [min(1.0, s * lv * (0.6 + 0.5 * r.random()) * 1.3) for s in _SHAPE]
-        self.peaks = [max(self.spec[i], p - 0.035) for i, p in enumerate(self.peaks)]
-        self.fall = [list(self.spec)] + self.fall[:5]
-        amp, pts = lv * 13, []
-        for x in range(0, 97, 2):
-            y = 15 + math.sin(x * 0.28 + self.phase) * amp * (0.75 + 0.25 * math.sin(x * 0.07 + self.phase * 0.5))
-            pts.append((x, y + (r.random() - 0.5) * amp * 0.25))
-        self.frames = [pts] + self.frames[:3]
-        self.orbit += 0.12 + lv * 0.5
-        self.angle = (self.angle + 0.32) % (math.pi * 2)
-        if lv > 0.35:
-            self.blips.append([self.angle, 3 + lv * 11, 0])
-        self.blips = [[a, rad, age + 1] for a, rad, age in self.blips if age + 1 < 18]
-        self.warp = [w + 0.6 + lv * 0.9 for w in self.warp if w + 0.6 + lv * 0.9 < 14]
-        if lv > 0.5 and (not self.warp or self.warp[-1] > 2.2):
-            self.warp.append(0.0)
-        for _ in range(round(lv * 5)):
-            a, sp = r.random() * math.pi * 2, 0.6 + lv * 2.4 * r.random()
-            self.particles.append([48.0, 15.0, math.cos(a) * sp * 1.8, math.sin(a) * sp * 0.7, 1.0])
-        self.particles = [
-            [x + vx, y + vy, vx, vy, life - 0.09] for x, y, vx, vy, life in self.particles if life - 0.09 > 0 and -2 < x + vx < 98
-        ][-60:]
-        self.syn_age = {k: v + 1 for k, v in self.syn_age.items() if v + 1 <= 6}
-        fires = (3 if lv > 0.7 else 1) if r.random() < lv else 0
-        for _ in range(fires):
-            self.syn_age[r.randrange(len(_SYN))] = 0
-        for col in self.rain:
-            col["acc"] += col["speed"] * (0.6 + lv)
-            for cell in col["cells"]:
-                if r.random() < 0.06:
-                    cell[0] = r.choice(_GLYPHS)
-            while col["acc"] >= 1:
-                col["acc"] -= 1
-                head = [r.choice(_GLYPHS), 1.0 if r.random() < 0.15 + lv * 0.8 else 0.05]
-                col["cells"] = [head] + [[c, e * 0.8] for c, e in col["cells"][:10]]
+
+        def wants(letters: str) -> bool:
+            return style is None or style in letters
+
+        if wants("CFO"):
+            self.spec = [min(1.0, s * lv * (0.6 + 0.5 * r.random()) * 1.3) for s in _SHAPE]
+            self.peaks = [max(self.spec[i], p - 0.035) for i, p in enumerate(self.peaks)]
+        if wants("FO"):
+            self.fall = [list(self.spec)] + self.fall[:5]
+        if wants("B"):
+            amp, pts = lv * 13, []
+            for x in range(0, 97, 2):
+                y = 15 + math.sin(x * 0.28 + self.phase) * amp * (0.75 + 0.25 * math.sin(x * 0.07 + self.phase * 0.5))
+                pts.append((x, y + (r.random() - 0.5) * amp * 0.25))
+            self.frames = [pts] + self.frames[:3]
+        if wants("G"):
+            self.orbit += 0.12 + lv * 0.5
+        if wants("H"):
+            self.angle = (self.angle + 0.32) % (math.pi * 2)
+            if lv > 0.35:
+                self.blips.append([self.angle, 3 + lv * 11, 0])
+            self.blips = [[a, rad, age + 1] for a, rad, age in self.blips if age + 1 < 18]
+        if wants("K"):
+            self.warp = [w + 0.6 + lv * 0.9 for w in self.warp if w + 0.6 + lv * 0.9 < 14]
+            if lv > 0.5 and (not self.warp or self.warp[-1] > 2.2):
+                self.warp.append(0.0)
+        if wants("N"):
+            for _ in range(round(lv * 5)):
+                a, sp = r.random() * math.pi * 2, 0.6 + lv * 2.4 * r.random()
+                self.particles.append([48.0, 15.0, math.cos(a) * sp * 1.8, math.sin(a) * sp * 0.7, 1.0])
+            self.particles = [
+                [x + vx, y + vy, vx, vy, life - 0.09]
+                for x, y, vx, vy, life in self.particles
+                if life - 0.09 > 0 and -2 < x + vx < 98
+            ][-60:]
+        if wants("P"):
+            self.syn_age = {k: v + 1 for k, v in self.syn_age.items() if v + 1 <= 6}
+            fires = (3 if lv > 0.7 else 1) if r.random() < lv else 0
+            for _ in range(fires):
+                self.syn_age[r.randrange(len(_SYN))] = 0
+        if wants("L"):
+            for col in self.rain:
+                col["acc"] += col["speed"] * (0.6 + lv)
+                for cell in col["cells"]:
+                    if r.random() < 0.06:
+                        cell[0] = r.choice(_GLYPHS)
+                while col["acc"] >= 1:
+                    col["acc"] -= 1
+                    head = [r.choice(_GLYPHS), 1.0 if r.random() < 0.15 + lv * 0.8 else 0.05]
+                    col["cells"] = [head] + [[c, e * 0.8] for c, e in col["cells"][:10]]
 
 
 def _glow_pen(p: QPainter, color: str, width: float) -> None:

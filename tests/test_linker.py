@@ -177,7 +177,7 @@ def test_the_watcher_waits_for_quiet_and_ignores_what_sluice_did_itself(caplog):
     watcher.saw("+ sluice_mic:out_FL -> alsa_output:playback_FL")  # Sluice's own link
     clock[0] += 2.0
     assert not watcher.take_changed() and watcher.ignored == 1
-    with caplog.at_level(logging.INFO, logger="sluice.linker"):
+    with caplog.at_level(logging.DEBUG, logger="sluice.linker"):  # (0.14.0-beta.3: in the detailed log only)
         for step in range(5):  # an app starting: a burst of ports, 0.1 s apart
             watcher.saw(f"+ Firefox:output_FL{step}")
             clock[0] += 0.1
@@ -190,6 +190,35 @@ def test_the_watcher_waits_for_quiet_and_ignores_what_sluice_did_itself(caplog):
     watcher.saw("- sluice_mic:out_FL -> other:in")  # long after Sluice's change: someone else's
     clock[0] += 1.0
     assert watcher.take_changed()
+
+
+def test_changes_that_touch_nothing_of_sluices_are_not_checked():
+    """0.14.0-beta.3: in a busy desktop every notification sound and app made Sluice look at all the connections again (10 to
+    15 pw-link processes a minute). Once it knows its devices, only changes that touch them, or Sluice itself, count."""
+    from sluice.linker import GraphWatcher
+
+    clock = [0.0]
+    watcher = GraphWatcher(clock=lambda: clock[0])
+    clock[0] = 5.0
+    assert watcher.take_changed()
+    watcher.watch({"alsa_input.usb-Mic", "stereo_elgato"})
+    for line in (
+        "+kwin_wayland:output_1",  # a notification sound appears...
+        "*stereo_elgato:playback_FL",  # ...and plays to the speakers
+        "  |<- kwin_wayland:output_1",
+        "+Google Chrome:output_FL",
+    ):
+        watcher.saw(line)
+    clock[0] += 2.0
+    assert not watcher.take_changed() and watcher.unrelated == 4
+    for line in (
+        "*sluice_ch_browser:playback_FL",  # an app playing into a Sluice device
+        "*stereo_elgato:monitor_FL",  # something recording the speakers (OBS's Desktop Audio)
+        "*alsa_input.usb-Mic:capture_FL",  # something recording the microphone
+    ):
+        watcher.saw(line)
+        clock[0] += 2.0
+        assert watcher.take_changed(), line
 
 
 def test_a_watcher_that_cannot_start_leaves_the_clock_in_charge():

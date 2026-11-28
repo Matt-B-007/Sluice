@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.14.0-beta.3
+A third test version of the console, from two bug reports on 0.14.0-beta.2: YouTube in Chrome was silent, choosing "Your
+normal output" for Listen silenced it, and OBS was recording everything twice. Plus a Smoothness setting.
+
+**Fixed**
+- **"Your normal output" made Listen silent.** The Listen menu sent "no device" instead of "the system default", while still
+  ticking "Your normal output" and Master out saying "to your normal output". It now plays to the system default.
+- **The Listen menu** lists stereo devices first and marks a device with more than two channels ("[17 channels]"), with a
+  tooltip saying Sluice plays into its first two, which may not be your headphones; picking one says so in the window too. "None
+  (Listen plays nowhere)" is back, as on the old picker.
+- **Apps started on Sluice's hidden devices were invisible to Sluice** (YouTube in Chrome, silent). When Sluice moves an app onto
+  a channel, the session manager (WirePlumber) remembers that device and next time starts the app straight on it, where Sluice
+  could not see it (the device list does not show hidden devices). Sluice now finds such an app through the PipeWire links and
+  routes it like any other.
+- **The session manager no longer starts apps on Sluice's devices by itself.** At start, and a moment after it moves an app onto
+  a channel, Sluice clears the session manager's memory of its own devices, so every app starts on your normal output and is moved
+  from there (as VLC and OBS were, which worked). The same memory had a notification sound landing on "Sluice (Chat) for OBS".
+  The memory of your other devices is kept. If the list cannot be changed on your system, nothing changes and the log says so.
+- **A raw-mic warning had no app name** (" hears your raw mic"): a stream with no name is not reported any more.
+- **The bug report** names the hidden Sluice device an app is on (it printed "4294967295"), and the window layout says how far the
+  channel cards are scrolled and marks the cards out of view.
+
+**New: a warning for doubled audio in OBS.** When an app records the device your Listen mix plays to (OBS's Desktop Audio set to
+your headphones), it gets everything you hear on top of the Sluice devices added to it, so the stream hears your channels twice.
+The OUTPUT panel's ON AIR strip then says "⚠ Audio doubled: OBS records your headphones"; click it for what to change (usually
+OBS › Settings › Audio › Desktop Audio › Disabled). It is in the status line and the tray's tooltip too.
+
+**New: Smoothness** (Settings › Appearance, and Window › Smoothness): how often the dials, their readouts, the mic ring, the tray
+popover and the Effects graph redraw. Light (15 frames a second, as before), Smooth (30, the new default) or Max (about 48,
+as often as new levels arrive). Nothing redraws while it is quiet, whichever you pick; Reduce effects keeps it at Light. In our
+measurements with sound on every channel, Smooth costs about a quarter more CPU than Light and Max about three quarters more;
+on a fast computer that is a few tenths of a percent of the whole processor.
+
+**Lighter**
+- A dial's readout works out only the style it shows (it worked out all sixteen every frame), so Light now costs less than
+  beta.2 did.
+- **Fewer pw-link processes.** Sluice looked at all its connections again after any change in PipeWire: every notification sound
+  and app playing to your speakers (10 to 15 pw-link processes a minute in the report). It now looks only when a change touches
+  Sluice or a device it uses (its microphones, where its mixes play, the defaults).
+- **A quieter log:** "checking the connections" goes to the detailed log only (about 150 lines in one report).
+
+**Looked into: the slow memory climb** (179 MB after a minute, 228 MB after 24). No leak was found: with sound on every channel
+the window stays flat, and the growth matches caches that fill once (app icons, fonts, the first Effects window and Settings) and
+then stop. The bug report's "Memory over time" line will show whether it levels off; if it does not, send another report.
+
+**Tests**
+- New: the Listen menu (system default, None, multichannel marked), apps found on a hidden device through the links, the session
+  manager's memory cleared at start and after a move (and kept for other devices), a system without that list, the doubled-audio
+  warning and its OUTPUT strip, nameless streams, Smoothness (rates, saving, Reduce effects, the Settings radios), a readout
+  working out only its style, the report's hidden-device names and scroll position, and changes unrelated to Sluice not
+  starting a look at the connections.
+- Changed, and why: the menu test lists Smoothness; the graph watcher's test reads the detailed log (where "checking the
+  connections" went); the report's look-line test includes the smoothness.
+
 ## 0.14.0-beta.2
 A second test version of the console. Everything a click-everything pass over 0.14.0-beta.1 found is fixed, the unreachable code
 of the old looks is gone, and the console costs about half the CPU it did.
@@ -209,9 +263,6 @@ learn; a lot that now does what it says.
 - **Tests changed, and why:** `format_db(-60)` is "off" (one word everywhere); keeping settings on uninstall now keeps the
   logs (the box says "settings and logs"); command labels have no menu prefix; the update window with Update now has no
   download-page button and Update now is the default. None was loosened. New: `tests/test_beta3_audit_fixes.py`.
-
-## 0.13.1-beta.3
-- (say what changed)
 
 ## 0.13.1-beta.2
 The second test version of 0.13.1: the "Play to" devices are hidden, the logo has its green arcs back, and fixes from

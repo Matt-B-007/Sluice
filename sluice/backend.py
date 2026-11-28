@@ -134,6 +134,16 @@ class AudioSystem(ABC):
     def cleanup(self) -> None:
         """Remove everything this process created."""
 
+    # 0.14.0-beta.3: optional; the real system and the demo implement them
+    def set_link_sinks(self, link_sinks: dict) -> None:
+        """{app node: Sluice sink} seen in the PipeWire links (finds apps on hidden sinks)."""
+
+    def forget_remembered_targets(self) -> list:
+        """Make the session manager forget remembered devices that are Sluice's own. Returns what was forgotten."""
+        return []
+
+    restored_onto_hidden: list = []
+
 
 # ============================================================================ mock
 class MockSystem(AudioSystem):
@@ -158,6 +168,10 @@ class MockSystem(AudioSystem):
         self.moves: list = []
         self.cleaned_up = False
         self.hidden_sinks: set = set()  # 0.13.1: the sinks made hidden (the "Play to" devices)
+        self.link_sinks: dict = {}  # 0.14.0-beta.3
+        self.remembered: dict = {}  # 0.14.0-beta.3: app -> device the "session manager" remembers (for the tests)
+        self.forgotten: list = []
+        self.restored_onto_hidden: list = []
         self.created: list = []  # every sink made, in order (0.13.1: alphabetical at start)
 
     def add_demo_streams(self) -> None:
@@ -203,6 +217,16 @@ class MockSystem(AudioSystem):
 
     def list_streams(self) -> list:
         return [Stream(s.index, s.key, s.name, s.sink) for s in self.streams]
+
+    def set_link_sinks(self, link_sinks: dict) -> None:
+        self.link_sinks = dict(link_sinks)
+
+    def forget_remembered_targets(self) -> list:
+        names = [app for app, device in self.remembered.items() if device.startswith(PREFIX)]
+        for app in names:
+            del self.remembered[app]
+        self.forgotten += names
+        return names
 
     def move_stream(self, index: int, sink_name: str) -> None:
         if self.move_error is not None:
@@ -394,6 +418,19 @@ class PulseSystem(AudioSystem):
         return self.__dict__.setdefault("_hidden_sinks", set())
 
     @property
+    def _link_sinks(self) -> dict:
+        return self.__dict__.setdefault("_link_sinks_store", {})
+
+    @property
+    def _seen_restored(self) -> set:
+        return self.__dict__.setdefault("_seen_restored_store", set())
+
+    @property
+    def restored_onto_hidden(self) -> list:
+        """0.14.0-beta.3: (app, Sluice sink) for apps found started on a hidden sink by the session manager (taken by the engine)."""
+        return self.__dict__.setdefault("_restored_store", [])
+
+    @property
     def _routes(self) -> dict:
         """0.13.1: stream index -> (hidden sink, PipeWire object id), for the apps Sluice moved onto a hidden sink."""
         return self.__dict__.setdefault("_hidden_routes", {})
@@ -548,6 +585,17 @@ class PulseSystem(AudioSystem):
             sink = sinks.get(item.sink)
             if sink is None and item.index in routes:  # 0.13.1: on a hidden sink, which the sink list does not show
                 sink = routes[item.index][0]
+            elif sink is None:
+                # 0.14.0-beta.3: on a hidden sink Sluice did not put it on (the session manager remembered the app's last device
+                # and started it there). The sink list cannot show where it is, so the PipeWire links tell: before this, such an
+                # app was invisible to Sluice (Chrome, silent, in a 0.14.0-beta.2 report).
+                node = (props.get("node.name") or app_name or binary or "").strip()
+                linked = self._link_sinks.get(node)
+                if linked:
+                    sink = linked
+                    if item.index not in self._seen_restored:
+                        self._seen_restored.add(item.index)
+                        self.restored_onto_hidden.append((app_name or binary or node, linked))
             elif sink is not None and item.index in routes:  # moved elsewhere since (by the person, or by Sluice the usual way)
                 del routes[item.index]
             if not key or sink is None:
@@ -601,6 +649,32 @@ class PulseSystem(AudioSystem):
                 self._routes.pop(index, None)
                 return
         raise LookupError(f"sink '{sink_name}' does not exist")
+
+    def set_link_sinks(self, link_sinks: dict) -> None:
+        """0.14.0-beta.3: {app node: Sluice sink} from the PipeWire links (the engine passes them on after each look)."""
+        self.__dict__["_link_sinks_store"] = dict(link_sinks)
+
+    def forget_remembered_targets(self) -> list:
+        """0.14.0-beta.3: make the session manager forget any app's remembered device that is one of Sluice's own. When Sluice
+        moves an app onto a channel, WirePlumber remembers that device for the app and next time starts it straight there, where
+        Sluice did not put it (Chrome on "Play to Sluice (Browser)" went silent; a notification sound kept landing on "Sluice
+        (Chat) for OBS"). Uses PulseAudio's stream-restore list, which PipeWire keeps in step with WirePlumber. Returns the
+        entries forgotten."""
+        try:
+            entries = self._pulse.stream_restore_list()
+        except Exception as exc:  # not offered by this server: nothing to forget
+            log.debug("cannot read the remembered devices: %s", exc)
+            return []
+        names = [e.name for e in entries if str(getattr(e, "device", "") or "").startswith(PREFIX)]
+        if not names:
+            return []
+        try:
+            self._pulse.stream_restore_delete(names)
+        except Exception as exc:
+            log.info("could not make the session manager forget %d remembered Sluice device(s): %s", len(names), exc)
+            return []
+        log.info("the session manager forgot Sluice's devices for: %s", ", ".join(sorted(names))[:300])
+        return names
 
     def _route_hidden(self, index: int, sink_name: str) -> None:
         """0.13.1: the old way to move an app ("move this stream to that sink") cannot see a hidden sink, so PipeWire's own way is

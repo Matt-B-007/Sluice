@@ -300,7 +300,7 @@ class TrayPopover(QWidget):
             y = max(area.top() + 8, min(area.bottom() - self.height() - 8, y))
         self.move(x, y)
         self.show()
-        self.timer.start(70)
+        self.timer.start(max(20, round(hud.frame_seconds() * 1000)))  # Smoothness (0.14.0-beta.3: it was 70 ms)
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)

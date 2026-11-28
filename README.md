@@ -54,11 +54,27 @@ The tray popover, and Settings > Appearance (the accent colour and the sixteen d
 ![Tray popover](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.14.0-beta.2
+## What's new in 0.14.0-beta.3
 
-- (say what changed)
+A third test version of the console (the Beta channel only):
 
-A test version (the Beta channel only): the console, a new look for all of Sluice.
+- **YouTube in Chrome was silent**: apps the session manager started straight on Sluice's hidden devices were invisible to
+  Sluice. Sluice now sees them, and clears the session manager's memory of its devices so it cannot happen again.
+- **"Your normal output" for Listen really is your normal output** (it was silence), the Listen menu marks multichannel devices,
+  and "None" is back.
+- **A warning when OBS records your headphones** (its Desktop Audio): your stream would hear your channels twice.
+- **Smoothness** in Settings › Appearance: Light, Smooth (the default, 30 frames a second) or Max.
+- Fewer helper processes, a quieter log, and the bug report names hidden devices.
+
+0.14.0-beta.2:
+
+- **The dials no longer froze** after adding or deleting a channel; an app or a device can be removed from a channel again;
+  a level can be typed into a dial (Enter or a right-click).
+- **The Limiter is back** in Master out, which stays in view while the cards scroll; the first-run card is readable; nothing is
+  cut off in a small window (at least 1000 × 680).
+- **About half the CPU** of beta.1, and no memory left behind by closed windows.
+
+0.14.0-beta.1, the console, a new look for all of Sluice:
 
 - **A card for each channel with a dial for each mix**, Master out down the right, and a strip across the top for your microphone,
   your voice chain and where the mixes go. Listen / Broadcast / Both in the top bar.

@@ -20,8 +20,8 @@ from .model import MAX_DB, MIN_DB
 
 SEGMENTS = 40
 MAJOR = (-40.0, -20.0, -10.0, 0.0, 6.0)
-READOUT_HZ = 9.0
-FRAME_S = 1 / 15
+# 0.14.0-beta.3: how often a dial redraws and its readout moves is the Smoothness setting (ui_hud.frame_seconds and
+# readout_seconds): 15 and 9 a second before, 30 and 15 now by default.
 
 
 def _angle(pos: float) -> float:
@@ -114,7 +114,7 @@ class Dial(QWidget):
         self._target = 0.0 if self.muted else hud.peak_to_pos(peak)
         target2 = 0.0 if self.muted else hud.peak_to_pos(peak if peak2 is None else peak2)
         now = time.monotonic()
-        if now - self._last_frame < FRAME_S:
+        if now - self._last_frame < hud.frame_seconds() * 0.92:  # (Smoothness; a little early, so a timer tick is not missed)
             if self._target > self.live:  # (a new peak is not missed between frames)
                 self.live = self._target
             return
@@ -127,9 +127,9 @@ class Dial(QWidget):
         if self._idle > 10 and not self._dirty:
             return
         changed = self._dirty
-        if now - self._last_step >= 1 / READOUT_HZ:
+        if now - self._last_step >= hud.readout_seconds() * 0.92:
             self._last_step = now
-            self.state.step(self.live / max(0.05, hud.db_to_pos(self.db)) if self.db > MIN_DB else 0.0)
+            self.state.step(self.live / max(0.05, hud.db_to_pos(self.db)) if self.db > MIN_DB else 0.0, self.style_letter)
             if not hud.reduce():
                 self.spin = (self.spin + 2.4) % 360
             changed = not hud.reduce() or changed

@@ -485,19 +485,26 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         plan = self._plan
         parts = [f"window            {self.width()}x{self.height()}"]
 
-        def where(name: str, widget) -> None:
+        def where(name: str, widget, note: str = "") -> None:
             if widget is None or not widget.isVisible():
                 return
             top = widget.mapTo(self, widget.rect().topLeft())
-            parts.append(f"{name:<18}x={top.x()} y={top.y()} {widget.width()}x{widget.height()}")
+            parts.append(f"{name:<18}x={top.x()} y={top.y()} {widget.width()}x{widget.height()}{note}")
 
         where("top bar", getattr(self, "top_bar", None))
         console = getattr(self, "console", None)
         if console is not None:  # 0.14.0: the console is the channel area
             where("you band", console.you)
             where("channel area", console.scroll)
+            bar = console.scroll.verticalScrollBar()
+            parts.append(  # 0.14.0-beta.3: the cards below scroll; their positions are where they are, seen or not
+                f"{'':<18}scrolled {bar.value()} of {bar.maximum()} px down"
+            )
+            view = console.scroll.viewport()
             for card in console.cards[:12]:
-                where(f"card {card.strip.channel.id}", card)
+                corner = card.mapTo(view, card.rect().topLeft())
+                seen = corner.y() < view.height() and corner.y() + card.height() > 0
+                where(f"card {card.strip.channel.id}", card, "" if seen else "  (scrolled out of view)")
             where("master", console.master)
             where("add channel", console.add_card)
         scroll = getattr(self, "channel_scroll", None)
@@ -1067,6 +1074,9 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             more = f" (+{len(warnings) - 1} more)" if len(warnings) > 1 else ""
             self.raw_mic_button.setText(rawmic.short_for(app) + more)
             self.raw_mic_button.setToolTip(text + "\nClick for details.")
+        console = getattr(self, "console", None)
+        if console is not None:
+            console.you.update_warning()
 
     def show_raw_mic(self) -> None:
         warnings = dict(self.engine.raw_mic)
@@ -1501,7 +1511,10 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         from . import ui_meters
 
         ui_meters.FRAME_S = (2.0 if slow else 1.0) / ui_meters.METER_FPS
-        return 66 if slow else 33
+        from . import ui_hud
+
+        base = ui_hud.meter_ms()  # 0.14.0-beta.3: the Smoothness (33 ms for Light and Smooth, 22 for Max)
+        return base * 2 if slow else base
 
     def _tune_meter_rate(self) -> None:
         if self.meter_timer.isActive():

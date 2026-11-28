@@ -85,6 +85,29 @@ class ThemesMixin:
             refresh()
         self.say(f"Accent: {ui_hud.ACCENTS[key][0]}.")
 
+    def set_smoothness(self, key: str) -> None:
+        """0.14.0-beta.3: Settings › Appearance › Smoothness: Light (15 a second), Smooth (30) or Max (follows the audio)."""
+        from . import ui_hud
+
+        if key not in ui_hud.SMOOTHNESS:
+            return
+        self.engine.mixer.smoothness = key
+        ui_hud.set_smoothness(key)
+        if self.meter_timer.isActive():
+            self.meter_timer.setInterval(self._meter_interval())
+        popover = getattr(self, "_popover", None)
+        if popover is not None and popover.timer.isActive():
+            popover.timer.setInterval(max(20, round(ui_hud.frame_seconds() * 1000)))
+        for action_key, action in getattr(self, "smoothness_actions", {}).items():
+            action.setChecked(action_key == key)
+        settings = getattr(self, "settings_window", None)
+        if settings is not None and settings.isVisible():
+            settings.appearance.refresh()
+        name, fps = ui_hud.SMOOTHNESS[key][0], ui_hud.SMOOTHNESS[key][1]
+        note = " (Reduce effects is on, so it stays at Light until you turn that off)" if self.engine.mixer.reduce_effects else ""
+        self.say(f"Smoothness: {name}, up to {fps} frames a second{note}.")
+        self.save_settings()
+
     def set_readouts(self, mode=None, all_style=None, channel_id=None, style=None) -> None:
         """Settings > Appearance > Dial readout: every channel, each its own, or chosen by type."""
         mixer = self.engine.mixer
@@ -107,6 +130,7 @@ class ThemesMixin:
         self.engine.mixer.skin = "calm"  # 0.14.0: one look; the old skins and themes are gone
         ui_hud.set_accent(self.engine.mixer.accent)
         ui_hud.set_reduce(self.engine.mixer.reduce_effects)
+        ui_hud.set_smoothness(self.engine.mixer.smoothness)
         theme = self.current_theme()
         themes.set_skin("calm")
         themes.set_reduce_effects(self.engine.mixer.reduce_effects)
@@ -156,6 +180,8 @@ class ThemesMixin:
         if console is not None:
             for child in [console] + console.findChildren(QWidget):
                 child.update()
+        if self.meter_timer.isActive():  # (Reduce effects means Light smoothness)
+            self.meter_timer.setInterval(self._meter_interval())
         self.say("Effects reduced: no glow, grid, scan lines or turning rings." if on else "Effects back on.")
 
     def _on_system_scheme_changed(self, *_args) -> None:

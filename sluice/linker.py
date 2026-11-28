@@ -139,6 +139,8 @@ class GraphWatcher:
         self._expected: frozenset = frozenset()
         self._expect_until = float("-inf")
         self.ignored = 0  # changes taken as Sluice's own (counted for the tests and the log)
+        self._watched: frozenset = frozenset()  # 0.14.0-beta.3: the devices Sluice uses (see watch)
+        self.unrelated = 0  # changes that touch nothing of Sluice's (not checked)
 
     def start(self) -> bool:
         for args in self.COMMANDS:
@@ -173,11 +175,27 @@ class GraphWatcher:
         if now < self._expect_until and any(port in text for port in self._expected):
             self.ignored += 1  # a link Sluice itself just made or removed: nothing to check
             return
+        if not self.relevant(text):
+            self.unrelated += 1
+            return
         if not self._changed.is_set():
             self._trigger, self._events = text[:160], 0
         self._events += 1
         self._last_event = now
         self._changed.set()
+
+    def watch(self, names) -> None:
+        """0.14.0-beta.3: the devices Sluice uses (its microphones, where its mixes play, the defaults). A change that touches
+        none of them and nothing of Sluice's own, such as an app or a notification sound playing to your speakers, is not a
+        reason to look at the connections again: in a busy desktop that was 10 to 15 pw-link processes a minute."""
+        self._watched = frozenset(n for n in names if n)
+
+    def relevant(self, text: str) -> bool:
+        if not self._watched or "sluice" in text:
+            return True
+        if ":playback_" in text and ":monitor_" not in text and ":capture_" not in text:
+            return False  # an app playing to a device (Sluice links nothing there but its own ports, which say "sluice")
+        return any(name in text for name in self._watched)
 
     def expect(self, ports) -> None:
         """Sluice is about to link or unlink these ports: the changes they cause are its own, not a reason to check again."""
@@ -194,7 +212,9 @@ class GraphWatcher:
         self._changed.clear()
         if self._trigger:
             more = f" and {self._events - 1} more change{'s' if self._events > 2 else ''}" if self._events > 1 else ""
-            log.info("checking the connections: PipeWire changed (%s%s)", self._trigger, more)
+            log.debug(
+                "checking the connections: PipeWire changed (%s%s)", self._trigger, more
+            )  # 0.14.0-beta.3: not in the main log
         return True
 
     def stop(self) -> None:

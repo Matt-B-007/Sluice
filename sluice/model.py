@@ -295,6 +295,7 @@ class Mixer:
         self.readout_mode = "auto"  # "all": one style on every dial; "each": a style per channel; "auto": chosen by channel type
         self.readout_all = "G"
         self.readout_each: dict = {}  # channel id -> style letter
+        self.smoothness = "smooth"  # 0.14.0-beta.3: "light", "smooth" or "max" (Settings › Appearance)
         self.console_focus = "both"  # 0.14.0-beta.2: the dials shown on the cards ("monitor", "stream" or "both"), remembered
         self.desktop_widgets: list = []  # widgets left on the desktop: [{kind, mix, channel, x, y}], see ui_widgets
         self.hidden_widgets: list = []  # 0.11.7: the ones Ctrl+Shift+W put away, kept so the same key brings them back after a restart
@@ -502,6 +503,7 @@ class Mixer:
             "readout_all": self.readout_all,
             "readout_each": dict(self.readout_each),
             "console_focus": self.console_focus,
+            "smoothness": self.smoothness,
             "desktop_widgets": [dict(w) for w in self.desktop_widgets],
             "hidden_widgets": [dict(w) for w in self.hidden_widgets],
             "channels": [
@@ -600,6 +602,8 @@ class Mixer:
             mixer.readout_mode = data["readout_mode"]
         if data.get("readout_all") in READOUT_LETTERS:
             mixer.readout_all = data["readout_all"]
+        if data.get("smoothness") in ("light", "smooth", "max"):
+            mixer.smoothness = data["smoothness"]
         if data.get("console_focus") in ("monitor", "stream", "both"):
             mixer.console_focus = data["console_focus"]
         each = data.get("readout_each")

@@ -555,6 +555,7 @@ def test_menu_bar_has_the_usual_menus_in_the_usual_order(ui):
         "Appearance",
         "Accent colour",
         "Dial readout…",
+        "Smoothness",  # 0.14.0-beta.3
         "Reduce effects",
         "Desktop",
         "Desktop widgets",

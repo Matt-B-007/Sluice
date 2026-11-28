@@ -628,7 +628,123 @@ def test_the_report_names_the_console_look(tmp_path, monkeypatch):
     from sluice import report
 
     config = tmp_path / "config.json"
-    config.write_text(json.dumps({"accent": "arc", "readout_mode": "all", "console_focus": "monitor"}))
+    config.write_text(json.dumps({"accent": "arc", "readout_mode": "all", "console_focus": "monitor", "smoothness": "max"}))
     monkeypatch.setattr(report, "config_path", lambda: config)
     line = report.look_summary()
-    assert line.startswith("Look: console, accent arc, readouts all, dials for monitor.") and "Skin" not in line
+    assert line.startswith("Look: console, accent arc, readouts all, smoothness max, dials for monitor.") and "Skin" not in line
+
+
+# ---------------------------------------------------------------- 0.14.0-beta.3
+def test_your_normal_output_is_the_system_default_not_silence(win, qapp):
+    """beta.1 and beta.2 sent "no output" for Your normal output: Listen went silent while the menu ticked "normal output"."""
+    from sluice.ui_console import listen_text
+
+    engine = win.engine
+    you = win.console.you
+    you._set_listen(None)
+    assert engine.resolve_mix_sink(engine.mixer.mix(MONITOR)) is None and listen_text(engine).startswith("nowhere")
+    assert "plays nowhere" in win.status_label.text()
+    you._set_listen("")
+    assert engine.resolve_mix_sink(engine.mixer.mix(MONITOR)) == engine.default_sink
+    assert listen_text(engine).startswith("Your normal output (")
+    assert "your normal output" in win.console.master.dests[MONITOR].text()
+
+
+def test_the_listen_menu_puts_stereo_first_marks_multichannel_and_offers_none(win, qapp):
+    from sluice.backend import Device
+    from sluice.ui_console import listen_sinks
+
+    engine = win.engine
+    engine.sinks = [Device("alsa_output.elgato.multichannel-output", "Elgato Wave XLR Pro", channels=17)] + list(engine.sinks)
+    menu = win.console.you.build_listen_menu()
+    shown = [(a.text(), a.toolTip()) for a in menu.actions() if a.text()]
+    texts = [t for t, _ in shown]
+    assert texts[0].startswith("Your normal output") and texts[-1].startswith("None")
+    multi = next(i for i, t in enumerate(texts) if "[17 channels]" in t)
+    assert multi == len(texts) - 2 and "first two channels" in shown[multi][1]  # after every stereo device, explained
+    assert all(not d.name.startswith("sluice") for d in listen_sinks(engine))
+    win.console.you._set_listen("alsa_output.elgato.multichannel-output")
+    assert "17 channels" in win.status_label.text()
+    menu.deleteLater()
+
+
+def test_an_app_recording_your_headphones_is_reported_as_doubled_audio(win, qapp):
+    from sluice import rawmic
+
+    engine = win.engine
+    listen = engine.resolve_mix_sink(engine.mixer.mix(MONITOR))
+    links = {(f"{listen}:monitor_FL", "OBS:input_FL"), (f"{listen}:monitor_FR", "OBS:input_FR"), ("x:monitor_FL", ":input_FL")}
+    assert rawmic.find_listen_capture(links, listen) == ["OBS"]
+    assert rawmic.find_listen_capture({(f"{listen}:monitor_FL", "sluice:in_x_L")}, listen) == []
+    assert rawmic.find_listen_capture({(f"{listen}:monitor_FL", "pavucontrol:input_FL")}, listen) == []
+    engine.raw_mic["OBS" + rawmic.HEADPHONES] = rawmic.headphones_message("OBS", "“Headphones”")
+    win._update_raw_mic()
+    you = win.console.you
+    assert not you.doubled.isHidden() and you.air.isHidden() and "OBS records your headphones" in you.doubled.text()
+    assert "Desktop Audio" in you.doubled.toolTip()
+    engine.raw_mic.clear()
+    win._update_raw_mic()
+    assert you.doubled.isHidden() and not you.air.isHidden()
+
+
+def test_a_stream_with_no_name_is_never_reported():
+    from sluice import rawmic
+
+    assert rawmic.ignorable("") and rawmic.ignorable("  ")
+    assert rawmic.find_listen_capture({("spk:monitor_FL", ":input_FL")}, "spk") == []
+
+
+def test_smoothness_sets_how_often_things_redraw_and_is_saved(win, qapp, tmp_path):
+    import json
+
+    from sluice import ui_hud as hud
+
+    assert win.engine.mixer.smoothness == "smooth" and abs(hud.frame_seconds() - 1 / 30) < 1e-9
+    win.set_smoothness("max")
+    assert abs(hud.frame_seconds() - 1 / 48) < 1e-9 and win.smoothness_actions["max"].isChecked()
+    win.isActiveWindow = lambda: True
+    assert win._meter_interval() == 22
+    win.set_smoothness("light")
+    assert abs(hud.frame_seconds() - 1 / 15) < 1e-9 and win._meter_interval() == 33
+    win.set_smoothness("nonsense")
+    assert win.engine.mixer.smoothness == "light"
+    win.set_smoothness("max")
+    win.set_reduce_effects(True)
+    assert hud.smoothness() == "light"  # Reduce effects keeps it at Light
+    win.set_reduce_effects(False)
+    assert hud.smoothness() == "max"
+    win.save_settings()
+    assert json.loads((tmp_path / "config.json").read_text())["smoothness"] == "max"
+    win.open_settings("Appearance")
+    radios = [i for i in win.settings_window.bound if i.action in win.smoothness_actions.values()]
+    assert len(radios) == 3 and next(i for i in radios if i.action is win.smoothness_actions["max"]).button.isChecked()
+    win.set_smoothness("smooth")
+
+
+def test_a_readout_works_out_only_what_its_style_draws():
+    from sluice import ui_readouts as readouts
+
+    state = readouts.ReadoutState(seed=1)
+    rain_before = [list(c["cells"][0]) for c in state.rain]
+    for _ in range(20):
+        state.step(0.9, "A")
+    assert [list(c["cells"][0]) for c in state.rain] == rain_before and state.particles == []  # untouched
+    assert state.hist[-1] > 0.5
+    state.step(0.9, "N")
+    assert state.particles  # the ion thruster's particles
+
+
+def test_the_report_names_hidden_devices_and_scrolled_cards(win, qapp):
+    from sluice import report
+
+    inputs = 'Sink Input #1887\n\tSink: 4294967295\n\tProperties:\n\t\tapplication.name = "VLC"\n\t\tnode.name = "VLC"\n'
+    links = "VLC:output_FL\n  |-> sluice_ch_music:playback_FL\nVLC:output_FR\n  |-> sluice_ch_music:playback_FR\n"
+    text = report.stream_routes(inputs, "", "Sink Input", "Sink", "playing", links_text=links)
+    assert "4294967295" not in text and "sluice_ch_music (a hidden Sluice device" in text
+    for i in range(8):
+        win.engine.add_channel(f"Extra {i}")
+    win.rebuild_channels()
+    for _ in range(4):
+        qapp.processEvents()
+    layout = win._report_info()["layout"]
+    assert "scrolled 0 of" in layout and "(scrolled out of view)" in layout

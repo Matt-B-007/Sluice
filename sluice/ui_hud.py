@@ -46,6 +46,40 @@ DEFAULT_ACCENT = "plasma"
 _accent = ACCENTS[DEFAULT_ACCENT][1]
 _reduce = False
 
+# 0.14.0-beta.3: Smoothness (Settings › Appearance): how often the moving parts redraw. "max" follows the audio: at the usual
+# 1024-frame buffer a new level arrives about 47 times a second, so drawing faster would show nothing new.
+SMOOTHNESS = {  # key: (name, dial frames a second, readout steps a second, meter timer in ms)
+    "light": ("Light", 15, 9, 33),
+    "smooth": ("Smooth", 30, 15, 33),
+    "max": ("Max", 48, 24, 22),
+}
+SMOOTHNESS_KEYS = tuple(SMOOTHNESS)
+DEFAULT_SMOOTHNESS = "smooth"
+_smoothness = DEFAULT_SMOOTHNESS
+
+
+def set_smoothness(key: str) -> str:
+    global _smoothness
+    _smoothness = key if key in SMOOTHNESS else DEFAULT_SMOOTHNESS
+    return _smoothness
+
+
+def smoothness() -> str:
+    """The Smoothness in use; Reduce effects always means Light."""
+    return "light" if _reduce else _smoothness
+
+
+def frame_seconds() -> float:
+    return 1.0 / SMOOTHNESS[smoothness()][1]
+
+
+def readout_seconds() -> float:
+    return 1.0 / SMOOTHNESS[smoothness()][2]
+
+
+def meter_ms() -> int:
+    return SMOOTHNESS[smoothness()][3]
+
 
 def set_accent(key: str) -> str:
     """Use one of the six accents (an unknown key is the default). Returns its colour."""

@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 from . import ui_hud as hud
 from . import ui_readouts as readouts
 from .model import MONITOR, STREAM
+from .ui_base import short_device_name
 from .ui_dial import Dial
 
 
@@ -90,6 +91,30 @@ def _heading(text: str) -> QWidget:
     lay.addWidget(_label(f"// {text}", font=hud.hud_font(11, 600, 22), color="#a3aebb"))
     lay.addWidget(_FadeLine(), 1)
     return row
+
+
+def listen_sinks(engine) -> list:
+    """The outputs Listen can play to: real devices, never Sluice's own."""
+    return [d for d in engine.sinks if not d.name.startswith("sluice")]
+
+
+def listen_default_name(engine) -> str:
+    default = getattr(engine, "default_sink", None)
+    found = next((d for d in engine.sinks if d.name == default), None) if default else None
+    return short_device_name(found.description) if found is not None else ""
+
+
+def listen_text(engine, lower: bool = False) -> str:
+    """What the Listen output is, in words: the device, "your normal output (…)", "nowhere" or a missing device."""
+    mix = engine.mixer.mix(MONITOR)
+    if mix.device is None:
+        return "nowhere (None)"
+    if mix.device == "":
+        name = listen_default_name(engine)
+        text = f"Your normal output ({name})" if name else "Your normal output"
+        return text[0].lower() + text[1:] if lower else text
+    found = next((d for d in engine.sinks if d.name == mix.device), None)
+    return short_device_name(found.description) if found is not None else f"{mix.device} (not connected)"
 
 
 class _FadeLine(QWidget):
@@ -208,11 +233,11 @@ class MicRing(QPushButton):
         self.setToolTip("Mute or unmute your microphone everywhere (Ctrl+M)")
 
     def push(self, pos: float) -> None:
-        """At most 20 times a second, and not at all once it has been silent for a moment."""
+        """As often as the Smoothness allows (at least 20 times a second), and not at all once it has been silent for a moment."""
         import time
 
         now = time.monotonic()
-        if now - getattr(self, "_last", 0.0) < 0.05:
+        if now - getattr(self, "_last", 0.0) < min(0.05, hud.frame_seconds()) * 0.92:
             return
         self._last = now
         self.level = pos if pos > self.level else max(pos, self.level - 0.08)
@@ -495,6 +520,14 @@ class YouBand(QWidget):
         self.air = _label("", font=hud.hud_font(10, 700, 16))
         self.air.setFixedHeight(26)
         out.addWidget(self.air)
+        self.doubled = hud.HudButton("⚠ Audio doubled in OBS", "danger", height=26)  # 0.14.0-beta.3
+        self.doubled.setFixedHeight(26)
+        self.doubled.setToolTip(
+            "An app records your headphones, so your stream gets your channels twice. Click for what to change."
+        )
+        self.doubled.clicked.connect(lambda _c=False: self.window_.show_raw_mic())
+        self.doubled.hide()
+        out.addWidget(self.doubled)
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(6)
@@ -548,25 +581,61 @@ class YouBand(QWidget):
         self.view.after_change()
 
     def _listen_menu(self) -> None:
+        """Where the Listen mix plays. 0.14.0-beta.3: "Your normal output" really is the system default ("" — beta.1 and beta.2
+        sent None, which is "no output", so Listen went silent while the menu ticked "normal output"); "None" is back; stereo
+        devices come first, and a device with more than two channels is marked, as the old picker did."""
+        menu = self.build_listen_menu()
+        menu.exec(self.listen_device.mapToGlobal(self.listen_device.rect().bottomLeft()))
+        menu.deleteLater()
+
+    def build_listen_menu(self) -> QMenu:
         engine = self.window_.engine
         mix = engine.mixer.mix(MONITOR)
         menu = QMenu(self)
-        default = menu.addAction("Your normal output (system default)")
+        menu.setToolTipsVisible(True)
+        default_name = listen_default_name(engine)
+        default = menu.addAction(
+            f"Your normal output ({default_name})" if default_name else "Your normal output (system default)"
+        )
         default.setCheckable(True)
-        default.setChecked(not mix.device)
-        default.triggered.connect(lambda _c=False: self._set_listen(None))
+        default.setChecked(mix.device == "")
+        default.setToolTip("Follow the system's default output, whatever it is set to")
+        default.triggered.connect(lambda _c=False: self._set_listen(""))
         menu.addSeparator()
-        for sink in engine.sinks:
-            action = menu.addAction(sink.description)
+        for sink in sorted(listen_sinks(engine), key=lambda d: d.channels > 2):
+            multi = sink.channels > 2
+            text = short_device_name(sink.description) + (f"  [{sink.channels} channels]" if multi else "")
+            action = menu.addAction(text)
             action.setCheckable(True)
             action.setChecked(sink.name == mix.device)
+            tip = sink.description
+            if multi:
+                tip += (
+                    f"\n{sink.channels}-channel device: Sluice plays into its first two channels, which may not be your "
+                    "headphones. If a stereo entry for the same hardware exists, use that."
+                )
+            action.setToolTip(tip)
             action.triggered.connect(lambda _c=False, name=sink.name: self._set_listen(name))
-        menu.exec(self.listen_device.mapToGlobal(self.listen_device.rect().bottomLeft()))
+        menu.addSeparator()
+        none = menu.addAction("None (Listen plays nowhere)")
+        none.setCheckable(True)
+        none.setChecked(mix.device is None)
+        none.triggered.connect(lambda _c=False: self._set_listen(None))
+        return menu
 
     def _set_listen(self, device: Optional[str]) -> None:
-        self.window_.engine.set_mix_device(MONITOR, device)
+        engine = self.window_.engine
+        engine.set_mix_device(MONITOR, device)
         self.window_.repopulate_devices()
         self.view.sync()
+        picked = next((d for d in engine.sinks if d.name == device), None) if device else None
+        if picked is not None and picked.channels > 2:  # 0.14.0-beta.3: said in the window too (it was only in the log)
+            self.window_.say(
+                f"{short_device_name(picked.description)} has {picked.channels} channels: Sluice plays into the first two, which "
+                "may not be your headphones. If you hear nothing, pick a stereo entry for the same hardware."
+            )
+        elif device is None:
+            self.window_.say("Listen plays nowhere now: you hear nothing from Sluice. Pick an output to hear it again.")
 
     def _copy_name(self) -> None:
         mix = self.window_.engine.mixer.mix(STREAM)
@@ -652,15 +721,25 @@ class YouBand(QWidget):
             hud.MUTE_TEXT if off else hud.CAST_TEXT,
             f" background: {'#2a1214' if off else '#1a120a'}; border: 1px solid {hud.MUTE if off else '#5a3a1a'}; padding: 0 10px;",
         )
-        listen = engine.mixer.mix(MONITOR)
-        name = next((s.description for s in engine.sinks if s.name == listen.device), None) if listen.device else None
-        self.listen_device.setText((name or "Your normal output") + " ▾")
+        self.listen_device.setText(listen_text(engine) + " ▾")
         self.hear_button.setChecked(engine.hear_broadcast)
         self.hear_button.setText("Hearing what OBS hears" if engine.hear_broadcast else "Hear what OBS hears")
         if strip is not None and len(self.modules) != len(self._shown_effects(list(strip.channel.effects))):
             self.rebuild_chain()
         for module in self.modules:
             module.update()
+
+    def update_warning(self) -> None:
+        """The OUTPUT panel's ON AIR strip becomes a warning while an app records your headphones (doubled audio)."""
+        from . import rawmic
+
+        doubled = [k for k in getattr(self.window_.engine, "raw_mic", {}) if k.endswith(rawmic.HEADPHONES)]
+        if doubled:
+            app = doubled[0][: -len(rawmic.HEADPHONES)]
+            self.doubled.setText(f"⚠ Audio doubled: {app} records your headphones")
+            self.doubled.setToolTip(self.window_.engine.raw_mic[doubled[0]])
+        self.doubled.setVisible(bool(doubled))
+        self.air.setVisible(not doubled)
 
     def _preset_words(self, strip) -> str:
         if strip is None:
@@ -984,8 +1063,7 @@ class MasterCard(hud.Panel):
             mute.setText("Muted" if mix.mute else "Mute")
             self.limiters[mix.id].setChecked(bool(mix.limiter))
             if mix.id == MONITOR:
-                name = next((s.description for s in engine.sinks if s.name == mix.device), None) if mix.device else None
-                where = "to " + (name or "your normal output")
+                where = "to " + listen_text(engine, lower=True)
             else:
                 where = "OBS picks " + mix.source_description
             self.dests[mix.id].setText(where)
