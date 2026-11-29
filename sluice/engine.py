@@ -577,16 +577,16 @@ class Engine:
         where = sink or "a hidden Sluice device"
         out = self.default_sink if self.default_sink and not self.default_sink.startswith(PREFIX) else ""
         if not out:
-            self._note(f"{app} started on {where} by itself (remembered from an earlier move); its memory is cleared")
+            self._note(f"{app} started on {where} by itself (remembered from an earlier move); clearing that memory")
             return
         try:
             self.system.move_stream(index, out)
         except Exception as exc:
-            self._note(f"{app} started on {where} by itself; moving it off failed ({exc}); its memory is cleared")
+            self._note(f"{app} started on {where} by itself; moving it off failed ({exc}); clearing that memory")
             return
         self._note(
             f"{app} started on {where} by itself (remembered from an earlier move): "
-            "moved off so it can be linked again; its memory is cleared"
+            "moved off so it can be linked again; clearing that memory"
         )
 
     def _describe_stream_changes(self, streams: list) -> None:

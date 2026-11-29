@@ -5,6 +5,7 @@ Mute Broadcast and Open the console. A double-click opens the main window as bef
 
 from __future__ import annotations
 
+import time
 from functools import partial
 
 from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer, Signal
@@ -149,6 +150,15 @@ class TrayPopover(QWidget):
         super().__init__(window, kind | Qt.WindowType.FramelessWindowHint)  # (owned by the window: gone with it)
         self.window_ = window
         self.engine = window.engine
+        self.hidden_at = 0.0  # 0.14.0-beta.5: when it last closed (the tray tells a click that closed it from one that opens it)
+        self._layered = False  # KDE on Wayland: placed with layer-shell, as the desktop widgets are
+        # 0.14.0-beta.5: the window's keyboard shortcuts work here too ("Tap the ring or Ctrl+M to mute" said so, but Ctrl+M only
+        # worked in the main window); what they change shows at once
+        self.addActions([a for a in window.actions() if not a.shortcut().isEmpty()])
+        for name in ("mic_action", "hear_action"):
+            action = getattr(window, name, None)
+            if action is not None:
+                action.triggered.connect(lambda _c=False: self.sync() if self.isVisible() else None)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setFixedWidth(420)
         outer = QVBoxLayout(self)
@@ -296,9 +306,16 @@ class TrayPopover(QWidget):
             self.rebuild()
         self.sync()
         self.adjustSize()
-        point = anchor or QCursor.pos()
-        screen = QGuiApplication.screenAt(point) or QGuiApplication.primaryScreen()
-        area = screen.availableGeometry() if screen is not None else None
+        if anchor is None and self._wayland:
+            # 0.14.0-beta.5: Wayland tells neither where the tray icon is nor where the pointer is outside Sluice's windows, so
+            # the popover goes in the bottom-right corner, above the panel, where the tray is on most desktops
+            screen = QGuiApplication.primaryScreen()
+            area = screen.availableGeometry() if screen is not None else None
+            point = QPoint(area.right() - self.width() // 2 - 8, area.bottom()) if area is not None else QCursor.pos()
+        else:
+            point = anchor or QCursor.pos()
+            screen = QGuiApplication.screenAt(point) or QGuiApplication.primaryScreen()
+            area = screen.availableGeometry() if screen is not None else None
         x, y = point.x() - self.width() // 2, point.y() - self.height() - 8
         if area is not None:
             x = max(area.left() + 8, min(area.right() - self.width() - 8, x))
@@ -306,11 +323,33 @@ class TrayPopover(QWidget):
                 y = point.y() + 16
             y = max(area.top() + 8, min(area.bottom() - self.height() - 8, y))
         self.move(x, y)
+        if self._wayland and self._layer_shell(screen):
+            from . import desktop_place
+
+            origin = (screen.geometry().x(), screen.geometry().y()) if screen is not None else (0, 0)
+            desktop_place.layer_shell().place(self.windowHandle(), x, y, origin, screen)
         self.show()
         if self._wayland:
             self.raise_()
             self.activateWindow()
         self.timer.start(max(20, round(hud.frame_seconds() * 1000)))  # Smoothness (0.14.0-beta.3: it was 70 ms)
+
+    def _layer_shell(self, screen) -> bool:
+        """KDE Plasma on Wayland: make the popover a layer-shell surface before it is first shown, so it can be placed (an
+        ordinary window cannot place itself on Wayland, and KDE put it in the middle of the screen)."""
+        if self._layered:
+            return True
+        from . import desktop_place
+
+        shell = desktop_place.layer_shell()
+        if not shell.available or self.isVisible():
+            return False
+        self.winId()
+        handle = self.windowHandle()
+        self._layered = handle is not None and shell.attach(
+            handle, screen=screen, keyboard=desktop_place.KEYBOARD_ON_DEMAND, activate=True
+        )
+        return self._layered
 
     def changeEvent(self, event) -> None:  # noqa: N802
         super().changeEvent(event)
@@ -324,6 +363,7 @@ class TrayPopover(QWidget):
         super().keyPressEvent(event)
 
     def hideEvent(self, event) -> None:  # noqa: N802
+        self.hidden_at = time.monotonic()
         self.timer.stop()  # no meter updates while closed
         super().hideEvent(event)
 

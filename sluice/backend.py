@@ -568,14 +568,18 @@ class PulseSystem(AudioSystem):
         now = time.monotonic()
         routes = self._routes
         if (
-            any(item.sink not in sinks and item.index not in routes for item in items)
+            # 0.14.0-beta.5: a stream on a hidden sink (PA_INVALID_INDEX) is never in the list, so it does not count: one such app
+            # made Sluice ask for the whole sink list twice a second
+            any(item.sink not in sinks and item.index not in routes and item.sink != INVALID_INDEX for item in items)
             or now - self.__dict__.get("_sink_names_at", 0.0) > 4.0
         ):
             sinks.clear()
             sinks.update({s.index: s.name for s in self._pulse.sink_list()})
             self.__dict__["_sink_names_at"] = now
-        for index in [i for i in routes if i not in {item.index for item in items}]:
+        playing = {item.index for item in items}
+        for index in [i for i in routes if i not in playing]:
             del routes[index]  # the app stopped playing
+        self._seen_restored.intersection_update(playing)  # 0.14.0-beta.5: forget streams that ended (the set only ever grew)
         streams = []
         for item in items:
             if item.owner_module not in (None, INVALID_INDEX):

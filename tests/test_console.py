@@ -647,7 +647,11 @@ def test_your_normal_output_is_the_system_default_not_silence(win, qapp):
     you._set_listen("")
     assert engine.resolve_mix_sink(engine.mixer.mix(MONITOR)) == engine.default_sink
     assert listen_text(engine).startswith("Your normal output (")
-    assert "your normal output" in win.console.master.dests[MONITOR].text()
+    # 0.14.0-beta.5: the narrow places only name the device ("your normal output (…" was cut off); the tooltip says the rest
+    name = listen_text(engine)[len("Your normal output (") : -1]
+    assert win.console.master.dests[MONITOR].text() == "to " + name
+    assert win.console.you.listen_device.text() == name + " ▾"
+    assert "your normal output" in win.console.you.listen_device.toolTip()
 
 
 def test_the_listen_menu_puts_stereo_first_marks_multichannel_and_offers_none(win, qapp):
@@ -781,3 +785,121 @@ def test_plain_labels_on_the_console(win, qapp):
     assert view.you.mic_line.text().startswith("MICROPHONE")
     texts = [w.text() for w in view.findChildren(type(view.you.mic_line)) if hasattr(w, "text")]
     assert not any("RING =" in t or t.startswith("CH ") for t in texts)
+
+
+# ---------------------------------------------------------------------------------------------- 0.14.0-beta.5
+def test_the_mic_panel_says_which_mixes_hear_you(win, qapp):
+    from types import SimpleNamespace as NS
+
+    from sluice.model import MONITOR, STREAM
+    from sluice.ui_console import mic_where
+
+    mixer = win.engine.mixer
+    ch = NS(mutes={MONITOR: True}, levels={MONITOR: 0.0, STREAM: 0.0})
+    assert mic_where(mixer, NS(channel=ch)) == "In Broadcast only"
+    ch.mutes = {}
+    assert mic_where(mixer, NS(channel=ch)) == "In Listen and Broadcast"
+    ch.mutes = {MONITOR: True, STREAM: True}
+    assert mic_where(mixer, NS(channel=ch)) == "Muted in both mixes"
+
+
+def test_a_narrow_voice_chain_names_every_effect(win, qapp):
+    from sluice import ui_hud as hud
+
+    you = win.console.you
+    win.resize(1000, 680)
+    for _ in range(8):
+        qapp.processEvents()
+    from sluice.model import voice_chain_effects
+
+    strip = you._mic_strip()
+    strip.channel.effects = voice_chain_effects()
+    effects = list(strip.channel.effects)
+    you.chain_panel.resize(240, you.chain_panel.height())
+    you.rebuild_chain()
+    assert len(you._shown_effects(effects)) < 2
+    for _ in range(3):
+        qapp.processEvents()
+    from sluice.ui_console import ChainSummary
+
+    (summary,) = [w for w in you.chain_panel.findChildren(ChainSummary) if w.isVisibleTo(you.chain_panel)]
+    assert all(e.name in summary.words for e in effects)
+    texts = [b.text() for b in you.chain_panel.findChildren(hud.HudButton) if b.isVisibleTo(you.chain_panel)]
+    assert not any(t.startswith("+") and t[1:].isdigit() for t in texts)  # no "+7" any more
+
+
+def test_listen_and_broadcast_keep_their_colours_in_the_top_bar(win, qapp):
+    buttons = win.layout_frame.buttons
+    assert buttons["monitor"].tone == "listen" and buttons["stream"].tone == "cast"
+
+
+def test_the_copy_button_names_what_it_copies(win, qapp):
+    from sluice.model import STREAM
+
+    source = win.engine.mixer.mix(STREAM).source_description
+    win.console.you.sync() if hasattr(win.console.you, "sync") else None
+    assert source in win.console.you.copy_button.text()
+
+
+def test_rings_fall_as_fast_in_seconds_at_light_as_at_smooth(qapp):
+    import time
+
+    from sluice import ui_hud as hud
+    from sluice.ui_dial import Dial
+
+    times = {}
+    for key in ("light", "smooth"):
+        hud.set_smoothness(key)
+        dial = Dial("LISTEN", "#5aa2f5")
+        dial.push(1.0)
+        start = time.monotonic()
+        while dial.live > 0 and time.monotonic() - start < 3:
+            time.sleep(hud.frame_seconds())
+            dial.push(0.0)
+        times[key] = time.monotonic() - start
+    hud.set_smoothness("smooth")
+    assert abs(times["light"] - times["smooth"]) < 0.35, times
+
+
+def test_the_code_rain_is_made_only_when_needed():
+    from sluice import ui_readouts as readouts
+
+    state = readouts.ReadoutState(1)
+    state.step(0.5, "A")
+    assert state._rain is None
+    assert len(state.rain) == 12
+
+
+def test_the_tray_popover_takes_the_window_shortcuts_and_stays_shut_after_the_closing_click(win, qapp):
+    import time
+
+    from sluice.ui_popover import TrayPopover
+
+    pop = TrayPopover(win)
+    assert win.mic_action in pop.actions()
+    pop.show()
+    pop.hide()
+    assert time.monotonic() - pop.hidden_at < 0.4
+    win._popover = pop
+    from PySide6.QtWidgets import QSystemTrayIcon
+
+    win._on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger)
+    assert not pop.isVisible()  # the click that closed it does not open it again
+    pop.hidden_at = 0.0
+    win._on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger)
+    assert pop.isVisible()
+    pop.hide()
+
+
+def test_appearance_fits_the_smallest_settings_window(win, qapp):
+    win.resize(1000, 680)
+    win.open_settings("Appearance")
+    sw = win.settings_window
+    for _ in range(10):
+        qapp.processEvents()
+    from PySide6.QtWidgets import QScrollArea
+
+    page = sw.appearance.readout_area
+    area = next(a for a in sw.findChildren(QScrollArea) if a.widget() is not None and a.widget().isAncestorOf(page))
+    assert not area.horizontalScrollBar().isVisible() or area.horizontalScrollBar().maximum() == 0
+    sw.hide()

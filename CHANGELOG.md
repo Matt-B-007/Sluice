@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.14.0-beta.5
+A fifth test version of the console, from a click-everything pass over 0.14.0-beta.4: eight fixes, some polish and a little less
+work for the processor.
+
+**Fixed**
+- **The tray popover could not be closed from the tray icon.** Clicking the icon took the focus first, which closed the popover,
+  and the click then opened it again. A click that comes just after the popover closed now leaves it closed (on X11 too).
+- **The tray popover on KDE Wayland** is placed like the desktop widgets (with KDE's layer-shell), in the bottom-right corner
+  above the panel, where the tray usually is. An ordinary window cannot place itself on Wayland, so KDE put it anywhere.
+- **Ctrl+M (and the window's other shortcuts) work in the tray popover**, which said "Tap the ring or Ctrl+M to mute" while Ctrl+M
+  only worked in the main window.
+- **The voice chain was empty in a small window** (at 1000 wide it showed only "+7"). Too narrow for two effects, it now lists them
+  all in order ("High-pass › Echo Reducer › …"); a click opens them.
+- **The microphone panel says where you are heard**: "In Broadcast only" when your microphone is muted in Listen, which is how
+  Sluice starts. It always said "In Listen and Broadcast".
+- **Settings › Appearance fits the smallest window** without scrolling sideways: the channel buttons wrap onto a second line, the
+  style tiles and the preview are a little smaller, and a long style name is drawn smaller rather than cut off.
+- **An app on a hidden Sluice device made Sluice ask for the whole device list twice a second.** It no longer counts.
+- The log says Sluice is "clearing" an app's remembered device rather than that it "is cleared" before it has checked, and the
+  list of streams already handled forgets streams that have ended.
+
+**Polish**
+- Listen and Broadcast in the top bar are blue and orange, as everywhere else (they were in the accent colour).
+- Where Listen plays shows the device's name ("Headphones (USB Audio)"; "Your normal output (Head…" was cut off); the tooltip says it
+  follows the default. The Broadcast button says what it copies: "Copy · Sluice (Broadcast)".
+- The −∞ and +12 under each dial and the unit under its number are larger (at least 9 and 8.5 px; they were about 6 and 7.5).
+- The voice chain fits all seven effects at 1680 wide (it showed six and "+1"), sits in the middle of its panel, and a narrow
+  effect draws its name smaller and leaves out its number before cutting the name short.
+- The line over the mix follows its heading instead of sitting in the middle of the row.
+
+**Lighter**
+- **Light used more processor than Smooth after the sound stopped**: the rings fell one step per frame, so at Light (half the
+  frames) they took twice as long to settle and the dials kept drawing for seconds longer. They now fall at the same speed in
+  seconds at every Smoothness.
+- The microphone ring works out its 40 segments once for its size, not every frame, and the level-to-position sum no longer
+  imports a module each time it runs (thousands of times a second).
+- A dial's code-rain readout is set up only when code rain is picked.
+- Hidden in the tray, Sluice looks at the microphone twice a second instead of 5 times (the audio engine keeps the loudest peak in
+  between, so the tray icon still lights up; it now stays lit a little longer between words).
+
+**Tests**: one 0.14.0-beta.3 test expected "your normal output" under Master out; it now expects the device's name there and in
+the Listen button, and "your normal output" in the tooltip. One test expected the hidden tray watcher every 200 ms; it now expects
+500 ms. New tests cover the microphone wording, the narrow voice chain, the top bar's colours, the copy button, rings falling at
+the same speed at Light and Smooth, the code rain made only when needed, the popover's shortcuts and staying shut after the closing
+click, Appearance fitting the smallest window, the device list not asked for again, and ended streams forgotten.
+
 ## 0.14.0-beta.4
 A fourth test version of the console, from a 0.14.0-beta.3 bug report: people in a Discord call could not be heard. Plus a
 calmer console.

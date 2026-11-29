@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton, QSi
 
 from . import ui_hud as hud
 from . import ui_readouts as readouts
+from .flow import FlowLayout
 from .ui_dial import Dial
 
 
@@ -25,6 +26,11 @@ def _arrow_keys(button, event) -> bool:
         return False
     target.setFocus(Qt.FocusReason.TabFocusReason)
     return True
+
+
+# 0.14.0-beta.5: smaller, so the page fits the Settings window at Sluice's smallest size (1000 × 680) without scrolling sideways
+TILE_MIN_W = 104
+PREVIEW_SIZE = 170
 
 
 class AccentButton(QPushButton):
@@ -80,7 +86,7 @@ class ReadoutTile(QPushButton):
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedHeight(92)
-        self.setMinimumWidth(150)
+        self.setMinimumWidth(TILE_MIN_W)
         self.setAccessibleName(f"{readouts.NAMES[letter]} readout")
         self.nav = None
         self.setToolTip(readouts.BLURBS[letter])
@@ -106,13 +112,15 @@ class ReadoutTile(QPushButton):
         p.setFont(hud.mono_font(9, 500))
         p.setPen(QColor(accent))
         p.drawText(QRectF(r.left() + 10, r.top() + 6, 14, 16), int(Qt.AlignmentFlag.AlignVCenter), self.letter)
-        p.setFont(hud.hud_font(10.5, 700, 16))
         p.setPen(QColor(hud.TEXT))
-        p.drawText(
-            QRectF(r.left() + 26, r.top() + 6, r.width() - 50, 16),
-            int(Qt.AlignmentFlag.AlignVCenter),
-            readouts.NAMES[self.letter].upper(),
-        )
+        room = QRectF(r.left() + 26, r.top() + 6, r.width() - 50, 16)
+        text = readouts.NAMES[self.letter].upper()
+        for size, spacing in ((10.5, 16), (9.5, 8), (8.5, 4)):  # 0.14.0-beta.5: smaller, then cut short, never clipped
+            p.setFont(hud.hud_font(size, 700, spacing))
+            if p.fontMetrics().horizontalAdvance(text) <= room.width():
+                break
+        text = p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(room.width()))
+        p.drawText(room, int(Qt.AlignmentFlag.AlignVCenter), text)
         box = QRectF(r.right() - 18, r.top() + 10, 8, 8)
         p.setPen(QPen(QColor(accent), 1))
         p.setBrush(QColor(accent) if on else Qt.BrushStyle.NoBrush)
@@ -167,8 +175,9 @@ class AppearancePicker(QWidget):
             self.mode.buttons[key].setToolTip(tip)
         self.mode.chosen.connect(self._pick_mode)
         left.addWidget(self.mode)
-        self.channels_row = QHBoxLayout()
-        self.channels_row.setSpacing(6)
+        # 0.14.0-beta.5: the channel buttons wrap onto a second line (in one row, with the tiles and the preview, the page needed
+        # scrolling sideways at the smallest window size)
+        self.channels_row = FlowLayout(None, 6)
         left.addLayout(self.channels_row)
         self.help = QLabel("")
         self.help.setWordWrap(True)
@@ -190,7 +199,7 @@ class AppearancePicker(QWidget):
         self.preview_for = QLabel("")
         self.preview_for.setObjectName("hint")
         side.addWidget(self.preview_for)
-        self.preview = Dial("Listen", hud.LISTEN, size=200)
+        self.preview = Dial("Listen", hud.LISTEN, size=PREVIEW_SIZE)
         self.preview.set_db(-9.8)
         self.preview.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         side.addWidget(self.preview, 0, Qt.AlignmentFlag.AlignHCenter)
@@ -202,7 +211,7 @@ class AppearancePicker(QWidget):
         self.preview_blurb.setWordWrap(True)
         self.preview_blurb.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_blurb.setObjectName("hint")
-        self.preview_blurb.setMaximumWidth(240)
+        self.preview_blurb.setMaximumWidth(PREVIEW_SIZE + 20)
         side.addWidget(self.preview_blurb)
         surprise = hud.HudButton("Surprise me", "accent", height=34)
         surprise.setToolTip("Pick a readout style at random")

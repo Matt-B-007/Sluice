@@ -342,3 +342,28 @@ def test_the_raw_mic_warning_names_discord_and_points_voice_chat_at_the_mic_chan
     assert "“Sluice (Mic)”" in rawmic.message("WEBRTC VoiceEngine", [mic])
     plain = NS(label="Mic", separate=False)
     assert "also carries everything else" in rawmic.message("OBS", [plain])
+
+
+# ---------------------------------------------------------------------------------------------- 0.14.0-beta.5
+def test_a_stream_on_a_hidden_sink_does_not_make_sluice_ask_for_the_sink_list_every_time(system):
+    system.ensure_null_sink("sluice_ch_chat", "Play to Sluice (Chat)", hidden=True)
+    voice = playing(31, INVALID_INDEX, 530, binary="Discord")
+    system._pulse.inputs = [voice]
+    asked = []
+    real = system._pulse.sink_list
+    system._pulse.sink_list = lambda: (asked.append(1), real())[1]
+    system.list_streams()
+    first = len(asked)
+    for _ in range(3):
+        system.list_streams()
+    assert len(asked) == first
+
+
+def test_streams_that_ended_are_forgotten(system):
+    system.ensure_null_sink("sluice_ch_chat", "Play to Sluice (Chat)", hidden=True)
+    system._pulse.inputs = [playing(31, INVALID_INDEX, 530, binary="Discord")]
+    system.list_streams()
+    assert 31 in system._seen_restored
+    system._pulse.inputs = []
+    system.list_streams()
+    assert 31 not in system._seen_restored

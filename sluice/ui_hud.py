@@ -12,6 +12,8 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QFrame, QPushButton, QSizePolicy, QWidget
 
+from .model import MAX_DB, MIN_DB
+
 # The colours that carry a meaning stay the same whatever accent is chosen.
 BG = "#07090c"
 PANEL = "#0b0e13"
@@ -339,7 +341,8 @@ class Segmented(QWidget):
         for item in items:
             key, text = item[0], item[1]
             dot = item[2] if len(item) > 2 else None
-            button = HudButton(text, "accent", checkable=True, height=height)
+            tone = item[3] if len(item) > 3 else "accent"  # 0.14.0-beta.5: Listen blue and Broadcast orange, not the accent
+            button = HudButton(text, tone, checkable=True, height=height)
             button.solid = False
             button.setAccessibleName(text.title())
             if dot:
@@ -433,15 +436,12 @@ def paint_icon(name: str):
 
 
 def db_to_pos(db: float) -> float:
-    """A level on the console's scale (-60 to +12 dB) as 0..1."""
-    from .model import MAX_DB, MIN_DB
-
+    """A level on the console's scale (-60 to +12 dB) as 0..1. (0.14.0-beta.5: the import moved to the top of the file: this runs
+    thousands of times a second, and an import inside it cost more than the sum.)"""
     return max(0.0, min(1.0, (db - MIN_DB) / (MAX_DB - MIN_DB)))
 
 
 def pos_to_db(pos: float) -> float:
-    from .model import MAX_DB, MIN_DB
-
     return MIN_DB + max(0.0, min(1.0, pos)) * (MAX_DB - MIN_DB)
 
 
@@ -455,7 +455,6 @@ def peak_to_pos(peak: float) -> float:
 def level_parts(db: float) -> tuple:
     """0.14.0-beta.2: the number and the unit line in a dial, in the units chosen in Settings (Show levels as): dB, percent or both."""
     from . import ui_base
-    from .model import MIN_DB
 
     if db <= MIN_DB + 0.05:
         return "OFF", ""
@@ -477,8 +476,6 @@ def level_line(db: float) -> str:
 
 def db_text(db: float) -> str:
     """The number in a dial: "off", "0.0" or a signed value with a real minus sign."""
-    from .model import MIN_DB
-
     if db <= MIN_DB + 0.05:
         return "OFF"
     if abs(db) < 0.05:

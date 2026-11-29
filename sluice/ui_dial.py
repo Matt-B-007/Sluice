@@ -34,6 +34,12 @@ def _pt(c: QPointF, r: float, pos: float) -> QPointF:
     return QPointF(c.x() + r * math.cos(a), c.y() + r * math.sin(a))
 
 
+FALL_PER_SECOND = 1.8  # 0.14.0-beta.5: how fast the ring falls (0.06 a frame at 30 frames a second, as at Smooth)
+PEAK_FALL_PER_SECOND = 0.36  # ...and the peak mark (0.012 a frame)
+SCALE_MIN_PX = 9.0  # 0.14.0-beta.5: the smallest the −∞ and +12 under a dial are drawn
+UNIT_MIN_PX = 8.5  # ...and the unit under its number
+
+
 class Dial(QWidget):
     """``changed(db)`` while it is turned. ``set_db`` shows a value without emitting; ``push(peak)`` feeds the live sound."""
 
@@ -56,6 +62,7 @@ class Dial(QWidget):
         self.spin = 0.0
         self._target = 0.0
         self._last_frame = 0.0
+        self._fell_at = 0.0
         self._last_step = 0.0
         self._drag_y = None
         self._drag_db = 0.0
@@ -118,10 +125,14 @@ class Dial(QWidget):
             if self._target > self.live:  # (a new peak is not missed between frames)
                 self.live = self._target
             return
-        fall = 0.06
+        # 0.14.0-beta.5: the ring and the peak fall at the same speed in seconds whatever the Smoothness (they fell a step per
+        # frame, so at Light, half the frames, they took twice as long to settle and the dials kept drawing for seconds longer)
+        dt = min(0.2, now - self._fell_at) if self._fell_at else hud.frame_seconds()
+        self._fell_at = now
+        fall = FALL_PER_SECOND * dt
         self.live = self._target if self._target > self.live else max(self._target, self.live - fall)
         self.live2 = target2 if target2 > self.live2 else max(target2, self.live2 - fall)
-        self.peak = self.live if self.live > self.peak else max(0.0, self.peak - 0.012)
+        self.peak = self.live if self.live > self.peak else max(0.0, self.peak - PEAK_FALL_PER_SECOND * dt)
         silent = self._target <= 0 and self.live <= 0 and self.peak <= 0 and self.state.level < 0.01
         self._idle = self._idle + 1 if silent else 0
         if self._idle > 10 and not self._dirty:
@@ -259,10 +270,11 @@ class Dial(QWidget):
             for i in range(SEGMENTS):
                 pos = (i + 0.5) / SEGMENTS
                 p.drawLine(_pt(c, r_in * k, pos), _pt(c, r_out * k, pos))
-        p.setFont(hud.mono_font(6 * k, 500))
-        p.setPen(QColor(hud.FAINT))
-        p.drawText(QPointF(c.x() - 33 * k, c.y() + 48 * k), "\u2212\u221e")
-        p.drawText(QPointF(c.x() + 24 * k, c.y() + 48 * k), "+12")
+        # 0.14.0-beta.5: at least 9 px and a brighter grey (6 px, barely readable, on the usual 128 px dial)
+        p.setFont(hud.mono_font(max(SCALE_MIN_PX, 6 * k), 500))
+        p.setPen(QColor(hud.DIM))
+        p.drawText(QPointF(c.x() - 36 * k, c.y() + 50 * k), "\u2212\u221e")
+        p.drawText(QPointF(c.x() + 22 * k, c.y() + 50 * k), "+12")
         # the mix's name, made small enough to fit inside the ring at that height (0.14.0-beta.2: "BROADCAST" and "RECORDING"
         # touched the ring on the smallest dials)
         pixels = 8 * k * (1.1 if self.big else 1.0)
@@ -386,10 +398,10 @@ class Dial(QWidget):
             p.drawText(QRectF(c.x() - 40 * k, c.y() - 21 * k + 1, 80 * k, 22 * k), int(Qt.AlignmentFlag.AlignCenter), text)
         p.setPen(QColor(hud.MUTE_TEXT if self.muted else hud.TEXT))
         p.drawText(QRectF(c.x() - 40 * k, c.y() - 21 * k, 80 * k, 22 * k), int(Qt.AlignmentFlag.AlignCenter), text)
-        p.setFont(hud.mono_font(7 * k, 500))
+        p.setFont(hud.mono_font(max(UNIT_MIN_PX, 7 * k), 500))  # 0.14.0-beta.5: at least 8.5 px (7.5 px on a 128 px dial)
         p.setPen(QColor(hud.DIM))
         if not self.muted and unit:
-            p.drawText(QRectF(c.x() - 30 * k, c.y() + 0.5 * k, 60 * k, 8 * k), int(Qt.AlignmentFlag.AlignCenter), unit)
+            p.drawText(QRectF(c.x() - 30 * k, c.y() + 0.5 * k, 60 * k, max(10.0, 8 * k)), int(Qt.AlignmentFlag.AlignCenter), unit)
         if self.style_letter != "L":
             readouts.draw(p, QRectF(c.x() - 28 * k, c.y() + 10 * k, 56 * k, 17.5 * k), self.style_letter, self.state, self.color)
         if self.hasFocus():

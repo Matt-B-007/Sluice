@@ -19,6 +19,8 @@ from .engine import REFRESH_SECONDS
 from .model import config_path
 from .ui_base import TALKING_HOLD, TALKING_LEVEL, TRAY_WATCH_MS
 
+CLOSED_BY_THIS_CLICK = 0.4  # seconds: a tray click this soon after the popover closed is the click that closed it
+
 HIDDEN_REFRESH_SECONDS = 4.0
 
 log = logging.getLogger("sluice.ui")
@@ -148,7 +150,7 @@ class TrayMixin:
 
     def _sync_tray_timer(self) -> None:
         """With the window hidden in the tray nothing reads the microphone level, so the tray icon would never light up. A light
-        watcher (5 times a second) does that, and only while it is needed: not with the window showing (the meter timer does it
+        watcher (twice a second) does that, and only while it is needed: not with the window showing (the meter timer does it
         then), not with the microphone muted (the icon is fixed), and not with no tray icon."""
         meters = getattr(self, "meter_timer", None)
         want = (
@@ -160,7 +162,7 @@ class TrayMixin:
             self.tray_timer.stop()
 
     def _tray_tick(self) -> None:
-        self.engine.sample_levels(0.1)  # reads the microphone level (the peaks are shared with the meters and the widgets)
+        self.engine.sample_levels(0.4)  # reads the microphone level (the peaks are shared with the meters and the widgets)
         self.tracker.meter_tick()
         self._refresh_tray_icon()
 
@@ -232,6 +234,8 @@ class TrayMixin:
             if popover is not None and popover.isVisible():
                 popover.hide()
                 return
+            if popover is not None and time.monotonic() - popover.hidden_at < CLOSED_BY_THIS_CLICK:
+                return  # 0.14.0-beta.5: on Wayland the click on the tray icon took the focus first and that closed it: stay closed
             if popover is None:
                 from .ui_popover import TrayPopover
 

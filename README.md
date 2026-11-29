@@ -54,9 +54,17 @@ The tray popover, and Settings > Appearance (the accent colour and the sixteen d
 ![Tray popover](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.14.0-beta.4
+## What's new in 0.14.0-beta.5
 
-A fourth test version of the console (the Beta channel only):
+A fifth test version of the console (the Beta channel only):
+
+- **The tray popover closes when you click the tray icon again**, sits by the tray on KDE Wayland, and takes Ctrl+M.
+- **The voice chain shows your effects in a small window**, the microphone panel says which mixes hear you, and Settings ›
+  Appearance fits without scrolling sideways.
+- **Polish**: Listen blue and Broadcast orange in the top bar, labels no longer cut off, readable dial scales.
+- **Lighter**: Light really is lighter than Smooth when it is quiet, and a few sums are worked out once instead of every frame.
+
+0.14.0-beta.4:
 
 - **Discord calls were silent**: apps the session manager started on Sluice's hidden devices could stay unlinked. Sluice now
   moves them off and back on, which links them, and clearing the session manager's memory really works.

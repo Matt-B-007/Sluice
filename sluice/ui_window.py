@@ -347,7 +347,11 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
 
         self.console_focus = self.engine.mixer.console_focus  # 0.14.0-beta.2: remembered (beta.1 always started on Both)
         self.layout_frame = ui_hud.Segmented(
-            [("monitor", "Listen", ui_hud.LISTEN), ("stream", "Broadcast", ui_hud.CAST), ("both", "Both", ui_hud.TEXT2)],
+            [
+                ("monitor", "Listen", ui_hud.LISTEN, "listen"),
+                ("stream", "Broadcast", ui_hud.CAST, "cast"),
+                ("both", "Both", ui_hud.TEXT2, "plain"),
+            ],
             self.console_focus,
         )
         self.layout_frame.setToolTip("Show the dials for Listen, Broadcast or both (Ctrl+1, Ctrl+2, Ctrl+3)")

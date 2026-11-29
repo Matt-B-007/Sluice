@@ -164,7 +164,8 @@ def test_the_tray_watcher_runs_only_while_the_window_is_hidden_in_the_tray(ui, t
     win.close_actions["tray"].trigger()
     assert win.meter_timer.isActive() and not win.tray_timer.isActive()  # the window shows: the meters do the job
     win.hide()
-    assert not win.meter_timer.isActive() and win.tray_timer.isActive() and win.tray_timer.interval() == 200
+    # 0.14.0-beta.5: twice a second (5 times before)
+    assert not win.meter_timer.isActive() and win.tray_timer.isActive() and win.tray_timer.interval() == 500
     assert win.tracker.state == "tray"
     win._tray_mic.trigger()  # muted: the icon is fixed, nothing to watch
     assert not win.tray_timer.isActive()

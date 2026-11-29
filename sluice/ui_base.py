@@ -22,8 +22,10 @@ ISSUES_URL = PROJECT_URL + "/issues"
 DISCORD_URL = "https://discord.gg/awDvJ5Vj2S"
 AUTOSAVE_MS = 5000  # how often to look for unsaved changes
 TALKING_LEVEL = 0.03  # the microphone peak (0 to 1, about -30 dB) above which the tray icon lights up
-TALKING_HOLD = 0.35  # seconds it stays lit after the last sound, so it does not flicker between words
-TRAY_WATCH_MS = 200  # how often the hidden window's tray watcher looks at the microphone
+TALKING_HOLD = 0.75  # seconds it stays lit after the last sound, so it does not flicker between words (0.14.0-beta.5: 0.35,
+# which was shorter than the hidden watcher's look now is)
+TRAY_WATCH_MS = 500  # how often the hidden window's tray watcher looks at the microphone (0.14.0-beta.5: twice a second, not 5
+# times: the audio engine keeps the loudest peak in between, so no sound is missed)
 CLOSE_HINT = "closechoice"  # in hints_seen once the close choice has been made or the first-close question answered
 AUTO_UPDATE_DELAY_MS = 20000  # the automatic update (if switched on) looks once, this long after start-up
 TILE_GAP = -16  # Tile: keys overlap by the room they keep for their shadows (22 px a side), so 28 px of tray shows between them

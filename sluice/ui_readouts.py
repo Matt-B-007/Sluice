@@ -109,14 +109,21 @@ class ReadoutState:
         self.warp = [2.0, 6.0, 10.0]
         self.particles: list = []
         self.syn_age: dict = {}
-        self.rain = [
-            {
-                "speed": 0.3 + r.random() * 0.5,
-                "acc": r.random(),
-                "cells": [[r.choice(_GLYPHS), r.random() * 0.25] for _ in range(11)],
-            }
-            for _ in range(12)
-        ]
+        self._rain = None  # 0.14.0-beta.5: the code rain's 132 cells are made when a code-rain readout first needs them
+
+    @property
+    def rain(self) -> list:
+        if self._rain is None:
+            r = self.rand
+            self._rain = [
+                {
+                    "speed": 0.3 + r.random() * 0.5,
+                    "acc": r.random(),
+                    "cells": [[r.choice(_GLYPHS), r.random() * 0.25] for _ in range(11)],
+                }
+                for _ in range(12)
+            ]
+        return self._rain
 
     def step(self, level: float, style: str = None) -> None:
         """Move on one frame. With ``style`` (0.14.0-beta.3) only what that readout draws is worked out: a dial shows one style,

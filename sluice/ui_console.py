@@ -12,7 +12,7 @@ from __future__ import annotations
 from functools import partial
 from typing import Optional
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QGridLayout,
@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 
 from . import ui_hud as hud
 from . import ui_readouts as readouts
-from .model import MONITOR, STREAM
+from .model import MIN_DB, MONITOR, STREAM
 from .ui_base import short_device_name
 from .ui_dial import Dial
 
@@ -104,13 +104,17 @@ def listen_default_name(engine) -> str:
     return short_device_name(found.description) if found is not None else ""
 
 
-def listen_text(engine, lower: bool = False) -> str:
-    """What the Listen output is, in words: the device, "your normal output (…)", "nowhere" or a missing device."""
+def listen_text(engine, lower: bool = False, short: bool = False) -> str:
+    """What the Listen output is, in words: the device, "your normal output (…)", "nowhere" or a missing device. ``short``
+    (0.14.0-beta.5): for the narrow places, only the device's name ("Your normal output (Head…" was cut off); the tooltip
+    says it follows the default."""
     mix = engine.mixer.mix(MONITOR)
     if mix.device is None:
         return "nowhere (None)"
     if mix.device == "":
         name = listen_default_name(engine)
+        if short:
+            return name or ("your normal output" if lower else "Your normal output")
         text = f"Your normal output ({name})" if name else "Your normal output"
         return text[0].lower() + text[1:] if lower else text
     found = next((d for d in engine.sinks if d.name == mix.device), None)
@@ -239,8 +243,10 @@ class MicRing(QPushButton):
         now = time.monotonic()
         if now - getattr(self, "_last", 0.0) < min(0.05, hud.frame_seconds()) * 0.92:
             return
+        dt = min(0.2, now - getattr(self, "_last", 0.0))
         self._last = now
-        self.level = pos if pos > self.level else max(pos, self.level - 0.08)
+        # 0.14.0-beta.5: falls at the same speed in seconds whatever the Smoothness (0.08 a frame at 20 frames a second)
+        self.level = pos if pos > self.level else max(pos, self.level - 1.6 * dt)
         quiet = self.level <= 0 and max(self.history) <= 0.001
         self._quiet = getattr(self, "_quiet", 0) + 1 if quiet else 0
         if self._quiet > 20:
@@ -259,19 +265,24 @@ class MicRing(QPushButton):
         c = QPointF(self.width() / 2, self.height() / 2)
         color = hud.MUTE if self.muted else hud.LIVE
 
-        def pt(r: float, pos: float) -> QPointF:
-            a = math.radians(135 + 270 * pos)
-            return QPointF(c.x() + r * k * math.cos(a), c.y() + r * k * math.sin(a))
-
-        for i in range(40):
-            pos = (i + 0.5) / 40
+        # 0.14.0-beta.5: the 40 segments' ends are worked out once for the ring's size (they were worked out again every frame)
+        if getattr(self, "_segs_for", None) != self.width():
+            self._segs_for = self.width()
+            zero = hud.db_to_pos(0)
+            self._segs = []
+            for i in range(40):
+                pos = (i + 0.5) / 40
+                a = math.radians(135 + 270 * pos)
+                ends = [QPointF(c.x() + r * k * math.cos(a), c.y() + r * k * math.sin(a)) for r in (43, 51)]
+                self._segs.append((pos, pos > zero, ends[0], ends[1]))
+        for pos, hot, a, b in self._segs:
             on = not self.muted and pos <= self.level
-            col = (hud.MUTE if pos > hud.db_to_pos(0) else color) if on else ("#2a171b" if self.muted else hud.SEG_OFF)
+            col = (hud.MUTE if hot else color) if on else ("#2a171b" if self.muted else hud.SEG_OFF)
             if on and not hud.reduce():
                 p.setPen(QPen(hud.qcolor(col, 0.25), 5.4 * k))
-                p.drawLine(pt(43, pos), pt(51, pos))
+                p.drawLine(a, b)
             p.setPen(QPen(QColor(col), 2.4 * k))
-            p.drawLine(pt(43, pos), pt(51, pos))
+            p.drawLine(a, b)
         p.save()
         p.translate(c)
         p.rotate(self.spin)
@@ -306,6 +317,71 @@ class MicRing(QPushButton):
         p.end()
 
 
+MODULE_W = 84  # 0.14.0-beta.5: a voice-chain module's least width (96 before: 7 effects did not fit at 1680 wide)
+ARROW_W = 20  # the "›" between two modules, with the spacing
+
+
+SUMMARY_H = 136  # the summary is taller than a module: the names wrap over several lines
+
+
+class ChainSummary(QPushButton):
+    """0.14.0-beta.5: the voice chain when the panel is too narrow for two modules: every effect's name in order, wrapped over
+    a few lines ("High-pass › Echo Reducer › …"), a click opens the effects. (At 1000 wide the panel showed only "+7".)"""
+
+    def __init__(self, effects: list) -> None:
+        super().__init__()
+        self.words = " › ".join(e.name + (" (off)" if e.bypass else "") for e in effects)
+        self.setAccessibleName(f"Voice chain: {self.words}. Open the effects")
+        self.setToolTip("Your microphone's effects, in the order the sound passes through them. Click to open them.")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(160, SUMMARY_H)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(80, SUMMARY_H)
+
+    def event(self, event) -> bool:
+        done = super().event(event)
+        if event.type() == QEvent.Type.Polish:
+            self.setFixedHeight(SUMMARY_H)
+        return done
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        path = hud.chamfer(r, 7)
+        hover = self.underMouse()
+        p.fillPath(path, QColor("#0f141c" if hover else hud.PANEL))
+        p.setPen(QPen(QColor(hud.accent() if hover or self.hasFocus() else hud.EDGE), 1))
+        p.drawPath(path)
+        p.setFont(hud.mono_font(9.5, 500))
+        p.setPen(QColor(hud.TEXT2))
+        p.drawText(r.adjusted(10, 8, -10, -8), int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignVCenter), self.words)
+        p.end()
+
+
+def mic_where(mixer, strip) -> str:
+    """0.14.0-beta.5: which mixes your microphone is in, from its channel's mutes and levels ("In Listen and Broadcast" was
+    shown always, even with the microphone muted in Listen, which is how Sluice starts: you do not hear yourself)."""
+    channel = getattr(strip, "channel", None)
+    if channel is None:
+        return "In Listen and Broadcast"
+    names = {MONITOR: "Listen", STREAM: "Broadcast"}
+    heard = [
+        names.get(mix.id, mix.id)
+        for mix in mixer.mixes
+        if not channel.mutes.get(mix.id, False) and channel.levels.get(mix.id, 0.0) > MIN_DB
+    ]
+    if not heard:
+        return "Muted in both mixes"
+    if len(heard) == 1:
+        return f"In {heard[0]} only"
+    return "In " + " and ".join(heard)
+
+
 class ChainModule(QPushButton):
     """One effect of the voice chain: its number, name, an on light, a small live picture and a value."""
 
@@ -314,12 +390,24 @@ class ChainModule(QPushButton):
         self.index, self.effect = index, effect
         self.value = ""
         self.level = 0.0
-        self.setMinimumWidth(96)
+        self.setMinimumWidth(MODULE_W)
         self.setFixedHeight(86)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(f"{effect.name}: open the effects")
         self.setToolTip(f"{effect.name}{' (off)' if effect.bypass else ''}: click to open the effects")
+
+    def sizeHint(self) -> QSize:  # noqa: N802  (the style sheet's button height must not win: a module is 86 px tall)
+        return QSize(MODULE_W + 40, 86)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(MODULE_W, 86)
+
+    def event(self, event) -> bool:
+        done = super().event(event)
+        if event.type() == QEvent.Type.Polish:
+            self.setFixedHeight(86)  # (the style sheet's min-height, applied when polished, would let a layout squash it)
+        return done
 
     def param(self, key: str, fallback: float) -> float:
         from .effects import BUILTINS
@@ -364,19 +452,26 @@ class ChainModule(QPushButton):
         p.setPen(QPen(QColor(hud.accent() if hover or self.hasFocus() else hud.EDGE), 1))
         p.drawPath(path)
         on = not self.effect.bypass
-        font = hud.hud_font(10.5, 600, 10)
-        p.setFont(font)
+        # 0.14.0-beta.5: a narrow module leaves out its number and draws the name a little smaller before cutting it short
+        narrow = r.width() < 124
+        room = QRectF(r.left() + 10, r.top() + 7, r.width() - (26 if narrow else 44), 16)
+        text = self.effect.name.upper()
+        for size in (10.5, 9.5, 8.5):
+            font = hud.hud_font(size, 600, 6 if size < 10 else 10)
+            p.setFont(font)
+            if p.fontMetrics().horizontalAdvance(text) <= room.width():
+                break
         p.setPen(QColor(hud.TEXT if on else hud.DIM))
-        room = QRectF(r.left() + 10, r.top() + 7, r.width() - 44, 16)
-        name = p.fontMetrics().elidedText(self.effect.name.upper(), Qt.TextElideMode.ElideRight, int(room.width()))
+        name = p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(room.width()))
         p.drawText(room, int(Qt.AlignmentFlag.AlignVCenter), name)
-        p.setFont(hud.mono_font(8, 500))
-        p.setPen(QColor(hud.FAINT))
-        p.drawText(
-            QRectF(r.right() - 34, r.top() + 7, 20, 16),
-            int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight),
-            f"{self.index:02d}",
-        )
+        if not narrow:
+            p.setFont(hud.mono_font(8, 500))
+            p.setPen(QColor(hud.FAINT))
+            p.drawText(
+                QRectF(r.right() - 34, r.top() + 7, 20, 16),
+                int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight),
+                f"{self.index:02d}",
+            )
         hud.square_light(p, QPointF(r.right() - 9, r.top() + 15), 5, hud.LIVE if on else hud.EDGE_HI, glow=on)
         viz = QRectF(r.left() + 11, r.top() + 28, r.width() - 22, 30)
         self._viz(p, viz, on)
@@ -503,7 +598,9 @@ class YouBand(QWidget):
         chain.addLayout(top)
         self.modules_row = QHBoxLayout()
         self.modules_row.setSpacing(6)
+        chain.addStretch(1)  # 0.14.0-beta.5: the modules sit in the middle (an empty band above them looked unfinished)
         chain.addLayout(self.modules_row)
+        chain.addStretch(1)
         self.modules: list = []
         self._fit = 5  # how many effect modules fit (worked out from the panel's width)
         self.chain_panel.setMinimumWidth(240)
@@ -652,8 +749,20 @@ class YouBand(QWidget):
         self.modules = []
         strip = self._mic_strip()
         effects = list(strip.channel.effects) if strip is not None else []
-        self.modules_row.addWidget(_label("IN", font=hud.mono_font(8, 500), color=hud.FAINT))
         shown = self._shown_effects(effects)
+        compact = bool(effects) and len(shown) < min(2, len(effects))
+        if not compact:  # (no IN and OUT around the summary: the room goes to the names)
+            self.modules_row.addWidget(_label("IN", font=hud.mono_font(8, 500), color=hud.FAINT))
+        if compact:
+            # 0.14.0-beta.5: too narrow for even two modules (at 1000 wide the panel showed only "+7"): every effect as a small
+            # labelled button in two columns instead
+            self.modules_row.addWidget(self._compact_chain(effects), 1)
+            shown = []
+            effects_left = []
+            self._compact = True
+        else:
+            effects_left = effects
+            self._compact = False
         for i, effect in enumerate(shown, 1):
             if i > 1:
                 self.modules_row.addWidget(_label("›", color=hud.EDGE_HI))
@@ -661,7 +770,7 @@ class YouBand(QWidget):
             module.clicked.connect(lambda _c=False: self.view.open_effects(self._mic_strip()))
             self.modules_row.addWidget(module, 1)
             self.modules.append(module)
-        if len(effects) > len(shown):
+        if len(effects_left) > len(shown):
             more = hud.HudButton(f"+{len(effects) - len(shown)}", height=86)
             more.setFixedWidth(44)
             more.setAccessibleName(f"{len(effects) - len(shown)} more effects")
@@ -679,13 +788,19 @@ class YouBand(QWidget):
         add.setToolTip("Open your microphone's effects")
         add.clicked.connect(lambda _c=False: self.view.open_effects(self._mic_strip()))
         self.modules_row.addWidget(add)
-        self.modules_row.addWidget(_label("OUT", font=hud.mono_font(8, 500), color=hud.FAINT))
+        if not compact:
+            self.modules_row.addWidget(_label("OUT", font=hud.mono_font(8, 500), color=hud.FAINT))
+
+    def _compact_chain(self, effects: list) -> QWidget:
+        button = ChainSummary(effects)
+        button.clicked.connect(lambda _c=False: self.view.open_effects(self._mic_strip()))
+        return button
 
     def _shown_effects(self, effects: list) -> list:
         """The effects that fit in the chain panel as modules (0.14.0-beta.2: worked out from its width; the rest go in "+N")."""
         width = self.chain_panel.width() if self.chain_panel.width() > 100 else 700
         room = width - 36 - 40 - 36 - 12  # the margins, IN and OUT, the + button and the spacing
-        per = 96 + 20  # a module and the arrow after it
+        per = MODULE_W + ARROW_W  # a module and the arrow after it
         if len(effects) * per <= room:
             return effects
         return effects[: max(0, (room - 44) // per)]
@@ -694,7 +809,10 @@ class YouBand(QWidget):
         super().resizeEvent(event)
         strip = self._mic_strip()
         effects = list(strip.channel.effects) if strip is not None else []
-        if len(self._shown_effects(effects)) != len(self.modules):
+        shown = len(self._shown_effects(effects))
+        compact = bool(effects) and shown < min(2, len(effects))
+        if (0 if compact else shown) != len(self.modules) or compact != getattr(self, "_compact", False):
+            self._compact = compact
             self.rebuild_chain()
 
     def sync(self) -> None:
@@ -706,7 +824,9 @@ class YouBand(QWidget):
         self.ring.update()
         self.mic_title.setText("MUTED" if muted else "YOU’RE LIVE")
         _recolor(self.mic_title, hud.MUTE_TEXT if muted else hud.TEXT)
-        self.mic_sub.setText("Nobody hears you · Ctrl+M to unmute" if muted else "In Listen and Broadcast · Ctrl+M to mute")
+        self.mic_sub.setText(
+            "Nobody hears you · Ctrl+M to unmute" if muted else mic_where(engine.mixer, strip) + " · Ctrl+M to mute"
+        )
         if strip is not None:
             names = [strip._device_text(d)[0] for d in strip.channel.devices]
             self.device_button.setText((names[0] if names else "Microphone") + " ▾")
@@ -721,7 +841,11 @@ class YouBand(QWidget):
             hud.MUTE_TEXT if off else hud.CAST_TEXT,
             f" background: {'#2a1214' if off else '#1a120a'}; border: 1px solid {hud.MUTE if off else '#5a3a1a'}; padding: 0 10px;",
         )
-        self.listen_device.setText(listen_text(engine) + " ▾")
+        self.listen_device.setText(listen_text(engine, short=True) + " ▾")
+        self.listen_device.setToolTip(f"Listen plays to {listen_text(engine, lower=True)}. Click to choose another output.")
+        source = engine.mixer.mix(STREAM).source_description
+        self.copy_button.setText(f"Copy · {source}")  # 0.14.0-beta.5: it said "Copy OBS name" without saying which name
+        self.copy_button.setToolTip(f"Copy “{source}”, the name to choose in OBS (or any recording app) as its microphone")
         self.hear_button.setChecked(engine.hear_broadcast)
         self.hear_button.setText("Hearing what OBS hears" if engine.hear_broadcast else "Hear what OBS hears")
         if strip is not None and len(self.modules) != len(self._shown_effects(list(strip.channel.effects))):
@@ -1061,7 +1185,7 @@ class MasterCard(hud.Panel):
             mute.setText("Muted" if mix.mute else "Mute")
             self.limiters[mix.id].setChecked(bool(mix.limiter))
             if mix.id == MONITOR:
-                where = "to " + listen_text(engine, lower=True)
+                where = "to " + listen_text(engine, lower=True, short=True)
             else:
                 where = "OBS picks " + mix.source_description
             self.dests[mix.id].setText(where)
@@ -1160,7 +1284,8 @@ class ConsoleView(_Floor):
         outer.addWidget(self.you)
         head = QHBoxLayout()
         head.setSpacing(14)
-        head.addWidget(_heading("THE MIX"), 1)
+        # 0.14.0-beta.5: the hint follows the heading (it sat in the middle of the row, away from what it explains)
+        head.addWidget(_heading("THE MIX"), 0)
         head.addWidget(
             _label(
                 "Drag a dial up or down to set its level. The lit ring is the sound right now.",
@@ -1168,7 +1293,7 @@ class ConsoleView(_Floor):
                 color=hud.DIM,
                 shrink=True,
             ),
-            2,
+            1,
         )
         outer.addLayout(head)
         # 0.14.0-beta.2: the channel cards scroll; Master out stays in view at the right (it scrolled away with the cards); the

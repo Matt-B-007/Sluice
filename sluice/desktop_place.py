@@ -171,6 +171,7 @@ ARGUMENTS = {  # ctypes argument types after the window pointer
 LAYER_TOP = 2  # LayerShellQt::Window::LayerTop
 ANCHOR_TOP, ANCHOR_LEFT = 1, 4
 KEYBOARD_NONE = 0
+KEYBOARD_ON_DEMAND = 2  # LayerShellQt::Window::KeyboardInteractivityOnDemand: takes the keyboard when clicked
 LIBRARIES = ("libLayerShellQtInterface.so.6", "libLayerShellQtInterface.so.5", "libLayerShellQtInterface.so")
 
 
@@ -232,10 +233,13 @@ class LayerShell:
     def available(self) -> bool:
         return self.lib is not None
 
-    def attach(self, window, pointer: Optional[int] = None, screen=None) -> bool:
+    def attach(
+        self, window, pointer: Optional[int] = None, screen=None, keyboard: int = KEYBOARD_NONE, activate: bool = False
+    ) -> bool:
         """Make ``window`` (a QWindow that has not been shown yet) a widget on the top layer of ``screen`` (a QScreen, or a C++
         address). ``pointer`` is the window's C++ address (found with shiboken when not given). Returns whether it worked; on any
-        failure the window stays an ordinary one."""
+        failure the window stays an ordinary one. 0.14.0-beta.5: ``keyboard`` and ``activate`` for the tray popover, which takes the
+        keyboard (Escape, Ctrl+M) and closes when you click elsewhere; a desktop widget never takes it."""
         if not self.available:
             return False
         try:
@@ -248,13 +252,13 @@ class LayerShell:
             f["setLayer"](handle, LAYER_TOP)
             f["setAnchors"](handle, ANCHOR_TOP | ANCHOR_LEFT)
             if "setKeyboardInteractivity" in f:
-                f["setKeyboardInteractivity"](handle, KEYBOARD_NONE)
+                f["setKeyboardInteractivity"](handle, keyboard)
             if "setExclusiveZone" in f:
                 f["setExclusiveZone"](handle, -1)  # never pushes panels or other windows aside
             if "setWantsToBeOnActiveScreen" in f:
                 f["setWantsToBeOnActiveScreen"](handle, False)  # stays on its own screen, not the one you are working on
             if "setActivateOnShow" in f:
-                f["setActivateOnShow"](handle, False)  # appearing does not take the keyboard from your game or browser
+                f["setActivateOnShow"](handle, activate)  # a widget appearing does not take the keyboard from your game
             self.attached[id(window)] = [handle, None]
             if screen is not None:
                 self.set_screen(window, screen)
