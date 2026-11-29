@@ -245,7 +245,7 @@ class MicRing(QPushButton):
         self._quiet = getattr(self, "_quiet", 0) + 1 if quiet else 0
         if self._quiet > 20:
             return
-        if not hud.reduce():
+        if not hud.reduce() and self.level > 0:  # 0.14.0-beta.4: the ring turns only while you make a sound
             self.spin = (self.spin + 1.0) % 360
         self.history = self.history[1:] + [0.0 if self.muted else self.level]
         self.update()
@@ -478,7 +478,7 @@ class YouBand(QWidget):
         text = QVBoxLayout()
         text.setSpacing(6)
         text.addStretch(1)
-        self.mic_line = _label("CH 01 · INPUT", font=hud.mono_font(9.5, 500), color=hud.DIM, shrink=True)
+        self.mic_line = _label("MICROPHONE", font=hud.mono_font(9.5, 500), color=hud.DIM, shrink=True)
         self.mic_title = _label("YOU’RE LIVE", font=hud.hud_font(26, 700, 8))
         self.mic_sub = _label("", font=None, color=hud.DIM, wrap=True)
         self.device_button = hud.HudButton("Microphone ▾", height=28)
@@ -770,7 +770,7 @@ class YouBand(QWidget):
         self._said = now
         peak, self._loudest = self._loudest, 0.0
         db = 20 * math.log10(peak) if peak > 1e-6 else -90.0
-        text = "CH 01 · INPUT · " + ("MUTED" if muted else f"{max(-90, db):.1f} DB".replace("-", "\u2212"))
+        text = "MICROPHONE · " + ("MUTED" if muted else f"{max(-90, db):.1f} DB".replace("-", "\u2212"))
         if text != self.mic_line.text():
             self.mic_line.setText(text)
         for module in self.modules:
@@ -805,7 +805,6 @@ class ChannelCard(hud.Panel):
         top.setSpacing(8)
         self.name = _label(self.channel.label.upper(), font=hud.hud_font(15, 600, 10), shrink=True)  # a long name ends in "…"
         top.addWidget(self.name)
-        top.addWidget(_label(f"CH {index:02d}", font=hud.mono_font(9, 500), color=hud.FAINT))
         top.addStretch(1)
         names.addLayout(top)
         self.tags_row = QHBoxLayout()
@@ -992,7 +991,6 @@ class MasterCard(hud.Panel):
         outer.setSpacing(10)
         head = QHBoxLayout()
         head.setSpacing(10)
-        head.addWidget(_label("CH ΣΣ", font=hud.mono_font(9, 500), color=hud.FAINT))
         head.addWidget(_label("MASTER OUT", font=hud.hud_font(15, 600, 10)))
         head.addStretch(1)
         outer.addLayout(head)
@@ -1165,8 +1163,8 @@ class ConsoleView(_Floor):
         head.addWidget(_heading("THE MIX"), 1)
         head.addWidget(
             _label(
-                "DRAG A DIAL UP OR DOWN · RING = SOUND NOW · NEEDLE = SET LEVEL",
-                font=hud.mono_font(9.5, 500),
+                "Drag a dial up or down to set its level. The lit ring is the sound right now.",
+                font=None,
                 color=hud.DIM,
                 shrink=True,
             ),

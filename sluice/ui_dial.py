@@ -130,7 +130,7 @@ class Dial(QWidget):
         if now - self._last_step >= hud.readout_seconds() * 0.92:
             self._last_step = now
             self.state.step(self.live / max(0.05, hud.db_to_pos(self.db)) if self.db > MIN_DB else 0.0, self.style_letter)
-            if not hud.reduce():
+            if not hud.reduce() and self.live > 0:  # 0.14.0-beta.4: the ring turns only while there is sound
                 self.spin = (self.spin + 2.4) % 360
             changed = not hud.reduce() or changed
         shown = (int(self.live * SEGMENTS), int(self.peak * SEGMENTS))

@@ -21,6 +21,7 @@ import time
 from abc import ABC, abstractmethod
 from collections import deque
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Optional
 
 from .apps import steam_id_of_process
@@ -427,7 +428,8 @@ class PulseSystem(AudioSystem):
 
     @property
     def restored_onto_hidden(self) -> list:
-        """0.14.0-beta.3: (app, Sluice sink) for apps found started on a hidden sink by the session manager (taken by the engine)."""
+        """0.14.0-beta.3: (stream index, app, Sluice sink or "" if unknown) for apps found started on a hidden sink by the session
+        manager (taken by the engine)."""
         return self.__dict__.setdefault("_restored_store", [])
 
     @property
@@ -593,9 +595,12 @@ class PulseSystem(AudioSystem):
                 linked = self._link_sinks.get(node)
                 if linked:
                     sink = linked
-                    if item.index not in self._seen_restored:
-                        self._seen_restored.add(item.index)
-                        self.restored_onto_hidden.append((app_name or binary or node, linked))
+                if item.index not in self._seen_restored and (linked or item.sink == INVALID_INDEX):
+                    # 0.14.0-beta.4: also when nothing links it anywhere ("" for the sink). A 0.14.0-beta.3 report: Discord's
+                    # call audio started straight on "Play to Sluice (Chat)", nothing linked it, so it played into nothing and
+                    # Discord kept giving up. The engine moves such an app off and back on, which links it.
+                    self._seen_restored.add(item.index)
+                    self.restored_onto_hidden.append((item.index, app_name or binary or node, linked or ""))
             elif sink is not None and item.index in routes:  # moved elsewhere since (by the person, or by Sluice the usual way)
                 del routes[item.index]
             if not key or sink is None:
@@ -659,22 +664,58 @@ class PulseSystem(AudioSystem):
         moves an app onto a channel, WirePlumber remembers that device for the app and next time starts it straight there, where
         Sluice did not put it (Chrome on "Play to Sluice (Browser)" went silent; a notification sound kept landing on "Sluice
         (Chat) for OBS"). Uses PulseAudio's stream-restore list, which PipeWire keeps in step with WirePlumber. Returns the
-        entries forgotten."""
+        entries forgotten.
+
+        0.14.0-beta.4: PipeWire's PulseAudio service may accept "delete" and change nothing (a 0.14.0-beta.3 report: "WEBRTC
+        VoiceEngine" stayed remembered on sluice_ch_chat). So each entry is first written back without a device, which PipeWire
+        does carry out, then deleted, and the list is read again: only entries really gone count, and any left are logged."""
         try:
             entries = self._pulse.stream_restore_list()
         except Exception as exc:  # not offered by this server: nothing to forget
-            log.debug("cannot read the remembered devices: %s", exc)
+            if not self.__dict__.get("_restore_list_failed"):
+                self.__dict__["_restore_list_failed"] = True
+                log.info("cannot read the devices the session manager remembers for apps: %s", exc)
             return []
-        names = [e.name for e in entries if str(getattr(e, "device", "") or "").startswith(PREFIX)]
-        if not names:
+        stale = [e for e in entries if str(getattr(e, "device", "") or "").startswith(PREFIX)]
+        if not stale:
             return []
+        names = [e.name for e in stale]
+        try:
+            self._pulse.stream_restore_write([self._without_device(e) for e in stale], mode="replace")
+        except Exception as exc:
+            log.debug("could not write the remembered devices back without Sluice's: %s", exc)
         try:
             self._pulse.stream_restore_delete(names)
         except Exception as exc:
-            log.info("could not make the session manager forget %d remembered Sluice device(s): %s", len(names), exc)
-            return []
-        log.info("the session manager forgot Sluice's devices for: %s", ", ".join(sorted(names))[:300])
-        return names
+            log.debug("could not delete the remembered Sluice devices: %s", exc)
+        try:
+            left = {e.name for e in self._pulse.stream_restore_list() if str(getattr(e, "device", "") or "").startswith(PREFIX)}
+        except Exception:
+            left = set()
+        forgotten = [n for n in names if n not in left]
+        if forgotten:
+            log.info("the session manager forgot Sluice's devices for: %s", ", ".join(sorted(forgotten))[:300])
+        if left and left != self.__dict__.get("_left_warned"):
+            self.__dict__["_left_warned"] = left
+            log.warning(
+                "the session manager still remembers Sluice's devices for: %s (Sluice moves such apps itself when they start)",
+                ", ".join(sorted(left))[:300],
+            )
+        return forgotten
+
+    @staticmethod
+    def _without_device(entry):
+        """A stream-restore entry kept as it is (volume, mute, channels) but with no remembered device."""
+        import pulsectl
+
+        if isinstance(entry, pulsectl.PulseExtStreamRestoreInfo):
+            volume = getattr(entry, "volume", None)
+            values = list(getattr(volume, "values", []) or []) or 1.0
+            channels = list(getattr(entry, "channel_list", []) or []) or None
+            return pulsectl.PulseExtStreamRestoreInfo(
+                entry.name, values, channel_list=channels, mute=bool(getattr(entry, "mute", False)), device=None
+            )
+        return SimpleNamespace(name=entry.name, device=None)
 
     def _route_hidden(self, index: int, sink_name: str) -> None:
         """0.13.1: the old way to move an app ("move this stream to that sink") cannot see a hidden sink, so PipeWire's own way is

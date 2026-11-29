@@ -569,6 +569,26 @@ class Engine:
         if forgotten:
             events.record(f"forgot remembered Sluice devices: {', '.join(forgotten)[:120]}")
 
+    def _rescue_restored(self, index: int, app: str, sink: str) -> None:
+        """0.14.0-beta.4: an app started straight on a hidden Sluice device by the session manager is moved to your normal
+        output; the usual rules then move it onto its channel, and that move links it. Started there by the session manager,
+        nothing may link it (a 0.14.0-beta.3 report: Discord's call audio played into nothing even though it sat on its own
+        channel's device), so it is moved even when that device is the right one."""
+        where = sink or "a hidden Sluice device"
+        out = self.default_sink if self.default_sink and not self.default_sink.startswith(PREFIX) else ""
+        if not out:
+            self._note(f"{app} started on {where} by itself (remembered from an earlier move); its memory is cleared")
+            return
+        try:
+            self.system.move_stream(index, out)
+        except Exception as exc:
+            self._note(f"{app} started on {where} by itself; moving it off failed ({exc}); its memory is cleared")
+            return
+        self._note(
+            f"{app} started on {where} by itself (remembered from an earlier move): "
+            "moved off so it can be linked again; its memory is cleared"
+        )
+
     def _describe_stream_changes(self, streams: list) -> None:
         """Apps starting and stopping playback: a call or a game starting rearranges the audio graph for a moment."""
         current = {s.index: s.name for s in streams if not s.name.lower().startswith("sluice")}
@@ -593,8 +613,8 @@ class Engine:
         self._describe_stream_changes(streams)
         restored = getattr(self.system, "restored_onto_hidden", None)
         while restored:  # 0.14.0-beta.3: an app the session manager started straight on a hidden Sluice device
-            app, sink = restored.pop(0)
-            self._note(f"{app} started on {sink} by itself (remembered from an earlier move); its memory is cleared")
+            index, app, sink = restored.pop(0)
+            self._rescue_restored(index, app, sink)
             self._forget_at = min(self._forget_at or float("inf"), now + 0.5)
 
         for (

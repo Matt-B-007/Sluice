@@ -54,9 +54,17 @@ The tray popover, and Settings > Appearance (the accent colour and the sixteen d
 ![Tray popover](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.14.0-beta.3
+## What's new in 0.14.0-beta.4
 
-A third test version of the console (the Beta channel only):
+A fourth test version of the console (the Beta channel only):
+
+- **Discord calls were silent**: apps the session manager started on Sluice's hidden devices could stay unlinked. Sluice now
+  moves them off and back on, which links them, and clearing the session manager's memory really works.
+- **The tray popover works on Wayland** with the window hidden in the tray.
+- **A calmer console**: no grid in the panels, rings that hold still without sound, and plainer labels. The dial readouts and
+  Smoothness stay.
+
+0.14.0-beta.3:
 
 - **YouTube in Chrome was silent**: apps the session manager started straight on Sluice's hidden devices were invisible to
   Sluice. Sluice now sees them, and clears the session manager's memory of its devices so it cannot happen again.

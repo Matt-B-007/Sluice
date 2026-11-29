@@ -270,9 +270,7 @@ class SettingsWindow(QDialog):
         w = self.window_
         self.appearance = AppearancePicker(w)
         column.addWidget(_heading("Accent"))
-        column.addWidget(
-            _note("Highlights, selections, the grid and the panel edges. Listen stays blue, Broadcast orange and mute red.")
-        )
+        column.addWidget(_note("Highlights, selections and the panel edges. Listen stays blue, Broadcast orange and mute red."))
         column.addWidget(self.appearance.accent_row)
         column.addWidget(_heading("Dial readout"))
         column.addWidget(_note("The small live display under the number in every dial in the main window."))

@@ -289,7 +289,7 @@ class Mixer:
         self.widget_skin = ""  # 0.11.6: the desktop widgets' own skin; "" is the same as the window
         self.widget_theme = ""  # ...and their own theme; "" is the same as the window
         self.skin_colors = False  # 0.13.1: off by default (the House Standard's colours in every skin); on: Calm and Tile show their own colours on Dark and Light
-        self.reduce_effects = False  # no glow, grid, scan lines or turning rings; the readouts hold still (slow machines, motion)
+        self.reduce_effects = False  # no glow or turning rings; the readouts hold still (slow machines, motion)
         # 0.14.0: the console look's choices (Settings > Appearance): one of six accent colours, and the readout under each dial
         self.accent = "plasma"
         self.readout_mode = "auto"  # "all": one style on every dial; "each": a style per channel; "auto": chosen by channel type

@@ -1148,37 +1148,6 @@ def _style_for(items: tuple, skin: str = DEFAULT_SKIN) -> str:
     return STYLE_TEMPLATE.substitute(values)
 
 
-def grid_on() -> bool:
-    """Whether the faint dot grid is drawn behind the channels: the Calm skin, unless "Reduce effects" is on."""
-    return current_skin() == "calm" and not _reduce
-
-
-@lru_cache(maxsize=8)
-def _grid_tile(color: str, light: bool, ratio: float):
-    from PySide6.QtGui import QColor, QPainter, QPixmap
-
-    size = max(1, round(16 * ratio))
-    tile = QPixmap(size, size)
-    tile.fill(QColor(0, 0, 0, 0))
-    tile.setDevicePixelRatio(ratio)
-    dot = QColor(color)
-    dot.setAlphaF(0.07 if light else 0.05)
-    p = QPainter(tile)
-    p.fillRect(7, 7, 2, 2, dot)
-    p.end()
-    return tile
-
-
-def paint_grid(painter, rect) -> None:
-    """0.13.1-beta.3: the House Standard's faint dot grid (one dot every 16 pixels, about 5% of the text colour), painted by the
-    widget under the channels. It was a style-sheet rule: that turned the Rows view's background black and, in Columns, was never
-    drawn at all (the floor under the cards paints itself)."""
-    if not grid_on():
-        return
-    ratio = painter.device().devicePixelRatioF() if painter.device() is not None else 1.0
-    painter.drawTiledPixmap(rect, _grid_tile(color("text"), luminance(color("bg")) >= 0.4, ratio), rect.topLeft())
-
-
 def build_style(colors: dict, skin: str = DEFAULT_SKIN, see: Optional[bool] = None) -> str:  # (``see`` is ignored: Glass is gone)
     """The window's style sheet for a complete colour set in a look (cached: switching back costs nothing). Glass has a second
     form for a see-through window (``see``; the window's own state when not given)."""

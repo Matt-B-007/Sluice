@@ -227,7 +227,7 @@ class MenusMixin:
         self.reduce_action = self._action(
             view_menu, "Re&duce effects", lambda: self.set_reduce_effects(self.reduce_action.isChecked()), checkable=True
         )
-        self.reduce_action.setToolTip("No glow, grid, scan lines or turning rings; the dial readouts hold still")
+        self.reduce_action.setToolTip("No glow or turning rings; the dial readouts hold still")
         heading(view_menu, "Desktop")
         self.widgets_menu = view_menu.addMenu("Desktop wid&gets")
         self.widgets_menu.setToolTipsVisible(True)

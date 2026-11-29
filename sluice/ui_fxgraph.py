@@ -122,7 +122,7 @@ class FxGraph(QWidget):
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        hud.paint_panel(p, QRectF(self.rect()), cut=12, fill=hud.DEEP, edge=hud.EDGE, grid=False)
+        hud.paint_panel(p, QRectF(self.rect()), cut=12, fill=hud.DEEP, edge=hud.EDGE)
         g = self._graph_rect()
         kind = self.effect.type
         reduce = hud.reduce()

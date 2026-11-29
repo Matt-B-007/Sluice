@@ -748,3 +748,36 @@ def test_the_report_names_hidden_devices_and_scrolled_cards(win, qapp):
         qapp.processEvents()
     layout = win._report_info()["layout"]
     assert "scrolled 0 of" in layout and "(scrolled out of view)" in layout
+
+
+# ---------------------------------------------------------------------------------------------- 0.14.0-beta.4
+def test_panels_have_no_grid_any_more():
+    import inspect
+
+    from sluice import ui_hud as hud
+
+    assert "grid" not in inspect.signature(hud.paint_panel).parameters
+    assert "grid" not in inspect.signature(hud.Panel).parameters
+
+
+def test_a_dial_ring_holds_still_without_sound(qapp):
+    import time
+
+    from sluice.ui_dial import Dial
+
+    dial = Dial("LISTEN", "#5aa2f5")
+    for _ in range(30):
+        dial._last_frame = dial._last_step = 0.0
+        dial.push(0.0)
+        time.sleep(0.001)
+    assert dial.spin == 0.0
+    dial._last_frame = dial._last_step = 0.0
+    dial.push(0.5)
+    assert dial.spin != 0.0
+
+
+def test_plain_labels_on_the_console(win, qapp):
+    view = win.console
+    assert view.you.mic_line.text().startswith("MICROPHONE")
+    texts = [w.text() for w in view.findChildren(type(view.you.mic_line)) if hasattr(w, "text")]
+    assert not any("RING =" in t or t.startswith("CH ") for t in texts)

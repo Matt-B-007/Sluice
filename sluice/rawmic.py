@@ -76,18 +76,34 @@ def find(links: Iterable, channels: Iterable, resolve_source: Callable) -> dict:
     return found
 
 
+# 0.14.0-beta.4: names some apps give their audio that say nothing about the app ("WEBRTC VoiceEngine hears your raw mic" in a
+# 0.14.0-beta.3 report was Discord's voice chat)
+FRIENDLY = {"webrtc voiceengine": "Discord (or another voice-chat app)"}
+
+
+def friendly(app: str) -> str:
+    return FRIENDLY.get(app.lower().strip(), app)
+
+
 def message(app: str, channels: list) -> str:
     labels = " and ".join(c.label for c in channels)
     separate = next((c for c in channels if getattr(c, "separate", False)), None)
-    use = f"Sluice ({separate.label})" if separate is not None else "Sluice (Broadcast)"
+    name = friendly(app)
+    if separate is not None:
+        advice = f"In {name}, choose “Sluice ({separate.label})” as its microphone to use them."
+    else:  # 0.14.0-beta.4: Broadcast also carries the game, music and the rest, which voice chat should not get
+        advice = (
+            f"In {name}, choose “Sluice (Broadcast)” as its microphone to use them (it also carries everything else in "
+            f"Broadcast), or give {labels} its own device for OBS and choose that."
+        )
     return (
-        f"{app} is listening to your raw microphone, so the effects on {labels} (noise reduction, EQ and the rest) "
-        f"do not reach it. In {app}, choose “{use}” as its microphone to use them."
+        f"{name} is listening to your raw microphone, so the effects on {labels} (noise reduction, EQ and the rest) "
+        f"do not reach it. {advice}"
     )
 
 
 def short(app: str) -> str:
-    return f"⚠ {app} hears your raw mic (no effects)"
+    return f"⚠ {friendly(app)} hears your raw mic (no effects)"
 
 
 # ----------------------------------------------------------------------------- 0.12.4: recording around Sluice's faders

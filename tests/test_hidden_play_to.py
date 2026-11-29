@@ -199,14 +199,80 @@ def test_an_app_the_session_manager_started_on_a_hidden_sink_is_seen_through_the
     chrome.proplist["node.name"] = "Google Chrome"
     chrome.proplist["application.name"] = "Google Chrome"
     system._pulse.inputs = [chrome]
-    assert system.list_streams() == []  # before the links are known, as in beta.2
     system.set_link_sinks({"Google Chrome": "sluice_ch_browser"})
     (stream,) = system.list_streams()
     assert stream.sink == "sluice_ch_browser" and stream.key == "chrome"
-    assert system.restored_onto_hidden == [("Google Chrome", "sluice_ch_browser")]
+    assert system.restored_onto_hidden == [(12, "Google Chrome", "sluice_ch_browser")]
     system.restored_onto_hidden.clear()
     system.list_streams()
     assert system.restored_onto_hidden == []  # said once per stream
+
+
+# ---------------------------------------------------------------------------------------------- 0.14.0-beta.4
+def test_an_app_on_a_hidden_sink_that_nothing_links_is_reported_too(system):
+    """A 0.14.0-beta.3 report: Discord's call audio started straight on "Play to Sluice (Chat)" and nothing linked it, so it
+    played into nothing. Until 0.14.0-beta.3 such a stream was simply left out (the beta.3 test asserted that list_streams()
+    was empty before the links were known); now the engine is told, so it can move it off and back on."""
+    system.ensure_null_sink("sluice_ch_chat", "Play to Sluice (Chat)", hidden=True)
+    voice = playing(31, INVALID_INDEX, 530, binary="Discord")
+    voice.proplist["node.name"] = "WEBRTC VoiceEngine"
+    voice.proplist["application.name"] = "WEBRTC VoiceEngine"
+    system._pulse.inputs = [voice]
+    assert system.list_streams() == []  # where it is cannot be known
+    assert system.restored_onto_hidden == [(31, "WEBRTC VoiceEngine", "")]
+    system.restored_onto_hidden.clear()
+    system.list_streams()
+    assert system.restored_onto_hidden == []
+
+
+def test_the_engine_moves_an_app_restored_onto_a_hidden_device_off_even_on_its_own_channel():
+    from sluice.backend import Stream
+
+    mixer = Mixer.demo()
+    system = MockSystem()
+    engine = Engine(mixer, system, NullIO(realtime=False), NullLinker())
+    engine.start()
+    try:
+        engine.apply_rules(1000.0)
+        sink = "sluice_ch_chat"
+        system.streams = [Stream(7, "discord", "Discord", sink)]
+        system.restored_onto_hidden.append((7, "Discord", sink))
+        engine.apply_rules(1001.0)
+        assert (7, system.default_snk) in system.moves  # moved off first, so the next move links it
+    finally:
+        engine.shutdown()
+
+
+def test_remembered_devices_are_written_back_without_a_device_and_checked(system):
+    """PipeWire's PulseAudio service can accept "delete" and change nothing, so entries are written back without the device
+    first, and only entries really gone are counted."""
+    entries = [
+        SimpleNamespace(name="sink-input-by-application-name:WEBRTC VoiceEngine", device="sluice_ch_chat"),
+        SimpleNamespace(name="sink-input-by-application-name:Firefox", device="alsa_output.speakers"),
+    ]
+    written = []
+
+    def write(objs, mode="merge"):
+        written.extend(objs)
+        for o in objs:
+            for e in entries:
+                if e.name == o.name:
+                    e.device = o.device
+
+    system._pulse.stream_restore_list = lambda: list(entries)
+    system._pulse.stream_restore_write = write
+    system._pulse.stream_restore_delete = lambda names: None  # does nothing, as on PipeWire
+    assert system.forget_remembered_targets() == ["sink-input-by-application-name:WEBRTC VoiceEngine"]
+    assert [w.device for w in written] == [None]
+    assert entries[1].device == "alsa_output.speakers"
+
+
+def test_entries_still_remembered_are_not_counted_as_forgotten(system):
+    entries = [SimpleNamespace(name="sink-input-by-application-name:Spotify", device="sluice_ch_music")]
+    system._pulse.stream_restore_list = lambda: list(entries)
+    system._pulse.stream_restore_write = lambda objs, mode="merge": None
+    system._pulse.stream_restore_delete = lambda names: None
+    assert system.forget_remembered_targets() == []
 
 
 def test_remembered_sluice_devices_are_forgotten_and_others_kept(system):
@@ -218,7 +284,12 @@ def test_remembered_sluice_devices_are_forgotten_and_others_kept(system):
     ]
     deleted = []
     system._pulse.stream_restore_list = lambda: list(entries)
-    system._pulse.stream_restore_delete = lambda names: deleted.extend(names)
+
+    def delete(names):  # as on PulseAudio itself, where "delete" works
+        deleted.extend(names)
+        entries[:] = [e for e in entries if e.name not in names]
+
+    system._pulse.stream_restore_delete = delete
     forgotten = system.forget_remembered_targets()
     assert (
         sorted(forgotten)
@@ -259,3 +330,15 @@ def test_the_engine_clears_the_memory_at_start_and_after_moving_an_app_onto_a_ch
         assert "Spotify" not in system.remembered and system.forgotten[-1] == "Spotify"
     finally:
         engine.shutdown()
+
+
+def test_the_raw_mic_warning_names_discord_and_points_voice_chat_at_the_mic_channel():
+    from types import SimpleNamespace as NS
+
+    from sluice import rawmic
+
+    mic = NS(label="Mic", separate=True)
+    assert rawmic.short("WEBRTC VoiceEngine") == "⚠ Discord (or another voice-chat app) hears your raw mic (no effects)"
+    assert "“Sluice (Mic)”" in rawmic.message("WEBRTC VoiceEngine", [mic])
+    plain = NS(label="Mic", separate=False)
+    assert "also carries everything else" in rawmic.message("OBS", [plain])

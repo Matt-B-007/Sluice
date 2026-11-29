@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.14.0-beta.4
+A fourth test version of the console, from a 0.14.0-beta.3 bug report: people in a Discord call could not be heard. Plus a
+calmer console.
+
+**Fixed**
+- **Discord's call audio played into nothing.** The session manager (WirePlumber) remembered "Play to Sluice (Chat)" for
+  Discord's voice ("WEBRTC VoiceEngine") and started it straight there, where nothing linked it, so Discord kept giving up (7
+  times in 3 minutes in the report). Beta.3 noticed it but left it alone because Chat was already the right channel, and moving it
+  is what links it. Now an app started on a hidden Sluice device by itself is moved to your normal output, and from there onto its
+  channel as usual, even when it was already on the right one. An app on a hidden device that nothing links at all is now seen too
+  (before, it was left out).
+- **Clearing the session manager's memory did nothing** on PipeWire: its PulseAudio service accepts "delete" and changes
+  nothing, so the entry stayed. Each entry is now written back without the device first, then deleted, and the list is read again;
+  only entries really gone count, and any left are logged once.
+- **The tray popover on Wayland**: it was a popup that grabs the pointer, which Wayland refuses with the main window hidden in the
+  tray ("Failed to create grabbing popup" in the log). There it is now a small window on top that closes when you click elsewhere
+  or press Escape. It also stops updating its meters while closed.
+- **The raw-mic warning** names Discord ("WEBRTC VoiceEngine" told you nothing) and no longer sends voice chat to "Sluice
+  (Broadcast)" without saying that it also carries the game, the music and everything else in Broadcast.
+
+**A calmer console**
+- **The grid inside the panels is gone** (the code that drew it too, and the old dot grid left over from the skins). The dials,
+  their sixteen readouts, the cut corners, the glow and Smoothness stay.
+- **The rings stand still without sound**: the dials' and the mic ring's turning ring only turns while there is sound.
+- **Plainer labels**: "CH 01 · INPUT" is "MICROPHONE", the channel numbers ("CH 02", "CH ΣΣ") are gone, and the line over the mix
+  says "Drag a dial up or down to set its level. The lit ring is the sound right now."
+
+**Tests**: one 0.14.0-beta.3 test asserted that an app on a hidden device with no links was left out of the list; it now checks
+that the app is still not listed but is reported, so it can be moved. The test of clearing the memory now makes its pretend
+"delete" really remove entries (as PulseAudio does), since only entries that are really gone count. New tests cover the move off
+a hidden device, writing entries back without a device, the warning's wording, panels with no grid, still rings and the labels.
+
 ## 0.14.0-beta.3
 A third test version of the console, from two bug reports on 0.14.0-beta.2: YouTube in Chrome was silent, choosing "Your
 normal output" for Listen silenced it, and OBS was recording everything twice. Plus a Smoothness setting.

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from functools import partial
 
-from PySide6.QtCore import QPoint, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 
@@ -139,7 +139,14 @@ class TrayPopover(QWidget):
     """The popover itself: a frameless window that closes when you click elsewhere."""
 
     def __init__(self, window) -> None:
-        super().__init__(window, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)  # (owned by the window: gone with it)
+        from .ui_tray import is_wayland
+
+        # 0.14.0-beta.4: on Wayland a popup must grab the pointer, which needs a parent window that has had input; with the main
+        # window hidden in the tray there is none ("Failed to create grabbing popup", 4 times in a 0.14.0-beta.3 report, and the
+        # popover did not work). There it is a frameless tool window that closes when it loses focus or on Escape.
+        self._wayland = is_wayland()
+        kind = Qt.WindowType.Tool | Qt.WindowType.WindowStaysOnTopHint if self._wayland else Qt.WindowType.Popup
+        super().__init__(window, kind | Qt.WindowType.FramelessWindowHint)  # (owned by the window: gone with it)
         self.window_ = window
         self.engine = window.engine
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -300,7 +307,25 @@ class TrayPopover(QWidget):
             y = max(area.top() + 8, min(area.bottom() - self.height() - 8, y))
         self.move(x, y)
         self.show()
+        if self._wayland:
+            self.raise_()
+            self.activateWindow()
         self.timer.start(max(20, round(hud.frame_seconds() * 1000)))  # Smoothness (0.14.0-beta.3: it was 70 ms)
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        super().changeEvent(event)
+        if self._wayland and event.type() == QEvent.Type.ActivationChange and self.isVisible() and not self.isActiveWindow():
+            self.hide()  # clicked elsewhere (a popup would close itself)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() == Qt.Key.Key_Escape:
+            self.hide()
+            return
+        super().keyPressEvent(event)
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        self.timer.stop()  # no meter updates while closed
+        super().hideEvent(event)
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)

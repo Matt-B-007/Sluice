@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""0.14.0: the console look's drawing kit. Cut-corner panels on a faint grid, glowing edges, the fixed colours that mean something
+"""0.14.0: the console look's drawing kit. Cut-corner panels, glowing edges, the fixed colours that mean something
 (Listen blue, Broadcast orange, muted red, live green, the amber marks) and the six accent colours, plus the buttons the console
 draws itself. Everything here is painted with QPainter: style sheets cannot cut corners or make light glow."""
 
@@ -93,7 +93,7 @@ def accent() -> str:
 
 
 def set_reduce(on: bool) -> None:
-    """Reduce effects: no glow, no grid, no scan lines and nothing turning (the readouts hold still)."""
+    """Reduce effects: no glow and nothing turning (the readouts hold still)."""
     global _reduce
     _reduce = bool(on)
 
@@ -182,26 +182,13 @@ def paint_panel(
     bar: Optional[str] = None,
     bar_width: float = 48.0,
     fill: str = PANEL,
-    grid: bool = True,
 ) -> None:
-    """A console panel: the cut-corner shape, the faint grid in the accent, a 1 px edge and (``bar``) a short glowing bar on top."""
+    """A console panel: the cut-corner shape, a 1 px edge and (``bar``) a short glowing bar on top. (0.14.0-beta.4: the faint
+    grid inside panels is gone; it made the console look busy.)"""
     path = chamfer(rect.adjusted(0.5, 0.5, -0.5, -0.5), cut)
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.fillPath(path, QColor(fill))
-    if grid and not _reduce:
-        p.setClipPath(path)
-        p.setPen(QPen(qcolor(_accent, 0.045), 1))
-        step = 16
-        x = rect.left() + step
-        while x < rect.right():
-            p.drawLine(QPointF(x, rect.top()), QPointF(x, rect.bottom()))
-            x += step
-        y = rect.top() + step
-        while y < rect.bottom():
-            p.drawLine(QPointF(rect.left(), y), QPointF(rect.right(), y))
-            y += step
-        p.setClipping(False)
     p.setPen(QPen(QColor(edge), 1))
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawPath(path)
@@ -214,13 +201,12 @@ def paint_panel(
 class Panel(QFrame):
     """A widget drawn as a console panel; put a layout on it as usual."""
 
-    def __init__(self, bar: Optional[str] = None, *, cut: float = 14.0, edge: str = EDGE, fill: str = PANEL, grid: bool = True):
+    def __init__(self, bar: Optional[str] = None, *, cut: float = 14.0, edge: str = EDGE, fill: str = PANEL):
         super().__init__()
         self.bar = bar
         self.cut = cut
         self.edge = edge
         self.fill = fill
-        self.grid = grid
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
 
     def set_bar(self, color: Optional[str]) -> None:
@@ -229,15 +215,15 @@ class Panel(QFrame):
 
     def paintEvent(self, event) -> None:  # noqa: N802
         """0.14.0-beta.2: the panel is drawn once into a picture and copied after that, so a dial or meter repainting on top of it
-        no longer redraws the grid behind it each time."""
+        no longer redraws the panel behind it each time."""
         ratio = self.devicePixelRatioF()
-        key = (self.width(), self.height(), ratio, self.bar, self.edge, self.fill, self.grid, self.cut, _accent, _reduce)
+        key = (self.width(), self.height(), ratio, self.bar, self.edge, self.fill, self.cut, _accent, _reduce)
         if getattr(self, "_cache_key", None) != key:
             pixmap = QPixmap(max(1, round(self.width() * ratio)), max(1, round(self.height() * ratio)))
             pixmap.setDevicePixelRatio(ratio)
             pixmap.fill(Qt.GlobalColor.transparent)
             painter = QPainter(pixmap)
-            paint_panel(painter, QRectF(self.rect()), cut=self.cut, edge=self.edge, bar=self.bar, fill=self.fill, grid=self.grid)
+            paint_panel(painter, QRectF(self.rect()), cut=self.cut, edge=self.edge, bar=self.bar, fill=self.fill)
             painter.end()
             self._cache, self._cache_key = pixmap, key
         p = QPainter(self)
