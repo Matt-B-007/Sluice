@@ -1,16 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The Settings window (0.11.5; 0.11.7 redrawn in the ☰ panel's design: grouped rows, switches, an icon per section): everything that
-is chosen once and then left alone, in six sections, opened by the ⚙ button beside the ☰ button in the top bar.
+"""The Settings window (0.11.5; 0.11.7 redrawn in the ☰ panel's design: grouped rows, switches, an icon per section).
 
-- Appearance (0.14.0): the accent colour, the dial readout, Reduce effects and how levels are shown
-- Audio: the audio buffer
-- Startup and background: starting at login, what closing the window does, the applications menu entry
-- Controllers: MIDI controllers and Stream Deck
-- Updates: automatic updates, checking now, going back a version, rebuilding the audio engine, uninstalling
-- Backup and reset (0.11.7): saving, importing and exporting your settings, earlier copies, their folders, resetting them all
+0.15.0: seven sections, opened by the Settings button at the top left (Ctrl+,):
+
+- General: starting at login, what closing the window does, what a click on the tray icon opens, the applications menu
+- Audio: the audio buffer (used at once), which devices are the defaults, and what Sluice needs from your system
+- Streaming: what OBS can record from Sluice, and who records what now (read only: there is nothing to switch any more)
+- Appearance: the accent colour, the dial readout, Smoothness, Reduce effects and how levels are shown
+- Controllers: MIDI controllers and Stream Deck, and a mute key that works anywhere
+- Updates: new versions, going back a version, the audio engine
+- Help & about: reports, privacy, about, what's new and uninstalling
+
+Saving, importing, exporting and resetting your settings are in the File menu.
 
 Every control here is bound to one of the window's actions (``window.autostart_actions``, ``window.buffer_actions`` and the rest). The
-action keeps the state and does the work, as before; this window only shows it and changes it, so nothing is done in two places."""
+action keeps the state and does the work; this window only shows it and changes it, so nothing is done in two places."""
 
 from __future__ import annotations
 
@@ -36,11 +40,18 @@ from . import themes, ui_icons as icons
 from .ui_base import plain
 from .ui_panel import Switch
 
-# 0.13.1: the House Standard's order: General, Appearance, Updates, Privacy, Sluice's own sections, Advanced, About & uninstall
-SECTIONS = ("General", "Appearance", "Updates", "Privacy", "Audio", "Controllers", "Setup check", "Advanced", "About & uninstall")
-SECTION_ICONS = ("power", "palette", "refresh", "eye", "wave", "sliders", "checklist", "save", "info")
-OLD_SECTION_NAMES = {"Themes and skins": "Appearance", "Startup and background": "General", "Backup and reset": "Advanced"}
-SETUP = "Setup check"
+SECTIONS = ("General", "Audio", "Streaming", "Appearance", "Controllers", "Updates", "Help & about")
+SECTION_ICONS = ("power", "wave", "broadcast", "palette", "sliders", "refresh", "info")
+OLD_SECTION_NAMES = {
+    "Themes and skins": "Appearance",
+    "Startup and background": "General",
+    "Backup and reset": "General",
+    "Advanced": "General",
+    "Privacy": "Help & about",
+    "About & uninstall": "Help & about",
+    "Setup check": "Audio",
+}
+SETUP = "Audio"  # the setup check is at the foot of Audio (it is looked at when Audio is first opened)
 
 
 def _heading(text: str) -> QLabel:
@@ -118,14 +129,12 @@ class SettingsWindow(QDialog):
             SECTIONS,
             (
                 self._startup,
-                self._appearance,
-                self._updates,
-                self._privacy,
                 self._audio,
+                self._streaming,
+                self._appearance,
                 self._controllers,
-                self._setup,
-                self._backup,
-                self._about,
+                self._updates,
+                self._help_about,
             ),
         ):
             page = QWidget()
@@ -305,32 +314,25 @@ class SettingsWindow(QDialog):
         group = self._group(
             column,
             "Audio buffer",
-            "How much sound Sluice handles at a time. A smaller buffer means less delay; a "
-            "larger one uses less CPU and is less likely to drop out. It takes effect when Sluice starts again: Sluice offers to "
-            "restart now.",
+            "How much sound PipeWire handles at a time. A smaller buffer means less delay; a larger one uses less CPU and is "
+            "less likely to drop out. It changes at once, is kept for the next start, and is put back as it was when Sluice quits.",
         )
         choice = QButtonGroup(self)
         for action in w.buffer_actions.values():
             self._bind(group, action, choice)
-        # 0.12.4
         devices = self._group(
             column,
-            "Recording devices for OBS",
-            "A channel's own recording device, such as \u201cSluice "
-            "(Game)\u201d, carries just that channel. With this on, an app channel's device follows its Broadcast "
-            "fader and mute, so muting Broadcast mutes it in OBS too. A microphone's device always stays on, "
-            "because voice chats such as Discord often use it.",
+            "Your default devices",
+            "While Sluice runs, Sluice: Desktop is the default output and Sluice: Mic the default microphone, so every app goes "
+            "through Sluice. Your own devices are set back as the defaults when Sluice quits.",
         )
-        self._bind(devices, w.follow_action)
-        self._bind(devices, w.devices_action)  # 0.12.6: one switch for every app channel (each can still turn its own off)
-        play_to = self._group(
-            column,
-            "Where apps play in",
-            "Each channel has a \u201cPlay to Sluice (\u2026)\u201d device that its apps play into. Sluice keeps them hidden, so OBS "
-            "cannot record one by mistake (it is from before your faders) and apps\u2019 sound menus stay short; Sluice puts every "
-            "app on its channel itself.",
-        )
-        self._bind(play_to, w.play_to_action)
+        self.default_out = QLabel()
+        self.default_out.setObjectName("rowhint")
+        self._row(devices, "Default output: Sluice: Desktop", self.default_out)
+        self.default_in = QLabel()
+        self.default_in.setObjectName("rowhint")
+        self._row(devices, "Default microphone: Sluice: Mic", self.default_in)
+        self._setup(column)
 
     def _startup(self, column: QVBoxLayout) -> None:
         w = self.window_
@@ -344,6 +346,13 @@ class SettingsWindow(QDialog):
             self._bind(closing, action, group)
         self.no_tray = _note(w.no_tray_note.text())
         column.addWidget(self.no_tray)
+        tray = self._group(
+            column, "Tray icon", "The On Air panel has your mic, what OBS hears, and Mute Broadcast. Drag it to move it."
+        )
+        group = QButtonGroup(self)
+        for action in w.tray_click_actions.values():
+            self._bind(tray, action, group)
+        self._bind(tray, w.pin_action)
         menu = self._group(column, "Applications menu")
         self._bind(menu, w.launcher_action)
 
@@ -357,6 +366,18 @@ class SettingsWindow(QDialog):
         self.controllers_panel = None
         self.controllers_missing = _note("Controllers are not available in this copy of Sluice.")
         column.addWidget(self.controllers_missing)
+        anywhere = self._group(
+            column,
+            "Mute key that works anywhere",
+            "Ctrl+M mutes your microphone while Sluice's window or the On Air panel has the focus. For a key that works in "
+            "every app, add a shortcut in your desktop's settings (KDE: System Settings › Shortcuts › Add New › Command) that "
+            "runs this command:",
+        )
+        command = "sluice ctl mic-mute"
+        copy = QPushButton("Copy")
+        copy.setAccessibleName("Copy the mute command")
+        copy.clicked.connect(lambda _c=False, b=copy: self._copy_command(command, b))
+        self._row(anywhere, command, copy, "Mutes or unmutes your microphone; sluice ctl --help lists the other commands.")
 
     def _updates(self, column: QVBoxLayout) -> None:
         w = self.window_
@@ -367,6 +388,7 @@ class SettingsWindow(QDialog):
             "Stable gets tested releases. Beta also gets test versions before they are released, to try new features first.",
         )
         self._bind(group, w.check_daily_action)
+        self._bind(group, w.notify_action)
         self._bind(group, w.auto_update_action)
         choice = QButtonGroup(self)
         for action in w.channel_actions.values():
@@ -386,15 +408,16 @@ class SettingsWindow(QDialog):
         engine = self._group(column, "Audio engine")
         self.rebuild_button = self._action_button(
             engine,
-            "Rebuild",
+            "Put in again",
             w.rebuild_engine,
-            name="Rebuild the audio engine",
-            hint="Builds the Rust engine again from the copy that came with this Sluice.",
+            name="The audio engine",
+            hint="Sluice's connection to PipeWire. It is put in again from this copy of Sluice.",
         )
         self.rebuild_hint = self.rebuild_button.parentWidget().findChildren(QLabel)[-1]
 
     # ------------------------------------------------------------------ the setup check (0.12.0)
     def _setup(self, column: QVBoxLayout) -> None:
+        column.addWidget(_heading("What Sluice needs"))
         column.addWidget(
             _note(
                 "What Sluice uses from your system: what each part is for, whether it is here, and the command that "
@@ -420,7 +443,7 @@ class SettingsWindow(QDialog):
         column.addLayout(again)
 
     def check_setup(self) -> list:
-        """Look at every part again (the PulseAudio and JACK checks connect, so this takes a moment) and show the result."""
+        """Look at every part again (the PipeWire check connects, so this takes a moment) and show the result."""
         from PySide6.QtWidgets import QApplication
 
         from . import setup_check
@@ -519,41 +542,87 @@ class SettingsWindow(QDialog):
         from PySide6.QtGui import QGuiApplication
 
         QGuiApplication.clipboard().setText(command)
+        words = button.property("words") or button.text()
+        button.setProperty("words", words)
         button.setText("Copied")
-        QTimer.singleShot(1500, lambda: button.setText("Copy"))
+        # 0.15.0: tied to the button, so a page rebuilt meanwhile (Streaming is, when Settings refreshes) cannot crash it; and
+        # it says its own words again ("Copy name" came back as "Copy")
+        QTimer.singleShot(1500, button, lambda: button.setText(words))
 
-    def _privacy(self, column: QVBoxLayout) -> None:
-        """0.13.1 (House Standard): what Sluice never collects, and where its reports and logs stay."""
-        w = self.window_
-        group = self._group(
-            column,
-            "What Sluice sends",
-            "There is no telemetry and no account. Sluice uses the internet only for updates: once a day it asks GitHub "
-            "which version is the newest (you can turn that off under Updates), when you press Check now, and to download "
-            "an update you chose or automatic updates fetched. That request carries no information about you or your setup.",
+    def _streaming(self, column: QVBoxLayout) -> None:
+        """0.15.0: what OBS (or any recording app) can record from Sluice. Read only: every channel always has its own device,
+        and it always follows the channel's Broadcast dial and mute."""
+        column.addWidget(
+            _note(
+                "In OBS, add an Audio Input Capture and pick one of these. Sluice: Broadcast is your whole stream mix. Each "
+                "channel's own device carries just that channel, after its effects, and follows its Broadcast dial and mute. "
+                "Record either Broadcast or the channels, not both, or that audio is in the recording twice."
+            )
         )
-        self._row(
-            group,
-            "Never collected",
-            None,
-            "Your audio, settings, logs or reports, the names of your devices, apps, channels or games, usage statistics, "
-            "crash reports, or anything that identifies you or your computer.",
-        )
-        reports = self._group(
-            column,
-            "Bug reports",
-            "A report stays on this computer until you send it yourself. Before saving, "
-            "Sluice replaces your home folder, user name, computer name, network and hardware addresses, serial "
-            "numbers, Steam account number and any token with placeholders. Device and app names stay in.",
-        )
-        self._action_button(reports, "Report…", w.report_action, name="Report a problem")
-        self._action_button(reports, "Open…", w.open_log_folder, name="Open the log folder")
+        holder = QWidget()
+        self.streaming_box = QVBoxLayout(holder)
+        self.streaming_box.setContentsMargins(0, 0, 0, 0)
+        self.streaming_box.setSpacing(10)
+        column.addWidget(holder)
 
-    def _about(self, column: QVBoxLayout) -> None:
-        """0.13.1 (House Standard): about Sluice, then the red Uninstall box, always last."""
+    def _fill_streaming(self) -> None:
+        box = self.streaming_box
+        while box.count():
+            item = box.takeAt(0)
+            if item.widget() is not None:
+                item.widget().hide()
+                item.widget().deleteLater()
+        engine = self.window_.engine
+        recorded = getattr(engine, "recorded", {}) or {}
+        frame = QFrame()
+        frame.setObjectName("settingsgroup")
+        group = QVBoxLayout(frame)
+        group.setContentsMargins(0, 0, 0, 0)
+        group.setSpacing(0)
+        rows = [("sluice_stream_mic", "Sluice: Broadcast", "Everything in the Broadcast mix: what your audience hears.")]
+        for channel in engine.mixer.channels:
+            if channel.separate:
+                rows.append((f"{channel.solo_sink_name}_mic", channel.solo_description, f"Only {channel.label}."))
+        self.streaming_rows = {}
+        for node, name, hint in rows:
+            apps = recorded.get(node, [])
+            if apps:
+                hint += f" Recorded now by {' and '.join(apps)}."
+            copy = QPushButton("Copy name")
+            copy.setAccessibleName(f"Copy {name}")
+            copy.clicked.connect(lambda _c=False, n=name, b=copy: self._copy_command(n, b))
+            row, _label = self._row(group, name, copy, hint)
+            self.streaming_rows[node] = row
+        box.addWidget(_heading("Devices OBS can record"))
+        box.addWidget(frame)
+
+    def _help_about(self, column: QVBoxLayout) -> None:
+        """0.15.0: reports, privacy, about and uninstalling, in one section (the red Uninstall box is always last)."""
         from . import __version__
 
         w = self.window_
+        reports = self._group(
+            column,
+            "When something is wrong",
+            "A report stays on this computer until you send it yourself. Before saving, Sluice replaces your home folder, "
+            "user name, computer name, network and hardware addresses, serial numbers and any token with placeholders.",
+        )
+        self._action_button(reports, "Report\u2026", w.report_action, name="Report a problem")
+        self._action_button(reports, "Open\u2026", w.open_log_folder, name="Open the log folder")
+        privacy = self._group(
+            column,
+            "Privacy",
+            "There is no telemetry and no account. Sluice uses the internet only for updates: it asks GitHub which version is "
+            "the newest (at start and every 6 hours, unless you turn that off under Updates), when you press Check now, and "
+            "to download an update. That request carries nothing about you or your setup.",
+        )
+        self._row(
+            privacy,
+            "Never collected",
+            None,
+            "Your audio, settings, logs or reports, the names of your devices, apps or channels, usage statistics, crash "
+            "reports, or anything that identifies you or your computer.",
+        )
         about = self._group(
             column,
             f"Sluice {__version__}",
@@ -561,51 +630,25 @@ class SettingsWindow(QDialog):
         )
         self._action_button(about, "Open", w.show_about, name="About Sluice")
         self._action_button(about, "Open", w.show_whats_new, name="What's new in this version")
+        self._action_button(about, "Open", w.shortcuts_action, name="Keyboard shortcuts", hint="F1")
         remove = self._group(column, "Uninstall")
         remove.parentWidget().setProperty("danger", True)  # the red box (House Standard: always last)
         button = self._action_button(
             remove,
-            "Uninstall…",
+            "Uninstall\u2026",
             w.uninstall_action,
             name="Uninstall Sluice",
-            hint="Removes Sluice, its virtual devices and its launcher. Your settings stay unless you "
+            hint="Removes Sluice and its launcher, and gives your default devices back. Your settings stay unless you "
             "choose otherwise. You are asked first.",
         )
         button.setObjectName("danger")
-
-    def _backup(self, column: QVBoxLayout) -> None:
-        w = self.window_
-        group = self._group(
-            column,
-            "Your settings",
-            "Sluice saves your settings by itself; these are for keeping a copy or moving them to another computer.",
-        )
-        self._action_button(group, "Save", w.save_settings_action, name="Save settings now", hint="Ctrl+S")
-        self._action_button(group, "Import…", w.import_action, name="Import settings")
-        self._action_button(group, "Export…", w.export_action, name="Export settings")
-        restore = QPushButton("Choose…")
-        restore.setMenu(w.restore_menu)
-        restore.setAccessibleName("Restore earlier settings")
-        self._row(group, "Restore earlier settings", restore, "Copies Sluice kept before big changes.")
-        folders = QPushButton("Open…")
-        folders.setMenu(w.folders_menu)
-        folders.setAccessibleName("Open folder")
-        self._row(group, "Open folder", folders, "Your settings and the logs.")
-        reset = self._group(column, "Start again")
-        self._action_button(
-            reset,
-            "Reset…",
-            w.reset_settings,
-            name="Reset all settings to the defaults",
-            hint="Every setting back to how it was when Sluice was new. Your settings are backed up first.",
-        )
 
     # ------------------------------------------------------------------ keeping it up to date
     def refresh(self) -> None:
         """Show the real state of every setting (the window's own refreshers bring the actions up to date first)."""
         w = self.window_
         w._refresh_settings_menu()
-        w._refresh_mixer_menu()  # 0.13.1-beta.3: the recording-device, "Play to" and daily-look switches showed "off" without it
+        w._refresh_mixer_menu()
         w._refresh_buffer_menu()
         w._refresh_view_menu()
         w._show_layout_choice()
@@ -641,6 +684,18 @@ class SettingsWindow(QDialog):
         offer = w.engine_rebuild_state()
         self.rebuild_button.setEnabled(offer[0])
         self.rebuild_hint.setText(offer[1])
+        self._fill_streaming()
+        system = w.engine.system
+        out = system.default_sink() if hasattr(system, "default_sink") else None
+        mic = system.default_source() if hasattr(system, "default_source") else None
+        self.default_out.setText(f"plays to {self._device_name(out, w.engine.sinks)}")
+        self.default_in.setText(f"from {self._device_name(mic, w.engine.sources)}")
+
+    @staticmethod
+    def _device_name(name, devices) -> str:
+        if not name:
+            return "no device"
+        return next((d.description for d in devices if d.name == name), name)
 
     def open_at(self, section: str = "") -> None:
         section = OLD_SECTION_NAMES.get(section, section)

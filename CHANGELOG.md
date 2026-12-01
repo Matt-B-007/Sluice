@@ -1,5 +1,117 @@
 # Changelog
 
+## 0.15.0-beta.1
+The big rework, as a test version (the Beta channel only). **Sluice now talks to PipeWire itself**, through its own audio
+engine: no JACK library, no PulseAudio modules and no pw-link. Your channels, effects, levels and controllers come along;
+your settings as 0.14 left them are kept first (*File › Restore earlier settings*, marked "before 0.15"), and
+*Settings › Updates › Go back* returns to 0.14.0-beta.5, with its engine, in one click.
+
+**Your devices**
+- **New names, all starting with "Sluice:".** Sluice: Desktop is the default output and Sluice: Mic (your microphone after its
+  effects) the default microphone while Sluice runs, so every app goes through Sluice and Discord and games get your
+  cleaned-up voice by themselves. Sluice: Broadcast is the stream mix, and every channel has its own device for OBS
+  (Sluice: Game, Sluice: Chat). The node names OBS remembers are the same as in 0.14, so OBS scenes keep working.
+- **Your own devices come back when Sluice quits**: the default output and microphone, PipeWire's buffer and WirePlumber's
+  memory. After a crash the next start or quit puts them back (or `sluice --cleanup` at once), and so does uninstalling.
+  Sluice's devices belong to its connection to PipeWire, so they go with it even when it crashes.
+- **Renaming a channel renames its device at once** ("OBS now shows this as Sluice: Discord"); OBS keeps it.
+- Every channel's device follows its Broadcast dial and mute; the switches for that are gone.
+
+**Fixed**
+- **Chrome, Discord and other apps went silent** (0.14.0-beta.3 to beta.5 reports). WirePlumber remembered the hidden device
+  Sluice had moved an app to, and started the app straight on it next time, where nothing linked it; Chromium-based apps also
+  fail when they start on a hidden device. WirePlumber's memory of where apps play is now switched off while Sluice runs (and
+  put back when it quits), and apps start on Sluice: Desktop, which every app can see. On the first 0.15 start Sluice offers,
+  once, to clean up what WirePlumber still remembers from 0.14 (WirePlumber restarts for it; the old file is kept beside it).
+- **A click on the tray icon did nothing on KDE Wayland** (0.14.0-beta.5): the panel lost the focus as it appeared and closed
+  itself at once. It now closes on a click elsewhere only after it really had the focus, and if it still cannot stay open the
+  click opens the main window, so the icon always opens something.
+- **Moving an app from channel to channel quickly** was taken for something fighting Sluice ("keeps being moved back") after
+  three moves in ten seconds. Only a move away from where Sluice put it counts now.
+- **A Copy button could crash Settings** when the page it was on was rebuilt within a second and a half of the click, and
+  "Copy name" came back as "Copy".
+- **Renaming a channel** logged "could not create 2 links, will retry": Sluice now waits for the renamed device's ports.
+- **Your chosen default device could be forgotten at quit**: right after connecting, Sluice could read WirePlumber's list of
+  default devices before WirePlumber had sent it (it comes from WirePlumber, not from PipeWire), take "nothing chosen" for
+  your choice, and leave PipeWire to pick at quit. A new connection now waits for that list (a few milliseconds; at most 2 s).
+- If **WirePlumber restarts** while Sluice runs (an update, or by hand), Sluice takes the default devices again and moves the
+  apps back by itself.
+
+**Simpler**
+- **One check for doubled audio** replaces 0.14's five warnings (raw microphone, monitors, loops, headphones): if a recording
+  app records Sluice: Broadcast and also a part of it again (a channel's device, your microphone, Sluice: Desktop or your
+  headphones), a warning in the top bar says what to turn off.
+- **File, Settings and ? (Help)** sit together at the top left, in place of the ☰ panel and the gear. The File menu holds Save
+  (Ctrl+S), Import, Export, Restore earlier settings, Reset, Open folder, Refresh, Desktop widgets, Full screen, Hide to tray and
+  Quit.
+- **Settings has seven sections**: General, Audio, Streaming, Appearance, Controllers, Updates, Help & about. **Streaming** lists
+  what OBS can record (with Copy name, and who records each now). Audio shows your default devices and what Sluice needs.
+- **The audio buffer changes at once** (Settings › Audio, the same choices; your 0.14 choice carries over), is set again at
+  every start, and is put back when Sluice quits. No restart.
+- Retired: the Recording mix, the recording-device switches, the "Play to" switch, "Playing now" in the top bar (the Add
+  channel card and the channel menus do it), and the old warnings. VST3 plugins are not offered in the Effects window in this
+  beta (one already on a channel keeps working).
+
+**New**
+- **A Desktop channel**: every app on no other channel plays there, and its card lists them. It is heard in Listen and not
+  sent to Broadcast until you turn it up. It cannot be renamed or deleted.
+- **On channel cards**: the app making sound comes first in the list, the card lights up in its colour while it makes sound
+  (cards never move), and an **OBS** badge shows while OBS records the channel's device. The Output panel says what OBS records
+  ("OBS records: Broadcast, Game").
+- **The On Air panel** (the tray popover) can be dragged and opens where you left it on each screen, can be pinned open, has
+  a "Back to the tray" button, and has your accent colour all the way round, as the desktop widgets now do. *Settings ›
+  General › Tray icon* chooses what a click opens (the panel or the window); a double-click opens the other. The tray menu has
+  an *On Air panel* item too.
+- **"Before Sluice can start"**: when the engine, PipeWire or WirePlumber is missing, the window says what, why, and the command
+  that installs it (Copy, Check again), with a link to try the demo meanwhile. 0.14 started quietly in demo mode. A computer
+  still on plain PulseAudio is told so.
+- **If the window cannot open at all** (no desktop session), Sluice says so in the terminal and as a desktop notification,
+  instead of a crash.
+- **The bug report** shows the default devices and where Sluice sent each app (PipeWire's `default` metadata), WirePlumber's
+  memory setting, and what Sluice will put back when it quits.
+- **A one-time "What's new in 0.15" screen** after the update; *Help › What's new* shows this version's full notes.
+- **"Mic unplugged"**: when the Mic channel's microphone is gone, the microphone panel says so; Sluice: Mic stays, quiet.
+- **Updates**: Sluice looks at start and every 6 hours (it was once a day), and tells you once per new version with a desktop
+  notification (Settings › Updates; never while OBS records).
+- **A mute key that works anywhere**: Settings › Controllers shows the command to bind in your desktop's shortcuts
+  (`sluice ctl mic-mute`), with Copy. (A key set inside Sluice, through the desktop's global-shortcuts portal, is for a later
+  version.)
+- **The engine comes ready-built** in the release zip (x86_64): installing needs no Rust or clang. An update from 0.14 puts it
+  in by itself at the first start. Settings › Updates › The audio engine › Put in again does it by hand.
+
+**Polish**
+- One text rule: capitals for headings and numbers, sentence case in Inter for everything else (new pieces, the channel
+  hints, the voice chain summary, the Effects window's headings and cards).
+- The Effects window's cards are drawn as the console's modules (cut corners, the name in capitals, an ON light).
+- Desktop widgets: names in capitals, numbers in the console's mono, the accent outline.
+
+**For developers**
+- New: `sluice/pipewire.py`, `engine_install.py`, `requirements.py`, `doubled.py`, `ui_before.py`; the engine's
+  `pw_control.rs` and `pw_io.rs` replace `jack_io.rs` and the vendored jack-sys. Removed: `jackfix.py`, `rawmic.py`, the
+  PulseAudio backend, the pw-link linker and watcher, the ☰ panel and the recording-devices dialog. Dependencies: pulsectl and
+  JACK-Client are no longer needed.
+- CI builds the engine against libpipewire and runs Sluice against a real PipeWire and WirePlumber it starts
+  (`bash scripts/check.sh pipewire`, `tools/start-test-pipewire.sh`). The release workflow builds the x86_64 engine wheel and
+  adds it to the zip under `engine/`. Both build it with `--compatibility linux`: the engine links
+  PipeWire's own library, which must come from the system, so maturin's manylinux repair (which needs patchelf) is not
+  wanted. `.ruff_cache` is in `.gitignore`.
+- **Tests changed, and why**: the tests of what was removed went with it (the PulseAudio backend and its connection guard, the
+  pw-link linker and watcher, the Python and Rust JACK clients and their timing, the Debian JACK fix, the raw-microphone
+  warnings, the Recording mix and the third-mix layouts, the recording-device switches and their question, the "Play to"
+  switch, the ☰ panel, the VST3 entry in the Effects window, the engine-rebuild offer, and the saving of the theme, skin and
+  skin-colours keys, which no window has set since 0.14). Tests that named the old devices, the old menus and sections, the
+  default output for apps on no channel (now Desktop), the channel list (now with Desktop), the buffer restart, the update
+  look's interval and the what's-new text were updated to the new behaviour; none was loosened. `test_crash_trail_and_menus.py`
+  no longer needs pulsectl, so it is no longer skipped without it. New tests cover the PipeWire system (against a pretend
+  connection and, in CI, a real PipeWire). Two tests were fixed for timing, not loosened: the real-PipeWire test now waits for the
+  defaults and buffer to come back through WirePlumber after start, as it already did after quitting, and the private
+  PipeWire it uses now has its own state folder (WirePlumber had been handing it the last run's "Sluice: Desktop" as the
+  default before Sluice started) and is waited for until it is ready; and the automatic-update window test writes this
+  version's marker, so the "What's new" notes cannot open while it waits for a background download on a busy machine. The real-PipeWire test's pretend app (pw-play) now plays a
+  WAV file of silence instead of an empty pipe: whether pw-play opens a stream for an empty pipe depends on the machine, and
+  on GitHub's it did not, the doubled-audio check, the On Air panel, the tray click, the Before Sluice can start
+  screen, the badges and the Output line, the Desktop card, the ready-built engine and putting the old one back.
+
 ## 0.14.0-beta.5
 A fifth test version of the console, from a click-everything pass over 0.14.0-beta.4: eight fixes, some polish and a little less
 work for the processor.

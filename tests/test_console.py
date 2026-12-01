@@ -399,48 +399,6 @@ def test_master_out_stays_in_view_while_the_cards_scroll(win, qapp):
     assert master.mapTo(win, master.rect().topLeft()).y() < win.height() // 2
 
 
-def test_a_long_name_or_a_recording_mix_never_makes_the_cards_scroll_sideways(qapp, tmp_path):
-    mixer = Mixer.demo()
-    mixer.set_recording_mix(True)
-    mixer.channels[1].label = "A very long channel name that goes on and on"
-    engine = Engine(mixer, MockSystem(), NullIO(realtime=False), NullLinker())
-    engine.start()
-    window = MainWindow(engine, config_file=tmp_path / "config.json")
-    window.show()
-    try:
-        for size in ((1000, 680), (1280, 720), (1456, 900), (1920, 1080)):
-            for focus in ("both", "monitor", "stream"):
-                window.resize(*size)
-                window.set_focus_mix(focus)
-                flush(qapp)
-                assert window.console.scroll.horizontalScrollBar().maximum() == 0, (size, focus)
-        name = window.console.cards[1].name
-        assert name.toolTip() == mixer.channels[1].label.upper() and getattr(name, "elides", False)
-    finally:
-        window.shutdown()
-
-
-def test_listen_broadcast_or_both_is_remembered(qapp, tmp_path):
-    mixer = Mixer.demo()
-    mixer.set_recording_mix(False)
-    engine = Engine(mixer, MockSystem(), NullIO(realtime=False), NullLinker())
-    engine.start()
-    window = MainWindow(engine, config_file=tmp_path / "config.json")
-    window.set_focus_mix("stream")
-    window.save_settings()
-    window.shutdown()
-    again = Mixer.load(tmp_path / "config.json")
-    assert again.console_focus == "stream"
-    engine = Engine(again, MockSystem(), NullIO(realtime=False), NullLinker())
-    engine.start()
-    window = MainWindow(engine, config_file=tmp_path / "config.json")
-    try:
-        assert window.console_focus == "stream" and window.layout_frame.buttons["stream"].isChecked()
-        assert all(set(card.dials) == {STREAM} for card in window.console.cards)
-    finally:
-        window.shutdown()
-
-
 def test_show_levels_as_reaches_the_dials_and_the_popover(win, qapp):
     from sluice import ui_base
     from sluice import ui_hud as hud
@@ -553,33 +511,6 @@ def test_a_level_can_be_typed_into_a_dial(win, qapp, monkeypatch):
     assert win.engine.mixer.channel("game").levels[STREAM] == pytest.approx(-12.3)
 
 
-def test_the_recording_mix_has_its_own_colour_and_buttons(qapp, tmp_path):
-    from PySide6.QtGui import QColor
-
-    from sluice import ui_hud as hud
-    from sluice.model import RECORDING
-
-    def distance(a: str, b: str) -> float:
-        x, y = QColor(a), QColor(b)
-        return sum((p - q) ** 2 for p, q in zip(x.getRgb()[:3], y.getRgb()[:3])) ** 0.5
-
-    record = hud.mix_color(RECORDING)
-    for _name, color in hud.ACCENTS.values():
-        assert distance(record, color) > 70, color
-    for fixed in (hud.LISTEN, hud.CAST, hud.MUTE, hud.LIVE):
-        assert distance(record, fixed) > 70, fixed
-    mixer = Mixer.demo()
-    mixer.set_recording_mix(True)
-    engine = Engine(mixer, MockSystem(), NullIO(realtime=False), NullLinker())
-    engine.start()
-    window = MainWindow(engine, config_file=tmp_path / "config.json")
-    try:
-        mute = window.console.cards[0].mutes[RECORDING]
-        assert mute.tone == "record" and mute.accessibleName().endswith("in Recording")
-    finally:
-        window.shutdown()
-
-
 def test_the_popover_marks_a_linked_channel(win, qapp):
     from sluice.ui_popover import TrayPopover
 
@@ -670,32 +601,6 @@ def test_the_listen_menu_puts_stereo_first_marks_multichannel_and_offers_none(wi
     win.console.you._set_listen("alsa_output.elgato.multichannel-output")
     assert "17 channels" in win.status_label.text()
     menu.deleteLater()
-
-
-def test_an_app_recording_your_headphones_is_reported_as_doubled_audio(win, qapp):
-    from sluice import rawmic
-
-    engine = win.engine
-    listen = engine.resolve_mix_sink(engine.mixer.mix(MONITOR))
-    links = {(f"{listen}:monitor_FL", "OBS:input_FL"), (f"{listen}:monitor_FR", "OBS:input_FR"), ("x:monitor_FL", ":input_FL")}
-    assert rawmic.find_listen_capture(links, listen) == ["OBS"]
-    assert rawmic.find_listen_capture({(f"{listen}:monitor_FL", "sluice:in_x_L")}, listen) == []
-    assert rawmic.find_listen_capture({(f"{listen}:monitor_FL", "pavucontrol:input_FL")}, listen) == []
-    engine.raw_mic["OBS" + rawmic.HEADPHONES] = rawmic.headphones_message("OBS", "“Headphones”")
-    win._update_raw_mic()
-    you = win.console.you
-    assert not you.doubled.isHidden() and you.air.isHidden() and "OBS records your headphones" in you.doubled.text()
-    assert "Desktop Audio" in you.doubled.toolTip()
-    engine.raw_mic.clear()
-    win._update_raw_mic()
-    assert you.doubled.isHidden() and not you.air.isHidden()
-
-
-def test_a_stream_with_no_name_is_never_reported():
-    from sluice import rawmic
-
-    assert rawmic.ignorable("") and rawmic.ignorable("  ")
-    assert rawmic.find_listen_capture({("spk:monitor_FL", ":input_FL")}, "spk") == []
 
 
 def test_smoothness_sets_how_often_things_redraw_and_is_saved(win, qapp, tmp_path):

@@ -532,24 +532,18 @@ def rollback(root: Path) -> str:
         _restore(root, previous, list(data.get("moved", [])), list(data.get("added", [])))
     except Exception as exc:
         raise UpdateError(f"Could not go back to the earlier version ({exc}).") from exc
+    from . import engine_install
+
+    put_back = engine_install.restore_saved(previous)  # 0.15.0: the engine the earlier version came with, too
+    if put_back:
+        log.info("put back the earlier audio engine: %s", put_back)
     shutil.rmtree(previous, ignore_errors=True)
     discard_staged(root)
     log.info("went back to %s", version)
     return version
 
 
-# ----------------------------------------------------------------------------- the Rust engine after an update (0.11.6)
-def engine_rebuild_offer(root: Optional[Path], installed: str, shipped: str, older: bool, which: Callable = shutil.which) -> str:
-    """After an update: a line offering to rebuild the Rust engine when this Sluice ships a newer one than the one built, or "".
-    Nothing is offered without the Sluice folder, without an engine built before (the user chose the Python one) or without Rust."""
-    if root is None or not installed or not older or not (root / "rust" / "sluice_dsp").is_dir() or which("cargo") is None:
-        return ""
-    return (
-        f"This update comes with a newer audio engine ({shipped}; yours is {installed}). Sluice works with yours, but the fixes "
-        "made since are only in the new one. Rebuilding it takes a minute or two; restart Sluice afterwards to use it."
-    )
-
-
+# ----------------------------------------------------------------------------- the audio engine (0.11.6; 0.15.0)
 def venv_for(python: str, root: Optional[Path] = None, prefix: Optional[str] = None, base: Optional[str] = None) -> Path:
     """The environment Sluice runs in, as maturin must be told it (VIRTUAL_ENV). 0.11.7: never follow the link a venv's python is
     (``.venv/bin/python`` is usually a link to ``/usr/bin/python``): following it named ``/usr``, where there is no pip."""

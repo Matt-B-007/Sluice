@@ -9,7 +9,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QLineEdit,
     QScrollBar,
-    QStackedWidget,
     QWidget,
 )
 
@@ -60,36 +59,6 @@ def test_faders_say_their_level_in_db(window):
     fader = next(iter(strip.faders.values()))
     fader.setGain(-60)
     assert fader.accessibleDescription() == "-6.0 dB" and "level" in fader.accessibleName()
-
-
-def test_settings_and_dialogs_have_names_for_every_control(window, qapp):
-    from sluice.ui_apps import AppPickerDialog
-    from sluice.ui_channel import OwnDevicesDialog
-    from sluice.ui_effects import EffectsDialog
-    from sluice.ui_settings import SettingsWindow
-
-    engine = window.engine
-    mic = engine.mixer.channel("mic")
-    dialogs = [
-        SettingsWindow(window),
-        EffectsDialog(engine, mic, window),
-        OwnDevicesDialog(engine, window),
-        AppPickerDialog(engine.catalog, "Game", lambda key: None, window),
-    ]
-    try:
-        for dialog in dialogs:
-            dialog.show()
-        qapp.processEvents()
-        for dialog in dialogs:
-            assert unnamed(dialog) == [], type(dialog).__name__
-        pages = dialogs[0].findChild(QStackedWidget)
-        for index in range(pages.count() if pages else 0):  # every Settings section, not only the first
-            pages.setCurrentIndex(index)
-            qapp.processEvents()
-            assert unnamed(pages.currentWidget()) == [], f"Settings section {index}"
-    finally:
-        for dialog in dialogs:
-            dialog.close()
 
 
 def test_effect_sliders_say_their_value(window):

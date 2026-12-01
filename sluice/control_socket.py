@@ -460,7 +460,7 @@ def build_parser():
     state(p)
     p = sub.add_parser("hear-broadcast", help="play the Broadcast mix in your own output, to check what the audience hears")
     state(p)
-    p = sub.add_parser("mic-mute", help="silence (or restore) every microphone, in all mixes and in Sluice (Mic) too")
+    p = sub.add_parser("mic-mute", help="silence (or restore) every microphone, in all mixes and in Sluice: Mic too")
     state(p)
     p = sub.add_parser("assign", help="send an app to a channel (or 'none' to release it)")
     p.add_argument("app")

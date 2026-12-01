@@ -54,12 +54,38 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "$TAG" -m "Sluice ${TAG#v}"
           git push origin "$TAG"
+      # 0.15.0: the audio engine (Sluice's own PipeWire connection) is built here and put in the zip under engine/, so nobody
+      # needs Rust or clang to install Sluice. x86_64 only for now; another CPU builds it from rust/ (install.sh says how).
+      - name: What the audio engine is built with (libpipewire-0.3-dev, clang)
+        run: sudo apt-get update -q && sudo apt-get install -y libpipewire-0.3-dev libspa-0.2-dev clang
+      - name: Install the pinned Rust toolchain (rust/sluice_dsp/rust-toolchain.toml)
+        run: |
+          version="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust/sluice_dsp/rust-toolchain.toml)"
+          rustup toolchain install "$version" --profile minimal
+      - name: Build the audio engine (x86_64)
+        run: |
+          . scripts/tool-versions
+          pip install "maturin==$MATURIN_VERSION"
+          (cd rust/sluice_dsp && maturin build --release --compatibility linux -o "$GITHUB_WORKSPACE/engine")
+          ls engine/sluice_dsp-*-linux_x86_64.whl
+          # the engine must say the version this Sluice expects (sluice/engine_install.py), or the release stops here
+          python - <<'PY'
+          import glob, re
+          from pathlib import Path
+          wanted = re.search(r'ENGINE_VERSION = "([^"]+)"', Path("sluice/engine_install.py").read_text()).group(1)
+          (wheel,) = glob.glob("engine/sluice_dsp-*.whl")
+          assert Path(wheel).name.split("-")[1] == wanted, (wheel, wanted)
+          PY
       - name: Build
         run: |
           pip install build
           python -m build
           mkdir -p out
           git archive --prefix=sluice/ -o "out/sluice-${TAG}.zip" HEAD
+          # 0.15.0: the engine built above goes in as sluice/engine/<wheel>
+          mkdir -p stage/sluice
+          cp -r engine stage/sluice/
+          (cd stage && zip -qr "../out/sluice-${TAG}.zip" sluice/engine)
           # The in-app updater downloads this file next to the zip and refuses a zip that does not match it.
           (cd out && sha256sum "sluice-${TAG}.zip" > "sluice-${TAG}.zip.sha256")
           # 0.13.1: one list of every file's checksum (the House Standard's SHA256SUMS); both lists are signed below
@@ -110,6 +136,7 @@ jobs:
           subject-path: |
             out/*.zip
             dist/*
+            engine/*.whl
       - name: Release notes from the changelog
         run: |
           v="${TAG#v}"

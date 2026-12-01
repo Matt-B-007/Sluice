@@ -26,8 +26,6 @@ def make(
     mixer.skin, mixer.layout, mixer.theme = skin, layout, theme
     mixer.skin_colors = skin_colors  # (these tests look at the Tile's own colours; 0.13.1 turned them off by default)
     mixer.hints_seen.append("firstrun")
-    if recording:
-        mixer.set_recording_mix(True)
     if setup is not None:
         setup(mixer)
     engine = Engine(mixer, MockSystem(), NullIO(realtime=False), NullLinker())

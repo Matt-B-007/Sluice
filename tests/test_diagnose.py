@@ -6,8 +6,8 @@ from sluice.__main__ import main
 def test_report_lists_every_check_and_never_raises():
     results = diagnose.run_checks()
     names = [name for name, _, _ in results]
-    assert "pedalboard" in names
-    assert "pw-link" in names
+    assert "Audio parts" in names and "PipeWire" in names and "WirePlumber" in names  # 0.15.0: no JACK, pw-link or pedalboard
+    assert "Sound card inputs" in names
     assert all(isinstance(ok, bool) and isinstance(detail, str) and detail for _, ok, detail in results)
     text, ok = diagnose.report()
     assert text.count("\n") == len(results) - 1
@@ -18,9 +18,9 @@ def test_a_crashing_check_is_reported_as_a_failure(monkeypatch):
     def boom():
         raise RuntimeError("kaput")
 
-    monkeypatch.setattr(diagnose, "_pulse", boom)
+    monkeypatch.setattr(diagnose, "_cards", boom)
     results = {name: (ok, detail) for name, ok, detail in diagnose.run_checks()}
-    ok, detail = results["PipeWire's PulseAudio service (pipewire-pulse)"]
+    ok, detail = results["Sound card inputs"]
     assert not ok and "kaput" in detail
 
 
@@ -28,7 +28,7 @@ def test_diagnose_command_prints_and_returns_a_status_code(capsys, tmp_path, mon
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     code = main(["--diagnose"])
     out = capsys.readouterr().out
-    assert "pedalboard" in out
+    assert "PipeWire" in out and "Audio parts" in out
     assert code in (0, 1)
 
 

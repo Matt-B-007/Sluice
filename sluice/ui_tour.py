@@ -23,9 +23,9 @@ STEPS = (
     ),
     (
         "Sluice in OBS",
-        "In OBS, record “Sluice (Broadcast) for OBS” for the whole mix, or one channel at a time "
-        "(“Sluice (Game) for OBS”); use “Sluice (Mic)” as your microphone. The devices apps play into are "
-        "hidden there, so they cannot be picked by mistake.",
+        "In OBS, add an Audio Input Capture with “Sluice: Broadcast” for the whole mix, or one channel at a time "
+        "(“Sluice: Game”). Sluice: Mic is your default microphone, with its effects, for Discord and games. "
+        "Settings › Streaming lists them all.",
         None,
     ),
     (
@@ -35,9 +35,9 @@ STEPS = (
         "microphone",
     ),
     (
-        "Playing now",
-        "The Playing now button at the top, and the Add channel card, show every app making sound, including any not on a channel "
-        "yet: click one to put it on a channel.",
+        "Desktop and your apps",
+        "Every app plays on the Desktop channel until you put it on a channel of its own. The Add channel card shows the apps "
+        "making sound: click one to put it on a channel.",
         None,
     ),
 )

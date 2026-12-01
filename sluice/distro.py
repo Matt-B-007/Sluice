@@ -12,8 +12,6 @@ PACKAGES = {
         "pipewire": "pipewire",
         "pulse": "pipewire-pulse",
         "session": "wireplumber",
-        "jack": "pipewire-jack",
-        "pwlink": "pipewire",
         "pactl": "libpulse",
         "libpulse": "libpulse",
         "xcb": "xcb-util-cursor",
@@ -24,14 +22,14 @@ PACKAGES = {
         "layershell": "layer-shell-qt",
         "kconfig": "kconfig",
         "rust": "rust",
+        "clang": "clang",  # 0.15.0: only to build the engine yourself (releases carry it ready-made)
+        "pwdev": "pipewire",
         "tray": "gnome-shell-extension-appindicator",
     },
     "debian": {
         "pipewire": "pipewire",
         "pulse": "pipewire-pulse",
         "session": "wireplumber",
-        "jack": "pipewire-jack",
-        "pwlink": "pipewire-bin",
         "pactl": "pulseaudio-utils",
         "libpulse": "libpulse0",
         "xcb": "libxcb-cursor0",
@@ -42,14 +40,14 @@ PACKAGES = {
         "layershell": "liblayershellqtinterface6",
         "kconfig": "libkf6config-bin",
         "rust": "cargo",
+        "clang": "clang",  # 0.15.0: only to build the engine yourself (releases carry it ready-made)
+        "pwdev": "libpipewire-0.3-dev",
         "tray": "gnome-shell-extension-appindicator",
     },
     "fedora": {
         "pipewire": "pipewire",
         "pulse": "pipewire-pulseaudio",
         "session": "wireplumber",
-        "jack": "pipewire-jack-audio-connection-kit",
-        "pwlink": "pipewire-utils",
         "pactl": "pulseaudio-utils",
         "libpulse": "pulseaudio-libs",
         "xcb": "xcb-util-cursor",
@@ -60,14 +58,14 @@ PACKAGES = {
         "layershell": "layer-shell-qt",
         "kconfig": "kf6-kconfig",
         "rust": "cargo",
+        "clang": "clang",  # 0.15.0: only to build the engine yourself (releases carry it ready-made)
+        "pwdev": "pipewire-devel",
         "tray": "gnome-shell-extension-appindicator",
     },
     "suse": {
         "pipewire": "pipewire",
         "pulse": "pipewire-pulseaudio",
         "session": "wireplumber",
-        "jack": "pipewire-libjack-0_3",
-        "pwlink": "pipewire-tools",
         "pactl": "pulseaudio-utils",
         "libpulse": "libpulse0",
         "xcb": "libxcb-cursor0",
@@ -78,14 +76,14 @@ PACKAGES = {
         "layershell": "libLayerShellQtInterface6",
         "kconfig": "kf6-kconfig",
         "rust": "cargo",
+        "clang": "clang",  # 0.15.0: only to build the engine yourself (releases carry it ready-made)
+        "pwdev": "pipewire-devel",
         "tray": "gnome-shell-extension-appindicator",
     },
     "void": {
         "pipewire": "pipewire",
         "pulse": "",
         "session": "wireplumber",
-        "jack": "libjack-pipewire",
-        "pwlink": "pipewire",
         "pactl": "pulseaudio-utils",
         "libpulse": "libpulseaudio",
         "xcb": "xcb-util-cursor",
@@ -96,6 +94,8 @@ PACKAGES = {
         "layershell": "layer-shell-qt",
         "kconfig": "kf6-kconfig",
         "rust": "cargo",
+        "clang": "clang",  # 0.15.0: only to build the engine yourself (releases carry it ready-made)
+        "pwdev": "pipewire-devel",
         "tray": "",
     },
 }
@@ -169,7 +169,8 @@ def install_hint(purposes: list, os_release: Optional[dict] = None) -> str:
     return INSTALLERS[fam].format(packages=" ".join(names))
 
 
-ALL_NEEDS = ["python", "venv", "pipewire", "pulse", "session", "jack", "pwlink", "pactl", "libpulse", "xcb", "gl"]
+# 0.15.0: PipeWire, its PulseAudio service (your apps use it) and WirePlumber; no JACK library, pw-link or libpulse any more
+ALL_NEEDS = ["python", "venv", "pipewire", "pulse", "session", "xcb", "gl"]
 
 
 def main(argv: Optional[list] = None) -> int:

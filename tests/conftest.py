@@ -16,6 +16,9 @@ import tempfile
 from pathlib import Path
 
 SEALED = Path(tempfile.mkdtemp(prefix="sluice-tests-"))
+# 0.15.0: SLUICE_REAL_PIPEWIRE=1 (CI, a test machine) lets tests/test_real_pipewire.py reach the real PipeWire: the runtime
+# folder and the PipeWire tools stay. Everything else is sealed off as always.
+REAL_PIPEWIRE = os.environ.get("SLUICE_REAL_PIPEWIRE") == "1"
 for _name, _sub in (
     ("HOME", "home"),
     ("XDG_CONFIG_HOME", "home/.config"),
@@ -24,6 +27,9 @@ for _name, _sub in (
     ("XDG_CACHE_HOME", "home/.cache"),
     ("XDG_RUNTIME_DIR", "run"),
 ):
+    if REAL_PIPEWIRE and _name == "XDG_RUNTIME_DIR":
+        (SEALED / _sub).mkdir(parents=True, exist_ok=True)
+        continue
     (SEALED / _sub).mkdir(parents=True, exist_ok=True)
     os.environ[_name] = str(SEALED / _sub)
 os.chmod(SEALED / "run", 0o700)
@@ -42,15 +48,16 @@ AUDIO_TOOLS = (
     "pacmd",
     "jack_lsp",
 )
-for _tool in AUDIO_TOOLS:
+for _tool in () if REAL_PIPEWIRE else AUDIO_TOOLS:
     _stub = _STUBS / _tool
     _stub.write_text(
         f"#!/bin/sh\necho '{_tool}: blocked in the tests (they must not touch the real audio system)' >&2\nexit 127\n"
     )
     _stub.chmod(_stub.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 os.environ["PATH"] = f"{_STUBS}{os.pathsep}{os.environ.get('PATH', '')}"
-os.environ["PULSE_SERVER"] = f"unix:{SEALED / 'run' / 'no-pulse-server'}"
-os.environ["PIPEWIRE_REMOTE"] = str(SEALED / "run" / "no-pipewire")
+if not REAL_PIPEWIRE:
+    os.environ["PULSE_SERVER"] = f"unix:{SEALED / 'run' / 'no-pulse-server'}"
+    os.environ["PIPEWIRE_REMOTE"] = str(SEALED / "run" / "no-pipewire")
 os.environ["USER"] = os.environ["LOGNAME"] = "sluicetester"  # the same user name on every computer
 os.environ.pop("DISPLAY", None)
 os.environ.pop("WAYLAND_DISPLAY", None)

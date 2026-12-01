@@ -34,13 +34,9 @@ def commands(window) -> list:
                 seen.add(label)
                 found.append((label, action.trigger))
 
-    # 0.13.1-beta.3: the "Play to" switch is found too
-    # ...and a command is named for what it does, not for a File, Mixer or Window menu that has not been on screen since 0.12.0
+    # a command is named for what it does, not for a File, Mixer or Window menu that has not been on screen since 0.12.0
     for menu in getattr(window, "action_groups", []):
         walk(menu, "")
-    extra = getattr(window, "play_to_action", None)
-    if extra is not None:
-        found.append((plain(extra.text()), extra.trigger))
     engine = window.engine
     for channel in engine.mixer.channels:
         found.append((f"Effects on {channel.label}", partial(_effects, window, channel.id)))

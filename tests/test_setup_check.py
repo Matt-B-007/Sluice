@@ -14,8 +14,9 @@ FAMILIES = ("arch", "debian", "fedora", "suse", "void")
 
 
 def test_every_part_says_what_it_is_for_and_the_needed_ones_are_the_audio_ones():
-    assert [p.key for p in PARTS if p.required] == ["pulse", "jack", "pwlink"]
-    assert {"layershell", "kconfig", "rust", "pedalboard", "tray"} <= {p.key for p in PARTS if not p.required}
+    # 0.15.0: Sluice's own engine talks to PipeWire (no JACK, pw-link or PulseAudio parts; no optional Rust or pedalboard)
+    assert [p.key for p in PARTS if p.required] == ["engine", "pipewire", "wireplumber"]
+    assert {"layershell", "kconfig", "tray"} <= {p.key for p in PARTS if not p.required}
     assert "kwindowsystem" not in {p.key for p in PARTS}  # 0.13.1: it only blurred the retired Glass skin
     for part in PARTS:
         assert part.purpose.endswith(".") and part.check is not None
@@ -104,14 +105,10 @@ def test_install_sh_prints_the_optional_parts(capsys, monkeypatch):
     assert "sluice.setup_check optional" in install
 
 
-def test_the_rust_part_says_how_to_get_the_faster_engine(monkeypatch):
-    from sluice import spectral
-
-    monkeypatch.delenv("SLUICE_NO_RUST", raising=False)
-    monkeypatch.setattr(spectral, "RUST_VERSION", "0.9.6")
-    assert setup_check.check(BY_KEY["rust"]).missing and "rebuild" in setup_check.check(BY_KEY["rust"]).reason
-    monkeypatch.setattr(spectral, "RUST_VERSION", spectral.RUST_EXPECTED)
-    assert setup_check.check(BY_KEY["rust"]).ok
+def test_a_missing_engine_says_how_to_put_it_in(monkeypatch):
+    monkeypatch.setattr(setup_check, "_probe", lambda: {"engine": "No module named 'sluice_dsp'"})
+    result = setup_check.check(BY_KEY["engine"])
+    assert result.missing and "sluice.engine_install" in result.command
 
 
 # ----------------------------------------------------------------------------- the Settings section
@@ -136,7 +133,7 @@ def test_settings_shows_each_part_with_its_state_and_a_copy_button_for_the_comma
         setup_check,
         "PARTS",
         (
-            fake("need", required=True, reason="no server", needs=("jack",)),
+            fake("need", required=True, reason="no server", needs=("session",)),
             fake("opt", ok=True, reason="fine"),
             fake("kde", applies=False),
         ),
@@ -150,11 +147,11 @@ def test_settings_shows_each_part_with_its_state_and_a_copy_button_for_the_comma
         assert settings.setup_results  # checked as the section opened
         assert "needs 1 more part" in settings.setup_summary.text()
         command, copy = settings.setup_commands["need"]
-        assert command.text() == "sudo apt install pipewire-jack" and list(settings.setup_commands) == ["need"]
+        assert command.text() == "sudo apt install wireplumber" and list(settings.setup_commands) == ["need"]
         copy.click()
         from PySide6.QtGui import QGuiApplication
 
-        assert QGuiApplication.clipboard().text() == "sudo apt install pipewire-jack" and copy.text() == "Copied"
+        assert QGuiApplication.clipboard().text() == "sudo apt install wireplumber" and copy.text() == "Copied"
         states = {label.objectName() for label in settings.pages.currentWidget().findChildren(type(command))}
         assert {"setupneeded", "setupok", "setupidle"} <= states
         monkeypatch.setattr(setup_check, "PARTS", (fake("need", required=True, ok=True, reason="here"),))

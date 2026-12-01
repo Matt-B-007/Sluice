@@ -77,6 +77,28 @@ def write_marker(config_file: Path, version: str) -> None:
         pass  # not being able to remember only means the notes may show once more
 
 
+# 0.15.0: the one-time "What's new in 0.15" screen, for everyone coming from 0.14 or older (the changelog's full list is long; this
+# is what changes for you). Help › What's new still shows the full notes of the version you have.
+BIG_STEP = "0.15.0-beta.1"
+HIGHLIGHTS_015 = """Sluice now talks to PipeWire itself. Your apps, devices and settings came along; a few things look different.
+
+**Your devices have new names.** Everything Sluice makes starts with "Sluice:". Sluice: Desktop is your default output and
+Sluice: Mic your default microphone, so every app goes through Sluice. In OBS, Sluice: Broadcast is your stream mix, and
+each channel has its own device (Sluice: Game, Sluice: Chat). OBS scenes made with 0.14 keep working.
+
+**Apps no longer go silent.** Chrome, Discord and others could start on a hidden device and play into nothing. Sluice now
+keeps WirePlumber from remembering those devices while it runs, and puts its memory back when it quits.
+
+**Simpler.** The Recording mix, the recording-device switches and the old warnings are gone: one check tells you if OBS
+records some audio twice. The audio buffer changes at once, no restart. File, Settings and Help are at the top left.
+
+**The tray icon opens the On Air panel** (or the window: your choice in Settings › General), and you can drag the panel
+where you want it.
+
+If something is wrong, File › Restore earlier settings has the copy made just before this update, and Settings › Updates
+can take you back to 0.14."""
+
+
 def what_to_show(config_file_existed: bool, marker: str, current: str, notes: Optional[dict] = None) -> str:
     """The Markdown to show at start-up after an update, or "" for nothing.
     A brand-new install (no settings yet) and a start on the same version show nothing."""
@@ -86,4 +108,6 @@ def what_to_show(config_file_existed: bool, marker: str, current: str, notes: Op
         if not config_file_existed:
             return ""  # first ever start: nothing has changed for this person
         marker = FIRST_PUBLIC  # settings exist but no record: they come from the first public version
+    if version_key(marker) < version_key(BIG_STEP) <= version_key(current):
+        return HIGHLIGHTS_015
     return since(marker, current, notes)

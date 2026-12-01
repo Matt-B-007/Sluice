@@ -38,24 +38,20 @@ def peak(io, key="stream", blocks=3):
 # ------------------------------------------------------------------ virtual devices
 def test_start_creates_a_sink_per_channel_and_the_stream_mix(rig):
     system, *_ = rig
-    ids = [
-        "mic",
-        "browser",
-        "game",
-        "chat",
-        "music",
-        "system",
-    ]  # 0.12.6: every channel has its own recording device from the start
-    assert set(system.null_sinks) == {f"sluice_ch_{i}" for i in ids} | {f"sluice_solo_{i}" for i in ids} | {"sluice_stream"}
+    ids = ["mic", "browser", "game", "chat", "music", "system"]  # every channel has its own recording device
+    # 0.15.0: the Desktop channel's input is "Sluice: Desktop", the default output (it has no device of its own for OBS)
+    assert set(system.null_sinks) == (
+        {f"sluice_ch_{i}" for i in ids} | {f"sluice_solo_{i}" for i in ids} | {"sluice_stream", "sluice_desktop"}
+    )
     assert system.null_sinks["sluice_stream"][1] is True  # also exposed as a microphone
     assert system.null_sinks["sluice_ch_game"][1] is False
 
 
 def test_ports_match_channels_and_mixes(rig):
     _, io, _, _ = rig
-    assert io.channel_ids == ["mic", "browser", "game", "chat", "music", "system"]
-    # 0.12.6: every channel has its own recording device from the start (only the Mic's before)
-    assert io.mix_ids == [MONITOR, STREAM] + [f"solo_{i}" for i in io.channel_ids]
+    assert io.channel_ids == ["mic", "desktop", "browser", "game", "chat", "music", "system"]
+    # every channel but Desktop has its own recording device from the start
+    assert io.mix_ids == [MONITOR, STREAM] + [f"solo_{i}" for i in io.channel_ids if i != "desktop"]
 
 
 # ------------------------------------------------------------------------ apps
@@ -66,7 +62,7 @@ def test_assigned_apps_are_moved_onto_their_channel_sink(rig):
     assert sinks["vlc"] == "sluice_ch_music"
     assert sinks["discord"] == "sluice_ch_chat"
     assert sinks["gamelauncher"] == "sluice_ch_game"
-    assert sinks["firefox"] == system.sinks[0].name  # unassigned apps are left alone
+    assert sinks["firefox"] == "sluice_desktop"  # 0.15.0: an app on no channel plays into the Desktop channel
 
 
 def test_assigning_an_app_moves_it_immediately(rig):
@@ -80,7 +76,7 @@ def test_assigning_an_app_moves_it_immediately(rig):
 def test_unassigning_sends_the_app_back_to_the_default_device(rig):
     system, _, _, engine = rig
     engine.assign_app("spotify", None)
-    assert {s.key: s.sink for s in system.streams}["spotify"] == system.default_snk
+    assert {s.key: s.sink for s in system.streams}["spotify"] == "sluice_desktop"  # 0.15.0: the Desktop channel
 
 
 def test_a_new_stream_of_an_assigned_app_is_picked_up_by_tick(rig):
@@ -124,14 +120,16 @@ def test_remove_channel_returns_its_apps_and_cleans_up(rig):
     io.process_once(N)  # the audio thread picks up the change at the start of the next block
     assert not [link for link in linker.links if "music" in link[0] or "music" in link[1]]
     sinks = {s.key: s.sink for s in system.streams}
-    assert sinks["spotify"] == system.default_snk and sinks["vlc"] == system.default_snk
+    assert sinks["spotify"] == "sluice_desktop" and sinks["vlc"] == "sluice_desktop"  # 0.15.0: back on Desktop
     assert "music" not in engine.graph.channels
 
 
-def test_rename_recreates_the_sink_with_the_new_name(rig):
+def test_rename_renames_the_channels_own_device_and_leaves_its_input_alone(rig):
+    """0.15.0: only "Sluice: Games" (what OBS records) carries the name; the hidden input the apps play into keeps going."""
     system, _, _, engine = rig
     engine.rename_channel("game", "Games")
-    assert system.null_sinks["sluice_ch_game"][0] == "Play to Sluice (Games)"
+    assert system.null_sinks["sluice_solo_game"][0] == "Sluice: Games"
+    assert system.null_sinks["sluice_ch_game"][0] == "Play to Sluice (Game)"
     assert engine.mixer.channel("game").label == "Games"
     assert {s.key: s.sink for s in system.streams}["gamelauncher"] == "sluice_ch_game"
 
@@ -535,60 +533,24 @@ def test_changing_an_output_is_logged_and_multichannel_ones_warn(rig, caplog):
 
 
 # --------------------------------------------------------- a channel as its own recording device
-def test_a_channel_can_be_its_own_recording_device(rig):
-    system, io, linker, engine = rig
-    engine.set_separate("music", False)  # 0.12.6: on from the start now; turned off first to see it come on
-    engine.set_separate("game", False)  # (and Game's off, as the old default, for the "no game in it" check below)
-    assert "sluice_solo_music" not in system.null_sinks and not any("solo_music" in out for out, _ in linker.links)
-    engine.set_separate("music", True)
-    assert system.null_sinks["sluice_solo_music"] == ("Sluice (Music) for OBS", True)  # also offered as a microphone
-    assert any(out == "sluice:out_solo_music_L" and inp.startswith("sluice_solo_music:") for out, inp in linker.links)
-    assert "solo_music" in io.mix_ids  # the audio client has ports for it
-    engine.set_level("music", "stream", 0.0)  # (0.12.4: the own output follows the Broadcast fader, -18 dB in the demo)
-    silence_except(io, engine, music=0.3, game=0.1)
-    out = None
-    for _ in range(3):
-        out = io.process_once(N)
-    assert float(np.abs(out["solo_music"]).max()) == pytest.approx(0.3, abs=1e-3)  # just the music: no game in it
-    assert "solo_game" not in out
-
-    engine.set_mute("music", "monitor", True)  # Listen's fader and mute never touch the own output
-    for _ in range(3):
-        out = io.process_once(N)
-    assert float(np.abs(out["solo_music"]).max()) == pytest.approx(0.3, abs=1e-3)
-    engine.set_level("music", "stream", -60.0)  # 0.12.4: an app channel's own output follows its Broadcast fader and mute
-    engine.set_mute("music", "stream", True)
-    for _ in range(3):
-        out = io.process_once(N)
-    assert float(np.abs(out["solo_music"]).max()) < 1e-4
-    assert float(np.abs(out["stream"]).max()) < 0.2  # as the Broadcast mix lost the music
-    engine.set_devices_follow_broadcast(False)  # turned off: full level whatever the faders do (the old behaviour)
-    for _ in range(3):
-        out = io.process_once(N)
-    assert float(np.abs(out["solo_music"]).max()) == pytest.approx(0.3, abs=1e-3)
-
-    engine.set_separate("music", False)
-    assert "sluice_solo_music" not in system.null_sinks
-    assert "solo_music" not in io.process_once(N)
-    assert not any("solo_music" in out for out, _ in linker.links)
-
-
 def test_own_output_follows_the_channels_effects_and_rename_and_removal(rig):
     system, io, linker, engine = rig
     engine.set_separate("mic", True)
     engine.set_effect_bypass("mic", engine.mixer.channel("mic").effects[0].id, False)
     engine.rename_channel("mic", "Voice")
-    assert system.null_sinks["sluice_solo_mic"][0] == "Sluice (Voice) for OBS"
+    assert system.null_sinks["sluice_solo_mic"][0] == "Sluice: Voice"
     engine.remove_channel("mic")
     assert "sluice_solo_mic" not in system.null_sinks and "sluice_ch_mic" not in system.null_sinks
 
 
-def test_own_output_is_saved_and_restored(rig, tmp_path):
+def test_every_channel_has_its_own_device_after_loading_even_one_turned_off_before(rig, tmp_path):
+    """0.15.0: there is no switch any more: a channel 0.14 had without its own device gets one (Desktop never has one)."""
     _, _, _, engine = rig
     engine.set_separate("music", False)
     engine.save_config(tmp_path / "c.json")
-    assert Mixer.load(tmp_path / "c.json").channel("game").separate is True
-    assert Mixer.load(tmp_path / "c.json").channel("music").separate is False
+    loaded = Mixer.load(tmp_path / "c.json")
+    assert loaded.channel("game").separate is True and loaded.channel("music").separate is True
+    assert loaded.channel("desktop").separate is False
 
 
 def test_connections_are_rechecked_every_few_seconds_not_every_tick(rig, monkeypatch):
@@ -669,10 +631,10 @@ def test_the_mic_channel_follows_a_new_system_default_microphone(rig):
 
 def test_the_mic_has_its_own_recording_device_with_its_effects_from_the_start():
     mixer = Mixer.default()
-    assert all(c.separate for c in mixer.channels)  # 0.12.6: every channel, not only the Mic
-    assert mixer.channel("mic").solo_description == "Sluice (Mic)"  # what OBS, Discord and games list as a microphone
-    assert mixer.channel("mic").description == "Play to Sluice (Mic)"  # the output apps play into: a different name
-    assert mixer.mix(STREAM).source_description == "Sluice (Broadcast)"
+    assert all(c.separate for c in mixer.channels if c.id != "desktop")  # every channel, not only the Mic (not Desktop)
+    assert mixer.channel("mic").solo_description == "Sluice: Mic"  # 0.15.0: the default microphone (Discord, games, OBS)
+    assert mixer.channel("mic").description == "Play to Sluice (Mic)"  # the hidden input apps play into: a different name
+    assert mixer.mix(STREAM).source_description == "Sluice: Broadcast"
 
 
 def test_a_real_audio_backend_is_never_taken_for_demo_mode():

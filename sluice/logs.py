@@ -325,7 +325,7 @@ def log_session_header(session: bool = True) -> None:
         log.info("python %s on %s", platform.python_version(), platform.platform())
         from importlib import metadata
 
-        for package in ("PySide6", "pedalboard", "JACK-Client", "numpy", "pulsectl"):
+        for package in ("PySide6", "numpy", "pedalboard", "sluice-dsp"):
             names = ("PySide6", "PySide6-Essentials") if package == "PySide6" else (package,)
             for name in names:
                 try:

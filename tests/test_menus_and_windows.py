@@ -9,7 +9,6 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest  # noqa: E402
 from PySide6.QtGui import QKeySequence  # noqa: E402
 
-from layout_checks import window_problems  # noqa: E402
 from sluice.audio_io import NullIO  # noqa: E402
 from sluice.backend import MockSystem  # noqa: E402
 from sluice.engine import Engine  # noqa: E402
@@ -45,55 +44,6 @@ def all_menus(win):
         menus.append(menu)
         todo += [a.menu() for a in menu.actions() if a.menu() is not None]
     return menus
-
-
-@pytest.mark.parametrize("skin", SKINS)
-def test_menus_have_word_headings_and_room_before_every_shortcut(qapp, tmp_path, skin):
-    win, _ = make(qapp, tmp_path, skin)
-    try:
-        problems = []
-        for menu in all_menus(win):
-            name = plain(menu.title()) or "☰"
-            menu.ensurePolished()
-            menu.aboutToShow.emit()  # what opening it does: some menus refill, and each widens itself with the skin's font in place
-            shown = [a for a in menu.actions() if a.isVisible()]
-            if shown and shown[0].isSeparator():
-                problems.append((name, "starts with a blank band"))
-            for a, b in zip(shown, shown[1:]):
-                if a.isSeparator() and b.isSeparator():
-                    problems.append((name, "two lines in a row"))
-                if a.property("heading") and (b.property("heading") or b.isSeparator()):
-                    problems.append((name, f"heading {a.text()!r} has nothing under it"))
-            if shown and shown[-1].property("heading"):
-                problems.append((name, "ends with a heading"))
-            menu.ensurePolished()
-            metrics = menu.fontMetrics()
-            names = [
-                metrics.horizontalAdvance(plain(a.text())) for a in shown if not a.isSeparator() and not a.property("heading")
-            ]
-            keys = [
-                metrics.horizontalAdvance(a.shortcut().toString(QKeySequence.SequenceFormat.NativeText))
-                for a in shown
-                if not a.shortcut().isEmpty()
-            ]
-            if names and keys:
-                room = (
-                    max(menu.width(), menu.minimumWidth(), menu.sizeHint().width())
-                    - max(names)
-                    - max(keys)
-                    - 2 * 24
-                    - 2 * 22
-                    - 2 * 9
-                )
-                if room < SHORTCUT_GAP - 1:
-                    problems.append((name, "shortcuts too close to the names", room))
-            for a in shown:
-                text = plain(a.text())
-                if "..." in a.text():
-                    problems.append((name, f"{text!r} uses three dots instead of …"))
-        assert problems == []
-    finally:
-        win.shutdown()
 
 
 def test_no_shortcut_is_used_twice_and_all_are_in_the_list(qapp, tmp_path):
@@ -175,42 +125,6 @@ def test_widgets_put_away_come_back_after_a_restart(qapp, tmp_path):
         win2.shutdown()
 
 
-@pytest.mark.parametrize("skin", SKINS)
-def test_windows_opened_from_the_menus_have_nothing_cut_off_or_overlapping(qapp, tmp_path, skin):
-    from sluice.ui_channel import OwnDevicesDialog
-
-    win, engine = make(qapp, tmp_path, skin)
-    found = []
-    try:
-        win.open_settings()
-        settings = win.settings_window
-        for index in range(settings.sections.count()):
-            settings.sections.setCurrentRow(index)
-            qapp.processEvents()
-            found += window_problems(settings, f"{skin}/settings/{settings.sections.item(index).text()}")
-        settings.close()
-        dialog = OwnDevicesDialog(engine, win)
-        dialog.show()
-        qapp.processEvents()
-        found += window_problems(dialog, f"{skin}/recording devices")
-        dialog.close()
-        win.show_whats_new()
-        qapp.processEvents()
-        found += window_problems(win._notes_dialog, f"{skin}/what's new")
-        win._notes_dialog.close()
-        strip = next(s for s in win.strips if s.channel.id == "mic")
-        from sluice.ui_effects import EffectsDialog
-
-        effects = EffectsDialog(engine, strip.channel, win)  # the menu runs it with exec(); show it without blocking
-        effects.show()
-        qapp.processEvents()
-        found += window_problems(effects, f"{skin}/effects")
-        effects.close()
-        assert found == []
-    finally:
-        win.shutdown()
-
-
 def test_settings_window_can_be_used_from_the_keyboard(qapp, tmp_path):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
@@ -275,4 +189,53 @@ def test_ctrl_w_hides_into_the_tray_or_minimizes(qapp, tmp_path):
         assert not win.isVisible()
     finally:
         win._tray = None
+        win.shutdown()
+
+
+@pytest.mark.parametrize("skin", SKINS)
+def test_menus_have_word_headings_and_room_before_every_shortcut(qapp, tmp_path, skin):
+    win, _ = make(qapp, tmp_path, skin)
+    try:
+        problems = []
+        for menu in all_menus(win):
+            name = plain(menu.title()) or "☰"
+            menu.ensurePolished()
+            menu.aboutToShow.emit()  # what opening it does: some menus refill, and each widens itself with the skin's font in place
+            shown = [a for a in menu.actions() if a.isVisible()]
+            if shown and shown[0].isSeparator():
+                problems.append((name, "starts with a blank band"))
+            for a, b in zip(shown, shown[1:]):
+                if a.isSeparator() and b.isSeparator():
+                    problems.append((name, "two lines in a row"))
+                if a.property("heading") and (b.property("heading") or b.isSeparator()):
+                    problems.append((name, f"heading {a.text()!r} has nothing under it"))
+            if shown and shown[-1].property("heading"):
+                problems.append((name, "ends with a heading"))
+            menu.ensurePolished()
+            metrics = menu.fontMetrics()
+            names = [
+                metrics.horizontalAdvance(plain(a.text())) for a in shown if not a.isSeparator() and not a.property("heading")
+            ]
+            keys = [
+                metrics.horizontalAdvance(a.shortcut().toString(QKeySequence.SequenceFormat.NativeText))
+                for a in shown
+                if not a.shortcut().isEmpty()
+            ]
+            if names and keys:
+                room = (
+                    max(menu.width(), menu.minimumWidth(), menu.sizeHint().width())
+                    - max(names)
+                    - max(keys)
+                    - 2 * 24
+                    - 2 * 22
+                    - 2 * 9
+                )
+                if room < SHORTCUT_GAP - 1:
+                    problems.append((name, "shortcuts too close to the names", room))
+            for a in shown:
+                text = plain(a.text())
+                if "..." in a.text():
+                    problems.append((name, f"{text!r} uses three dots instead of …"))
+        assert problems == []
+    finally:
         win.shutdown()

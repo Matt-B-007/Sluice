@@ -7,6 +7,7 @@
 #   bash scripts/check.sh                       all sections, in this order: shell, python, rust, tests
 #   bash scripts/check.sh shell python          only those sections
 #   TAG=v1.2.3 bash scripts/check.sh release    the release workflow's extra check: the tag matches the version files
+#   bash scripts/check.sh pipewire              0.15.0: Sluice against a private PipeWire it starts (CI; never a desktop's)
 #
 # First it looks for every tool the chosen sections need, and lists each missing one with the command that installs it.
 # Exit codes: 0 every check passed · 1 a check failed · 3 only tools are missing (nothing was checked).
@@ -85,9 +86,6 @@ find_tools() {
                     if ! has_module numpy; then need "numpy for $PY" python-numpy; fi
                     if ! has_module cryptography; then need "cryptography for $PY (checks signed updates)" python-cryptography; fi
                     if ! has_module PySide6; then need "PySide6 for $PY" pyside6; fi
-                    if ! has_module pulsectl; then
-                        need "pulsectl for $PY (it is in the AUR; or: pip install pulsectl)" python-pulsectl aur
-                    fi
                     if ! "$PY" tools/check-qt-libs.py >/dev/null 2>&1; then
                         libs="$("$PY" tools/check-qt-libs.py | sed -n 's/.*cannot load \(.*\), which.*/\1/p')"
                         need "Qt's system libraries ($libs)" "libglvnd libxkbcommon fontconfig"
@@ -96,6 +94,11 @@ find_tools() {
                 ;;
             release)
                 if ! command -v git >/dev/null 2>&1; then need "git" git; fi
+                ;;
+            pipewire)
+                for tool in pipewire wireplumber pipewire-pulse pactl dbus-daemon; do
+                    if ! command -v "$tool" >/dev/null 2>&1; then need "$tool" "pipewire wireplumber pipewire-pulse libpulse dbus"; fi
+                done
                 ;;
         esac
     done
@@ -198,6 +201,17 @@ check_tests() {
     fi
 }
 
+# ------------------------------------------------------------------------------------------------------------ pipewire
+check_pipewire() {
+    step "Sluice against a real PipeWire and WirePlumber (a private one, started for this; tests/test_real_pipewire.py)"
+    (
+        started="$(bash tools/start-test-pipewire.sh)"
+        eval "$started"
+        trap 'xargs kill <"$XDG_RUNTIME_DIR/pids" 2>/dev/null; rm -rf "$XDG_RUNTIME_DIR"' EXIT
+        SLUICE_REAL_PIPEWIRE=1 QT_QPA_PLATFORM=offscreen "$PY" -m pytest -q tests/test_real_pipewire.py
+    )
+}
+
 # ------------------------------------------------------------------------------------------------------------ release
 check_release() {
     step "The tag, the version files and the changelogs agree, and the version is newer than every release"
@@ -214,9 +228,9 @@ if [ "${#sections[@]}" -eq 0 ]; then
 fi
 for section in "${sections[@]}"; do
     case "$section" in
-        shell | python | rust | tests | release) ;;
+        shell | python | rust | tests | release | pipewire) ;;
         *)
-            echo "Unknown section '$section' (use: shell python rust tests release)" >&2
+            echo "Unknown section '$section' (use: shell python rust tests release pipewire)" >&2
             exit 1
             ;;
     esac

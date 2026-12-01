@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 import sys
+import time
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
@@ -44,31 +46,106 @@ class Result:
 
 
 # ----------------------------------------------------------------------------- the checks
-def _pulse() -> tuple:
-    from .diagnose import _pulse as check
-
-    ok, detail = check()
-    if ok:
-        return ok, detail
-    return ok, (
-        detail.split(". Is pipewire-pulse running?")[0] + ". If it is installed, start it with: "
-        "systemctl --user enable --now pipewire pipewire-pulse wireplumber"
-    )
+_PROBE: dict = {}
 
 
-def _jack() -> tuple:
-    from .diagnose import _jack as check
+def _probe() -> dict:
+    """0.15.0: one look at PipeWire through Sluice's engine, shared by the engine, PipeWire and WirePlumber checks."""
+    if _PROBE.get("at", 0.0) and time.monotonic() - _PROBE["at"] < 2.0:
+        return _PROBE
+    _PROBE.clear()
+    _PROBE["at"] = time.monotonic()
+    try:
+        import sluice_dsp
 
-    ok, detail = check()
-    return ok, detail if ok else detail.split(". Install pipewire-jack")[0]
+        if not (hasattr(sluice_dsp, "PwEngine") and hasattr(sluice_dsp, "PwControl")):
+            raise ImportError("this engine is from an older Sluice (it has no PipeWire connection)")
+    except Exception as exc:
+        _PROBE["engine"] = f"{type(exc).__name__}: {exc}" if not isinstance(exc, ImportError) else str(exc) or "not installed"
+        return _PROBE
+    _PROBE["engine"] = ""
+    try:
+        control = sluice_dsp.PwControl("Sluice check")
+    except Exception as exc:
+        _PROBE["pipewire"] = str(exc)
+        return _PROBE
+    try:
+        _PROBE["pipewire"] = ""
+        _PROBE["wireplumber"] = control.has_metadata("default")
+        settings = {k: v for _s, k, _t, v in control.metadata("settings")}
+        _PROBE["rate"] = settings.get("clock.rate", "")
+    finally:
+        control.close()
+    return _PROBE
 
 
-def _pw_link() -> tuple:
-    from .linker import PwLinker
+def _engine() -> tuple:
+    problem = _probe().get("engine", "")
+    if not problem:
+        from . import spectral
 
-    if PwLinker().available():
-        return True, "pw-link works"
-    return False, "not found, or PipeWire is not running"
+        return True, f"engine {spectral.RUST_VERSION or 'installed'}"
+    if "not installed" in problem or "No module" in problem:
+        return False, "not installed. It comes with Sluice: the command below puts it in"
+    return False, problem
+
+
+def _engine_command(result: Result) -> str:
+    """The ready-built engine when this Sluice carries one for this computer; else build it (Rust, clang and PipeWire's
+    development files first)."""
+    import sys
+
+    from . import engine_install
+
+    put_in = f"{sys.executable} -m sluice.engine_install --force"
+    if engine_install.bundled_wheel() is not None or shutil.which("cargo"):
+        return put_in
+    return distro.install_hint(["rust", "clang", "pwdev"]) + " && " + put_in
+
+
+def _pulseaudio_only() -> bool:
+    """A computer still on plain PulseAudio (Sluice 0.15 needs PipeWire)."""
+    if not shutil.which("pactl"):
+        return False
+    try:
+        out = subprocess.run(["pactl", "info"], capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    line = next((ln.lower() for ln in out.splitlines() if ln.startswith("Server Name:")), "")
+    return "pulseaudio" in line and "pipewire" not in line
+
+
+def _pipewire() -> tuple:
+    probe = _probe()
+    if probe.get("engine"):
+        return None, "checked once Sluice's engine is installed"
+    problem = probe.get("pipewire", "")
+    if not problem:
+        return True, "running" + (f", {probe['rate']} Hz" if probe.get("rate") else "")
+    if _pulseaudio_only():
+        return False, "this computer uses PulseAudio. Sluice 0.15 works inside PipeWire, which replaces it"
+    return False, f"not running or not installed ({problem})"
+
+
+def _pipewire_command(result: Result) -> str:
+    install = distro.install_hint(["pipewire", "pulse", "session"])
+    start = "systemctl --user enable --now pipewire pipewire-pulse wireplumber"
+    return f"{install} && {start}" if install.startswith("sudo") else start
+
+
+def _wireplumber() -> tuple:
+    probe = _probe()
+    if probe.get("engine") or probe.get("pipewire"):
+        return None, "checked once PipeWire is running"
+    if probe.get("wireplumber"):
+        return True, "running"
+    return False, "not running: it is what connects apps to devices in PipeWire"
+
+
+def _wireplumber_command(result: Result) -> str:
+    install = distro.install_hint(["session"])
+    start = "systemctl --user enable --now wireplumber"
+    return f"{install} && {start}" if install.startswith("sudo") else start
 
 
 def _kde() -> bool:
@@ -101,37 +178,6 @@ def _layer_shell() -> tuple:
 def _kconfig() -> tuple:
     found = shutil.which("kwriteconfig6") or shutil.which("kwriteconfig5")
     return (True, f"{os.path.basename(found)} is installed") if found else (False, "not found")
-
-
-def _rust() -> tuple:
-    from . import spectral
-
-    if os.environ.get("SLUICE_NO_RUST"):
-        return True, "switched off (SLUICE_NO_RUST)"
-    if spectral.RUST_VERSION:
-        if spectral.rust_is_older():
-            return False, (
-                f"engine {spectral.RUST_VERSION} is older than this Sluice's {spectral.RUST_EXPECTED}: rebuild it under Updates"
-            )
-        return True, f"engine {spectral.RUST_VERSION} (numbered apart from Sluice)"
-    if spectral.RUST_ERROR:
-        return False, f"the engine could not be used: {spectral.RUST_ERROR}"
-    if shutil.which("cargo"):
-        return False, "Rust is installed but the engine is not built yet: build it under Updates"
-    return False, "Rust is not installed, so the faster engine cannot be built (Sluice works the same, using more CPU)"
-
-
-def _rust_command(result: Result) -> str:
-    return "" if shutil.which("cargo") else distro.install_hint(["rust"])
-
-
-def _pedalboard() -> tuple:
-    try:
-        import pedalboard
-
-        return True, f"pedalboard {pedalboard.__version__}"
-    except Exception as exc:
-        return False, f"not installed ({type(exc).__name__})"
 
 
 def _cryptography() -> tuple:
@@ -169,39 +215,44 @@ def _tray_command(result: Result) -> str:
 
 PARTS = (
     Part(
-        "pulse",
-        "PipeWire's PulseAudio service (pipewire-pulse)",
-        "Finds your apps and devices and moves apps onto channels.",
+        "engine",
+        "Sluice's audio engine",
+        "Carries the sound through Sluice's channels and mixes, and creates Sluice's devices.",
         True,
-        ("pipewire", "pulse", "session", "libpulse"),
-        _pulse,
+        (),
+        _engine,
+        None,
+        _engine_command,
     ),
     Part(
-        "jack",
-        "PipeWire's JACK library (pipewire-jack)",
-        "Carries the sound through Sluice's channels and mixes.",
+        "pipewire",
+        "PipeWire",
+        "The sound system Sluice works inside.",
         True,
-        ("jack",),
-        _jack,
+        ("pipewire", "pulse", "session"),
+        _pipewire,
+        None,
+        _pipewire_command,
     ),
     Part(
-        "pwlink",
-        "pw-link",
-        "Connects Sluice to your microphones, speakers and headphones.",
+        "wireplumber",
+        "WirePlumber",
+        "PipeWire's helper that connects apps to devices.",
         True,
-        ("pipewire", "pwlink", "session"),
-        _pw_link,
+        ("session",),
+        _wireplumber,
+        None,
+        _wireplumber_command,
     ),
     Part(
         "layershell",
         "KDE layer-shell (LayerShellQt)",
-        "Lets the desktop widgets place themselves and stay on top on Plasma (Wayland).",
+        "Lets the On Air panel and the desktop widgets place themselves and stay on top on Plasma (Wayland).",
         False,
         ("layershell",),
         _layer_shell,
         _kde_wayland,
     ),
-    # (0.13.1: KDE's window-system library is no longer listed: it only blurred what was behind the Glass skin, retired)
     Part(
         "kconfig",
         "KDE kwriteconfig6 (KConfig)",
@@ -212,26 +263,6 @@ PARTS = (
         _kde,
     ),
     Part(
-        "rust",
-        "Rust (the faster audio engine)",
-        "Builds Sluice's own audio engine: the same sound with less CPU, and the steeper high-pass filter.",
-        False,
-        ("rust",),
-        _rust,
-        None,
-        _rust_command,
-    ),
-    Part(
-        "pedalboard",
-        "pedalboard",
-        "Hosts VST3 plugins, and runs the built-in EQ and Gain when the Rust engine is missing.",
-        False,
-        (),
-        _pedalboard,
-        None,
-        lambda result: f"{_pip()} install pedalboard",
-    ),
-    Part(  # 0.13.1-beta.3: listed (since beta.2 an update is refused without it)
         "cryptography",
         "cryptography",
         "Checks the signature on a new version before it is installed. Without it Sluice installs no updates.",

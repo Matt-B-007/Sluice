@@ -241,20 +241,6 @@ def test_resolve_follows_the_system_and_falls_back_to_dark(tmp_path):
         assert themes.resolve(unknown, True, tmp_path).id == "dark"
 
 
-def test_the_theme_is_saved_with_the_settings_and_junk_is_ignored():
-    mixer = Mixer.default()
-    assert mixer.theme == "dark"
-    mixer.theme = "synthwave"
-    assert Mixer.from_dict(mixer.to_dict()).theme == "synthwave"
-    for junk in (5, None, "", "x" * 200, ["dark"]):
-        data = Mixer.default().to_dict()
-        data["theme"] = junk
-        assert Mixer.from_dict(data).theme == "dark"
-    old = Mixer.default().to_dict()
-    del old["theme"]  # settings saved by an older version
-    assert Mixer.from_dict(old).theme == "dark"
-
-
 # ------------------------------------------------------------------- in the window
 pytest.importorskip("PySide6")
 

@@ -2,6 +2,7 @@ __pycache__/
 *.egg-info/
 .venv/
 .pytest_cache/
+.ruff_cache/
 build/
 dist/
 out/
@@ -20,3 +21,6 @@ rust/sluice_dsp/target/
 .env
 .env.*
 !.env.example
+
+# 0.15.0: the ready-built engine (made by the release workflow, added to the zip; never committed)
+engine/

@@ -48,7 +48,8 @@ DEFAULT_CLOSE = "quit"
 
 MONITOR = "monitor"
 STREAM = "stream"
-RECORDING = "recording"  # the optional third mix (its kind is STREAM)
+RECORDING = "recording"  # 0.14's optional third mix (retired in 0.15.0: settings that had it load without it)
+DESKTOP = "desktop"  # 0.15.0: the channel for every app on no other channel; its input is "Sluice: Desktop", the default output
 
 # Every object sluice creates in the audio server starts with this prefix.
 PREFIX = "sluice_"
@@ -173,16 +174,20 @@ class Channel:
     separate: bool = False  # also offered as its own recording device ("Sluice Mic only") for OBS and other recorders
 
     @property
+    def is_desktop(self) -> bool:
+        return self.id == DESKTOP
+
+    @property
     def sink_name(self) -> str:
-        """The virtual output device apps assigned to this channel play into."""
-        return f"{PREFIX}ch_{self.id}"
+        """The virtual output device apps assigned to this channel play into (hidden; 0.15.0: the Desktop channel's is
+        "Sluice: Desktop", the system's default output, which every app not on another channel plays into)."""
+        return f"{PREFIX}desktop" if self.is_desktop else f"{PREFIX}ch_{self.id}"
 
     @property
     def description(self) -> str:
-        """What apps show as an output device to play into: "Play to Sluice (Game)". 0.13.1: it was "Sluice (Game) output",
-        which OBS listed right next to the recording feed: easy to pick by mistake, and it is taken before every fader. The
-        new name says what it is for and sorts away from the "for OBS" devices. "Sluice (Game)" stays the input device."""
-        return f"Play to Sluice ({self.label})"
+        """The input device's name: "Sluice: Desktop" for the Desktop channel (listed, the default output), else "Play to
+        Sluice (Game)" (hidden: apps are sent to it by Sluice, and no app or desktop lists it)."""
+        return "Sluice: Desktop" if self.is_desktop else f"Play to Sluice ({self.label})"
 
     @property
     def solo_sink_name(self) -> str:
@@ -191,13 +196,15 @@ class Channel:
 
     @property
     def solo_description(self) -> str:
-        """What OBS and other recorders show as an input device for this channel alone: "Sluice (Game)"."""
-        return f"Sluice ({self.label})"
+        """What OBS, Discord and other recorders show as an input device for this channel alone: "Sluice: Game" (0.15.0;
+        "Sluice (Game)" before). The microphone channel's is "Sluice: Mic", the system's default microphone."""
+        return f"Sluice: {self.label}"
 
     @property
     def solo_sink_description(self) -> str:
-        """0.13.1 (was "Sluice (Game) recording feed"): what OBS's Audio Output Capture lists; after the Broadcast fader."""
-        return f"Sluice ({self.label}) for OBS"
+        """The name of the channel's own device as the system knows it (0.15.0: one device, "Sluice: Game", the same name as
+        the input OBS records; 0.13.1 to 0.14 had a second "Sluice (Game) for OBS" beside it)."""
+        return self.solo_description
 
 
 WIDGET_KINDS = ("mic", "dial", "strip", "channel", "mix")  # the desktop widgets (ui_widgets); channel and mix are new in 0.11.5
@@ -246,12 +253,12 @@ class Mix:
 
     @property
     def description(self) -> str:
-        return f"Sluice ({self.label}) for OBS"  # 0.13.1 (was "Sluice (Broadcast) feed")
+        return f"Sluice: {self.label}"
 
     @property
     def source_description(self) -> str:
-        """The microphone-style device apps record the mix from: "Sluice (Broadcast)"."""
-        return f"Sluice ({self.label})"
+        """The microphone-style device OBS records the mix from: "Sluice: Broadcast" (0.15.0; "Sluice (Broadcast)" before)."""
+        return f"Sluice: {self.label}"
 
 
 def slugify(label: str) -> str:
@@ -269,20 +276,25 @@ class Mixer:
         self.mixes = mixes
         self.vst3_folders: list = []  # extra places to look for VST3 plugins, added by the user
         self.hints_seen: list = []  # one-time tips already shown (they are only ever shown once)
-        self.buffer_frames = DEFAULT_BUFFER  # used the next time Sluice starts
+        self.buffer_frames = DEFAULT_BUFFER  # 0.15.0: PipeWire's buffer while Sluice runs (set at every start, and at once)
         self.update_channel = "stable"  # 0.12.2: "stable" (full releases) or "beta" (pre-releases too)
         self.level_units = "both"  # 0.12.3: levels shown in "db", "percent" or "both"
         self.devices_follow_broadcast = True  # 0.12.4: an app channel's recording device follows its Broadcast fader and mute
         # 0.12.6: app channels get their own recording device ("Sluice (Game)" for OBS) unless this is turned off
-        self.devices_for_channels = True
-        self.ask_devices_for_channels = False  # set on loading older settings where some app channels have none (asked once)
         self.auto_update = False  # download new releases in the background and install them when Sluice closes (off by default)
         # 0.13.1 (House Standard): a daily look for a new version (on by default; it only shows the update pill), the last
         # time one was made, and a version the person chose to skip
         self.check_daily = True
         # 0.13.1-beta.2: the "Play to Sluice (X)" devices are hidden from OBS, apps' own sound menus and the desktop's sound
         # settings (Sluice moves apps onto them itself). On: listed as output devices again, to pick one by hand in an app.
-        self.show_play_to_devices = False
+        # 0.15.0: what a click on the tray icon opens ("panel": the On Air panel, "window": the main window; a double-click
+        # opens the other), whether the On Air panel stays open (pinned), where it was dragged to (per screen), and the
+        # version whose "What's new" screen has been seen
+        self.tray_click = "panel"
+        self.panel_pinned = False
+        self.panel_places: dict = {}
+        self.update_notify = True  # 0.15.0: a desktop notification when a new version is found (held back while OBS records)
+        self.notified_version = ""  # the newest version a notification was shown for (each version is told once)
         self.last_update_check = 0.0
         self.skipped_version = ""
         self.layout = "columns"  # how the channels are laid out: "columns" (a card each) or "rows" (a line each); a saved "free" (gone in 0.11.5) loads as columns
@@ -305,24 +317,34 @@ class Mixer:
             DEFAULT_CLOSE  # "quit", "minimize" (keep running in the taskbar) or "tray" (keep running in the system tray)
         )
 
-    # ------------------------------------------------------------------ the optional third mix
     @property
-    def has_recording_mix(self) -> bool:
-        return any(m.id == RECORDING for m in self.mixes)
+    def desktop(self) -> Optional[Channel]:
+        """0.15.0: the Desktop channel (every app on no other channel)."""
+        return next((c for c in self.channels if c.is_desktop), None)
 
-    def set_recording_mix(self, on: bool) -> None:
-        """Add or remove the third mix, "Recording": a second virtual microphone for a recorder, apart from Broadcast.
-        It is used the next time Sluice starts, because every device and port is made at start-up."""
-        if on and not self.has_recording_mix:
-            self.mixes.append(Mix(RECORDING, "Recording", STREAM))
-            for c in self.channels:
-                c.levels.setdefault(RECORDING, 0.0)
-                c.mutes.setdefault(RECORDING, False)
-        elif not on and self.has_recording_mix:
-            self.mixes = [m for m in self.mixes if m.id != RECORDING]
-            for c in self.channels:
-                c.levels.pop(RECORDING, None)
-                c.mutes.pop(RECORDING, None)
+    def ensure_desktop(self) -> Channel:
+        """0.15.0: the Desktop channel, added if these settings are from before it existed: heard in Listen (as those apps
+        were before, played straight to your headphones), not sent to Broadcast unless you turn it up (OBS got them only
+        through its own Desktop Audio before)."""
+        found = self.desktop
+        if found is not None:
+            return found
+        channel = Channel(
+            id=DESKTOP,
+            label="Desktop",
+            color="#8aa0b8",
+            levels={m.id: 0.0 for m in self.mixes},
+            mutes={m.id: m.kind == STREAM for m in self.mixes},
+            linked=False,
+            separate=False,
+        )
+        at = next((i + 1 for i, c in enumerate(self.channels) if c.devices), 0)
+        self.channels.insert(at, channel)
+        return channel
+
+    def default_mic(self) -> Optional[Channel]:
+        """0.15.0: the channel whose own device is "Sluice: Mic", the system's default microphone: the first one with a mic."""
+        return next((c for c in self.channels if c.devices), None)
 
     # ------------------------------------------------------------------ defaults
     @classmethod
@@ -334,7 +356,8 @@ class Mixer:
         mixer = cls([], mixes)
         mic = mixer.add_channel("Mic", devices=[""], linked=False)
         mic.mutes[MONITOR] = True  # you don't want to hear yourself by default
-        mic.separate = True  # "Sluice (Mic)": the mic after its effects, as an input for OBS, Discord and games
+        mic.separate = True  # "Sluice: Mic": the mic after its effects, the default microphone (Discord, games, OBS)
+        mixer.ensure_desktop()  # 0.15.0: every app on no other channel
         mixer.add_channel("Browser")
         mixer.add_channel("Game")
         chat = mixer.add_channel("Chat")
@@ -415,20 +438,13 @@ class Mixer:
             mutes={m.id: False for m in self.mixes},
             linked=linked,
         )
-        channel.separate = bool(devices) or self.devices_for_channels  # 0.12.6: its own recording device from the start
+        channel.separate = True  # 0.15.0: every channel has its own device for OBS ("Sluice: Game"); no switch any more
         self.channels.append(channel)
         return channel
 
-    def set_devices_for_channels(self, on: bool) -> None:
-        """0.12.6: every app channel gets (or loses) its own recording device, and new ones follow. Microphone channels keep
-        theirs ("Sluice (Mic)" is what Discord and OBS use for your voice)."""
-        self.devices_for_channels = on
-        self.ask_devices_for_channels = False
-        for channel in self.channels:
-            if not channel.devices:
-                channel.separate = on
-
     def remove_channel(self, channel_id: str) -> None:
+        if channel_id == DESKTOP:
+            raise ValueError("the Desktop channel stays: it is where every app on no other channel plays")
         self.channels.remove(self.channel(channel_id))
 
     def assign_app(self, app_key: str, channel_id: Optional[str]) -> None:
@@ -481,22 +497,17 @@ class Mixer:
             "close_action": self.close_action,
             "auto_update": self.auto_update,
             "check_daily": self.check_daily,
-            "show_play_to_devices": self.show_play_to_devices,
+            "tray_click": self.tray_click,
+            "panel_pinned": self.panel_pinned,
+            "panel_places": dict(self.panel_places),
+            "update_notify": self.update_notify,
+            "notified_version": self.notified_version,
             "last_update_check": self.last_update_check,
             "skipped_version": self.skipped_version,
             "update_channel": self.update_channel,
             "level_units": self.level_units,
-            "recording_devices_follow_broadcast": self.devices_follow_broadcast,
-            "recording_devices_for_channels": self.devices_for_channels,
-            "theme": self.theme,
-            "skin": self.skin,
-            "layout": self.layout,
-            "skin_colors": self.skin_colors,
-            "house_colors": True,  # 0.13.1: settings written from now on; older ones move to the House colours once
-            "widget_skin": self.widget_skin,
-            # (0.12.3: the old "look", "look_colors" and "widget_look" are no longer written: "Go back" now goes to a 0.12
-            # version, which reads "skin". Settings that still have them load as before.)
-            "widget_theme": self.widget_theme,
+            # (0.15.0: "theme", "skin", "layout", "skin_colors", "widget_skin", "widget_theme", the recording-device switches and
+            # "recording_mix" are no longer written: nothing reads them since the console. Older settings load as before.)
             "reduce_effects": self.reduce_effects,
             "accent": self.accent,
             "readout_mode": self.readout_mode,
@@ -534,7 +545,6 @@ class Mixer:
                 }
                 for c in self.channels
             ],
-            "recording_mix": self.has_recording_mix,
             "mixes": [
                 {"id": m.id, "device": m.device, "gain_db": m.gain_db, "mute": m.mute, "limiter": m.limiter} for m in self.mixes
             ],
@@ -553,7 +563,19 @@ class Mixer:
             mixer.close_action = data["close_action"]
         mixer.auto_update = data.get("auto_update") is True
         mixer.check_daily = data.get("check_daily") is not False
-        mixer.show_play_to_devices = data.get("show_play_to_devices") is True
+        if data.get("tray_click") in ("panel", "window"):
+            mixer.tray_click = data["tray_click"]
+        mixer.panel_pinned = data.get("panel_pinned") is True
+        places = data.get("panel_places")
+        if isinstance(places, dict):
+            mixer.panel_places = {
+                str(k)[:80]: [int(v[0]), int(v[1])]
+                for k, v in list(places.items())[:16]
+                if isinstance(v, (list, tuple)) and len(v) == 2 and all(isinstance(n, int) and abs(n) < 20000 for n in v)
+            }
+        mixer.update_notify = data.get("update_notify") is not False
+        if isinstance(data.get("notified_version"), str) and len(data["notified_version"]) <= 40:
+            mixer.notified_version = data["notified_version"]
         if isinstance(data.get("last_update_check"), (int, float)) and not isinstance(data.get("last_update_check"), bool):
             mixer.last_update_check = float(data["last_update_check"])
         if isinstance(data.get("skipped_version"), str) and len(data["skipped_version"]) <= 40:
@@ -562,12 +584,8 @@ class Mixer:
             mixer.update_channel = data["update_channel"]
         if data.get("level_units") in LEVEL_UNITS:
             mixer.level_units = data["level_units"]
-        if isinstance(data.get("recording_devices_follow_broadcast"), bool):
-            mixer.devices_follow_broadcast = data["recording_devices_follow_broadcast"]
-        if isinstance(data.get("recording_devices_for_channels"), bool):
-            mixer.devices_for_channels = data["recording_devices_for_channels"]
-        else:
-            mixer.devices_for_channels = None  # decided once the channels are read, below
+        # 0.15.0: a channel's device for OBS always follows Broadcast's dial and mute, and every channel has one (the
+        # "recording_devices_*" switches are gone; saved values are ignored)
         theme = data.get("theme")
         if isinstance(theme, str) and 0 < len(theme) <= 80:
             mixer.theme = theme  # an id that no longer exists simply shows the default theme
@@ -627,8 +645,7 @@ class Mixer:
         if isinstance(folders, list):
             mixer.vst3_folders = [f for f in folders if isinstance(f, str) and f][:50]
 
-        if data.get("recording_mix") is True:
-            mixer.set_recording_mix(True)
+        # (0.15.0: a saved "recording_mix" is ignored: the Recording mix is retired)
         for item in data.get("mixes", []):
             if not isinstance(item, dict):
                 continue
@@ -667,7 +684,7 @@ class Mixer:
                 if isinstance(item.get("color"), str) and _COLOR_RE.match(item["color"])
                 else CHANNEL_COLORS[len(channels) % len(CHANNEL_COLORS)],
                 linked=item["linked"] if isinstance(item.get("linked"), bool) else True,
-                separate=item["separate_output"] if isinstance(item.get("separate_output"), bool) else False,
+                separate=cid != DESKTOP,  # 0.15.0: every channel but Desktop has its own device for OBS
             )
             channel.devices = (
                 [d for d in item.get("devices", []) if isinstance(d, str)] if isinstance(item.get("devices"), list) else []
@@ -687,10 +704,7 @@ class Mixer:
             channels.append(channel)
         if channels or raw_channels == []:
             mixer.channels = channels
-        if mixer.devices_for_channels is None:  # 0.12.6: settings from before this: every channel stays as it is, and if
-            apps = [c for c in mixer.channels if not c.devices]  # some app channels have no device, Sluice asks once
-            mixer.devices_for_channels = all(c.separate for c in apps)
-            mixer.ask_devices_for_channels = not mixer.devices_for_channels
+        mixer.ensure_desktop()  # 0.15.0: settings from 0.14 get the Desktop channel
         return mixer
 
     def save(self, path: Optional[Path] = None, backups: bool = False) -> None:
@@ -762,6 +776,22 @@ def make_backup(config: Path, new_text: str, now: Optional[float] = None, keep: 
             stale.unlink()
         except OSError:
             pass
+    return target
+
+
+def backup_before(config: Path, version: str, now: Optional[float] = None) -> Optional[Path]:
+    """0.15.0: a copy of the settings as they were before a big update first changed them ("config-<time>-before-0.15.json"),
+    made whatever the 15-minute rule says, once per version. It is listed in File › Restore earlier settings."""
+    config = Path(config)
+    if not config.is_file():
+        return None
+    folder = backup_dir(config)
+    if any(p.stem.endswith(f"-before-{version}") for p in list_backups(config)):
+        return None
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(time.time() if now is None else now))
+    target = folder / f"config-{stamp}-before-{version}.json"
+    shutil.copy2(config, target)
     return target
 
 

@@ -49,29 +49,6 @@ def bound_to(settings, action):
     return next(item for item in settings.bound if item.action is action)
 
 
-def test_settings_switches_show_what_is_really_on(qapp, tmp_path):
-    def setup(mixer):
-        mixer.check_daily = True
-        mixer.devices_follow_broadcast = True
-
-    window = make(qapp, tmp_path, setup)
-    try:
-        window.open_settings("Updates")
-        qapp.processEvents()
-        settings = window.settings_window
-        daily = bound_to(settings, window.check_daily_action)
-        assert daily.button.isChecked()  # it showed "off" while the daily look was on
-        daily.button.click()  # ...so the first click turned it off instead of on
-        qapp.processEvents()
-        assert window.engine.mixer.check_daily is False and not daily.button.isChecked()
-        daily.button.click()
-        qapp.processEvents()
-        assert window.engine.mixer.check_daily is True and daily.button.isChecked()
-        assert bound_to(settings, window.follow_action).button.isChecked() == window.engine.mixer.devices_follow_broadcast
-    finally:
-        window.shutdown()
-
-
 def test_the_uninstall_list_follows_both_boxes(qapp, tmp_path):
     from sluice.ui_uninstall import UninstallDialog
 
@@ -139,7 +116,7 @@ def test_effects_window_speaks_of_the_channel_it_is_on(win, qapp):
         dialog = EffectsDialog(win.engine, channel, win)
         qapp.processEvents()
         texts = [label.text() for label in dialog.findChildren(QLabel)]
-        assert any(text == f"{channel.label} effects" for text in texts)
+        assert any(text == f"{channel.label} effects".upper() for text in texts)  # 0.15.0: a heading, in capitals
         assert (dialog.compare_button.text() == "Hear my original microphone") is voice
         assert dialog.live.voice is voice
         assert dialog.close_button.text() == "Close"
@@ -238,7 +215,7 @@ def test_update_window_has_one_obvious_button(qapp):
 
 
 def test_no_message_points_at_a_menu_that_is_gone():
-    old = re.compile(r"(File|View|Mixer|Window) (>|›) |Help > Uninstall")
+    old = re.compile(r"(View|Mixer|Window) (>|›) |Help > Uninstall")  # 0.15.0: the File menu is back, at the top left
     for path in sorted(SOURCES.glob("*.py")):
         for number, line in enumerate(path.read_text().splitlines(), 1):
             code = line.split("#", 1)[0]

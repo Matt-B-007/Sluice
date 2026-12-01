@@ -286,23 +286,6 @@ def test_helper_programs_are_counted_and_their_cpu_is_part_of_the_total(ui):
     assert after["helper_cpu_seconds"] >= 0.0 and "helper programs (pw-link)" in efficiency.format_section(later)
 
 
-def test_the_real_linker_reports_each_program_it_starts(monkeypatch):
-    from sluice import linker
-
-    seen = []
-    monkeypatch.setattr(efficiency, "helper_launched", lambda seconds: seen.append(seconds))
-
-    class Done:
-        returncode, stdout, stderr = 0, "", ""
-
-    monkeypatch.setattr(linker.subprocess, "run", lambda *a, **k: Done())
-    linker.PwLinker().snapshot()  # two programs: outputs and inputs
-    assert len(seen) == 2 and all(s >= 0 for s in seen)
-    monkeypatch.setattr(linker.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("missing")))
-    linker.PwLinker().available()
-    assert len(seen) == 3  # a program that cannot start counts too
-
-
 def test_frequent_helper_launches_are_flagged_and_a_normal_rate_is_not():
     base = {"seconds": 600.0, "cpu_seconds": 12.0, "by_state": {}, "helper_cpu_seconds": 1.0}
     assert efficiency.flags(dict(base, helper_launches=40)) == []  # 4 a minute

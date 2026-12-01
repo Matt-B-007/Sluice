@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-import os
 
 import pytest
 
-from sluice import distro, jackfix
+from sluice import distro
 
 RELEASES = {
     "cachyos": {"ID": "cachyos", "ID_LIKE": "arch"},
@@ -51,11 +50,11 @@ def test_unknown_systems_get_no_family_and_a_plain_hint():
 
 
 def test_install_commands_use_each_distributions_own_names():
-    assert distro.install_hint(["jack"], RELEASES["cachyos"]) == "sudo pacman -S --needed pipewire-jack"
-    assert distro.install_hint(["jack", "pwlink"], RELEASES["ubuntu"]) == "sudo apt install pipewire-jack pipewire-bin"
-    assert distro.install_hint(["jack"], RELEASES["fedora"]) == "sudo dnf install pipewire-jack-audio-connection-kit"
-    assert distro.install_hint(["jack"], RELEASES["tumbleweed"]) == "sudo zypper install pipewire-libjack-0_3"
-    assert distro.install_hint(["pwlink"], RELEASES["fedora"]) == "sudo dnf install pipewire-utils"
+    # 0.15.0: no JACK library or pw-link any more; building the engine yourself needs PipeWire's development files
+    assert distro.install_hint(["session"], RELEASES["cachyos"]) == "sudo pacman -S --needed wireplumber"
+    assert distro.install_hint(["pulse", "pwdev"], RELEASES["ubuntu"]) == "sudo apt install pipewire-pulse libpipewire-0.3-dev"
+    assert distro.install_hint(["pulse"], RELEASES["fedora"]) == "sudo dnf install pipewire-pulseaudio"
+    assert distro.install_hint(["pwdev"], RELEASES["tumbleweed"]) == "sudo zypper install pipewire-devel"
     assert distro.packages_for(["xcb", "venv", "gl"], RELEASES["ubuntu"])[:2] == ["libxcb-cursor0", "python3-venv"]
     assert distro.packages_for(["pipewire", "pipewire"], RELEASES["arch"]) == ["pipewire"]  # no duplicates
 
@@ -81,40 +80,6 @@ def make_lib_dir(root, *parts, lib="libjack.so.0"):
     folder.mkdir(parents=True)
     (folder / lib).write_bytes(b"")
     return str(folder)
-
-
-def test_pipewire_jack_folders_are_found_in_each_layout(tmp_path):
-    deb = make_lib_dir(tmp_path, "usr", "lib", "x86_64-linux-gnu", "pipewire-0.3", "jack")
-    fed = make_lib_dir(tmp_path, "usr", "lib64", "pipewire-0.3", "jack", lib="libjack.so.0.3.1")
-    make_lib_dir(tmp_path, "usr", "lib", "other", "pipewire-0.3", "jack", lib="libnotjack.so")  # not a jack library
-    patterns = (f"{tmp_path}/usr/lib/*/pipewire-0.3/jack", f"{tmp_path}/usr/lib64/pipewire-0.3/jack")
-    assert jackfix.pipewire_jack_dirs(patterns) == [deb, fed]
-    assert jackfix.pipewire_jack_dirs((f"{tmp_path}/nothing/*",)) == []
-
-
-def test_retry_environment_puts_pipewires_library_first_and_only_once():
-    env = jackfix.environment_for_retry({"LD_LIBRARY_PATH": "/a:/b", "HOME": "/h"}, ["/pw/jack"])
-    assert env["LD_LIBRARY_PATH"] == "/pw/jack:/a:/b" and env[jackfix.MARKER] == "1" and env["HOME"] == "/h"
-    assert jackfix.environment_for_retry({}, ["/pw/jack"])["LD_LIBRARY_PATH"] == "/pw/jack"
-    assert jackfix.environment_for_retry(env, ["/pw/jack"]) is None  # already tried: never loops
-    assert jackfix.environment_for_retry({"LD_LIBRARY_PATH": "/pw/jack"}, ["/pw/jack"]) is None  # already in the path
-    assert jackfix.environment_for_retry({}, []) is None  # nothing to add
-
-
-def test_retry_starts_sluice_again_with_the_new_environment(monkeypatch, tmp_path):
-    make_lib_dir(tmp_path, "pw", "jack")
-    monkeypatch.setattr(jackfix, "PATTERNS", (f"{tmp_path}/pw/jack",))
-    monkeypatch.delenv(jackfix.MARKER, raising=False)
-    monkeypatch.delenv("LD_LIBRARY_PATH", raising=False)
-    started = []
-    monkeypatch.setattr(os, "execve", lambda path, args, env: started.append((path, args, env)))
-    jackfix.retry_with_pipewire_jack(["--debug"])
-    path, args, env = started[0]
-    assert args[1:] == ["-m", "sluice", "--debug"] and env["LD_LIBRARY_PATH"] == f"{tmp_path}/pw/jack"
-
-    started.clear()
-    monkeypatch.setenv(jackfix.MARKER, "1")
-    assert jackfix.retry_with_pipewire_jack([]) is False and not started
 
 
 def test_cli_family_and_command(tmp_path, capsys):

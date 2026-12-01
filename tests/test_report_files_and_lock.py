@@ -5,7 +5,6 @@ and a connection check before PulseAudio calls."""
 import os
 import re
 import time
-from types import SimpleNamespace
 
 import pytest
 
@@ -115,39 +114,6 @@ def test_the_already_running_message_names_the_copy_and_how_to_close_it(tmp_path
 
 
 # ------------------------------------------------------------------ PulseAudio connection check
-def test_a_dead_pulse_connection_raises_instead_of_calling_libpulse(monkeypatch):
-    pytest.importorskip("pulsectl")
-    from pulsectl import _pulsectl as lib
-
-    from sluice.backend import _LiveCheck
-
-    calls = []
-    pulse = SimpleNamespace(
-        _ctx=object(), connected=True, source_list=lambda: calls.append("list") or ["s"], close=lambda: calls.append("close")
-    )
-    state = {"v": lib.PA_CONTEXT_READY}
-    monkeypatch.setattr(lib.pa, "context_get_state", lambda ctx: state["v"], raising=False)
-    guarded = _LiveCheck(pulse)
-    assert guarded.source_list() == ["s"]
-    state["v"] = lib.PA_CONTEXT_FAILED
-    with pytest.raises(ConnectionError, match="Audio server shut down"):
-        guarded.source_list()
-    assert calls == ["list"]  # the dead connection was never asked
-    guarded.close()  # closing is always allowed
-    assert calls == ["list", "close"]
-    pulse._ctx = None
-    with pytest.raises(ConnectionError):
-        guarded.source_list()
-
-
-def test_a_test_double_without_a_context_is_passed_through():
-    from sluice.backend import _LiveCheck
-
-    guarded = _LiveCheck(SimpleNamespace(source_list=lambda: [1], loaded=[]))
-    assert guarded.source_list() == [1] and guarded.loaded == []
-
-
-# ---------------------------------------------------------------- summary lines at the top (0.11.7)
 def test_the_report_says_which_engine_and_how_the_last_rebuild_went():
     from sluice import report
 

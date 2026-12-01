@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The doubled-audio check (0.15.0): one check in place of 0.14's five warnings.
+
+A recording app (OBS, mostly) that records Sluice: Broadcast already has everything Broadcast carries. If it also records a
+part of that again (a channel's own device such as Sluice: Game, your microphone, Sluice: Desktop, or the headphones you
+listen on) that part is in the recording twice, a few milliseconds apart: it sounds hollow or echoes. This finds those apps
+from what each one records, and says what to turn off.
+
+``recordings`` is [(app name, node it records from)], as ``PipeWireSystem.recordings()`` gives it; a node that is a sink means
+its monitor ("what plays on it")."""
+
+from __future__ import annotations
+
+from typing import Callable, Iterable, Optional
+
+BROADCAST = "sluice_stream_mic"
+DESKTOP = "sluice_desktop"
+CHECK_SECONDS = 5.0  # how often it is looked at (Sluice's own graph: no process is started)
+SECONDS = 4.0  # a doubled recording must last this long before it is shown (OBS reconnects its sources one at a time)
+FORGET_SECONDS = 60.0  # one that stops is remembered this long, so a quick reconnect does not show it again
+KEY = " · doubled"  # warning keys are "OBS · doubled"
+
+FRIENDLY = {"webrtc voiceengine": "Discord", "obs": "OBS", "obs-studio": "OBS", "com.obsproject.studio": "OBS"}
+
+
+def friendly(app: str) -> str:
+    return FRIENDLY.get(app.lower().strip(), app)
+
+
+def by_app(recordings: Iterable) -> dict:
+    """{app: {nodes it records}}."""
+    found: dict = {}
+    for app, node in recordings:
+        if app and node:
+            found.setdefault(app, set()).add(node)
+    return found
+
+
+def find(
+    recordings: Iterable,
+    channels: Iterable,
+    in_broadcast: Callable,
+    mic_device: Optional[Callable] = None,
+    listen_sink: str = "",
+) -> dict:
+    """{app: [what it gets twice, as names a person knows]} for each app that records Broadcast and part of it again.
+    ``in_broadcast(channel)`` says whether a channel is heard in Broadcast; ``mic_device(channel)`` is the real device a
+    microphone channel takes its sound from (or "")."""
+    channels = list(channels)
+    found: dict = {}
+    for app, nodes in by_app(recordings).items():
+        if BROADCAST not in nodes:
+            continue
+        twice = []
+        for channel in channels:
+            if not in_broadcast(channel):
+                continue
+            solo = f"{channel.solo_sink_name}_mic"
+            if solo in nodes or channel.solo_sink_name in nodes:
+                twice.append(channel.solo_description)
+            elif getattr(channel, "is_desktop", False) and DESKTOP in nodes:
+                twice.append("Sluice: Desktop")
+            elif mic_device is not None and (device := mic_device(channel)) and device in nodes:
+                twice.append(f"your microphone ({channel.label})")
+        if listen_sink and listen_sink in nodes:
+            twice.append("your headphones")
+        if twice:
+            found[app] = sorted(set(twice))
+    return found
+
+
+def message(app: str, twice: list) -> str:
+    name = friendly(app)
+    parts = " and ".join(twice)
+    return (
+        f"{name} records Sluice: Broadcast and also {parts}, which Broadcast already carries, so that is in the recording "
+        f"twice (it sounds hollow or echoes). In {name}, turn off the source for {parts}, or record only the channels' own "
+        "devices and not Broadcast."
+    )
+
+
+def short(app: str) -> str:
+    return f"⚠ Audio doubled in {friendly(app)}"
+
+
+def short_for(key: str) -> str:
+    """The top-bar words for a warning key."""
+    return short(key[: -len(KEY)] if key.endswith(KEY) else key)
+
+
+def recorded_by(recordings: Iterable) -> dict:
+    """{node: [apps recording it]} — for the OBS badges and the Output panel's "OBS records" line."""
+    found: dict = {}
+    for app, node in recordings:
+        if app and node:
+            found.setdefault(node, [])
+            if friendly(app) not in found[node]:
+                found[node].append(friendly(app))
+    return found

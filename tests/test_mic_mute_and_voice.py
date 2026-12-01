@@ -13,15 +13,14 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pedalboard")
 
 from PySide6.QtGui import QDesktopServices  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QLabel, QMessageBox, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QMessageBox, QPushButton  # noqa: E402
 
 from sluice import presets, room, ui as ui_module  # noqa: E402
 from sluice.audio_io import NullIO  # noqa: E402
 from sluice.backend import MockSystem  # noqa: E402
 from sluice.engine import Engine  # noqa: E402
 from sluice.linker import NullLinker  # noqa: E402
-from sluice.model import MONITOR, RECORDING, STREAM, Mixer  # noqa: E402
+from sluice.model import Mixer  # noqa: E402
 from sluice.ui import MainWindow  # noqa: E402
 from sluice.ui_effects import EffectsDialog  # noqa: E402
 from sluice.ui_room import MeasureVoiceDialog  # noqa: E402
@@ -29,12 +28,10 @@ from sluice.ui_room import MeasureVoiceDialog  # noqa: E402
 SR = 48000
 
 
-def make(qapp, tmp_path, three=False, mixer=None):
+def make(qapp, tmp_path, mixer=None):  # 0.15.0: the Recording mix (a third mix) is gone, and its tests with it
     system = MockSystem()
     system.add_demo_streams()
     mixer = mixer or Mixer.demo()
-    if three:
-        mixer.set_recording_mix(True)
     io = NullIO(realtime=False)
     engine = Engine(mixer, system, io, NullLinker())
     engine.start()
@@ -44,13 +41,6 @@ def make(qapp, tmp_path, three=False, mixer=None):
 @pytest.fixture
 def two(qapp, tmp_path):
     win, engine, io = make(qapp, tmp_path)
-    yield win, engine, io
-    win.shutdown()
-
-
-@pytest.fixture
-def three(qapp, tmp_path):
-    win, engine, io = make(qapp, tmp_path, three=True)
     yield win, engine, io
     win.shutdown()
 
@@ -68,87 +58,6 @@ def texts(menu):
 
 
 # ------------------------------------------------------------------- the third mix
-def test_with_three_mixes_the_strips_are_wide_enough_for_their_labels(three):
-    win, _, _ = three
-    assert [m.mix.id for m in win.mix_strips] == [MONITOR, STREAM, RECORDING]
-    for strip in win.strips:
-        assert strip.width() == ui_module.CHANNEL_WIDTH_THREE
-    mic = strip_for(win, "mic")
-    names = [label.text() for label in mic.findChildren(QLabel) if label.objectName() == "tag"]
-    assert names[-3:] == ["LISTEN", "BROADCAST", "RECORDING"]
-    assert all(r.property("compact") is True for r in mic.readouts.values())
-
-
-def test_every_column_label_fits_its_column_and_says_in_full_what_it_is_on_hover(three):
-    from PySide6.QtGui import QFontMetrics
-
-    win, _, _ = three
-    win.show()
-    QTest.qWait(50)
-    mic = strip_for(win, "mic")
-    for label in (
-        l for l in mic.findChildren(QLabel) if l.objectName() == "tag" and l.text() in ("LISTEN", "BROADCAST", "RECORDING")
-    ):
-        needed = QFontMetrics(label.font()).horizontalAdvance(label.text())  # the font carries the style sheet's size and spacing
-        assert label.width() >= needed, (label.text(), label.width(), needed)
-        assert label.toolTip()
-    for readout in mic.readouts.values():
-        assert readout.width() >= QFontMetrics(readout.font()).horizontalAdvance("-18.0 dB")
-    tips = {l.text(): l.toolTip() for l in mic.findChildren(QLabel) if l.objectName() == "tag" and l.toolTip()}
-    assert "audience" in tips["BROADCAST"] and "recorder" in tips["RECORDING"] and "hear" in tips["LISTEN"]
-    win.hide()
-
-
-def test_two_mixes_keep_the_old_width_and_get_the_add_a_mix_strip(two):
-    win, _, _ = two
-    assert all(s.width() == ui_module.CHANNEL_WIDTH for s in win.strips)
-    assert win.add_mix_button is not None and "recording mix" in win.add_mix_button.text()
-    assert win.add_mix_button is next(s for s in win.mix_strips if s.mix.id == STREAM).add_button  # on the Broadcast card
-    assert "restarts" in win.add_mix_button.toolTip()
-
-
-def test_the_add_a_mix_strip_starts_the_recording_mix_change(two, monkeypatch):
-    win, engine, _ = two
-    asked = []
-
-    def fake_exec(self):
-        asked.append(self.text())
-        return 0
-
-    monkeypatch.setattr(QMessageBox, "exec", fake_exec)
-    monkeypatch.setattr(QMessageBox, "clickedButton", lambda self: None)  # "Not now"
-    win.add_mix_button.click()
-    assert asked and "Recording" in asked[0] and "restart" in asked[0]
-    assert not engine.mixer.has_recording_mix  # nothing changes until the person agrees
-
-
-def test_with_the_third_mix_there_is_no_add_strip_and_the_mix_can_be_removed_from_its_own_strip(three, monkeypatch):
-    win, engine, _ = three
-    assert win.add_mix_button is None
-    strip = win.mix_strips[-1]
-    button = strip.menu_button
-    action = next(a for a in button.menu().actions() if "Remove the Recording mix" in a.text())
-    asked = []
-    monkeypatch.setattr(QMessageBox, "exec", lambda self: asked.append(self.text()) or 0)
-    monkeypatch.setattr(QMessageBox, "clickedButton", lambda self: None)
-    action.trigger()
-    assert asked and "Remove the Recording mix" in asked[0] and engine.mixer.has_recording_mix
-    for other in win.mix_strips[:2]:
-        assert other.menu_button is None
-
-
-def test_the_faders_line_up_across_strips_with_and_without_a_microphone(three):
-    win, _, _ = three
-    win.resize(2800, 1000)  # wide enough for every card on one line (narrower windows wrap the cards)
-    win.show()
-    QTest.qWait(100)
-    heights = {s.channel.id: s.faders[MONITOR].height() for s in win.strips}
-    tops = {s.channel.id: s.faders[MONITOR].mapTo(win, s.faders[MONITOR].rect().topLeft()).y() for s in win.strips}
-    assert len(set(heights.values())) == 1 and len(set(tops.values())) == 1, (heights, tops)
-    win.hide()
-
-
-# ------------------------------------------------------------------- the mic mute on the Mic strip
 def test_the_status_bar_no_longer_has_a_mic_button(two):
     win, _, _ = two
     assert not hasattr(win, "mic_button")
@@ -178,13 +87,6 @@ def test_a_second_microphone_channel_shows_the_same_state_on_its_strip(two):
     assert all(b.isChecked() and "muted" in b.toolTip().lower() for b in buttons)
 
 
-def test_the_mute_button_works_in_the_three_mix_layout_too(three):
-    win, engine, _ = three
-    strip_for(win, "mic").mic_button.click()
-    assert engine.mic_muted
-
-
-# ------------------------------------------------------------------- presets in the Effects window
 def open_effects(win, engine, channel="mic"):
     return EffectsDialog(engine, engine.mixer.channel(channel), win)
 
@@ -531,15 +433,14 @@ def test_the_controllers_item_lives_in_settings_under_its_own_heading(two):
 # ------------------------------------------------------------------- reset to defaults
 def test_reset_keeps_a_copy_writes_the_defaults_and_protects_them_from_the_old_state(two, tmp_path, monkeypatch):
     win, engine, _ = two
-    engine.mixer.theme = "purple"
     engine.add_channel("Extra")
     win.save_settings()
     before = json.loads((tmp_path / "config.json").read_text())
-    assert before["theme"] == "purple"
+    assert any(c["id"] == "extra" for c in before["channels"])
     monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
     win.reset_settings()
     fresh = json.loads((tmp_path / "config.json").read_text())
-    assert fresh == Mixer.default().to_dict() and fresh["theme"] == "dark"
+    assert fresh == Mixer.default().to_dict() and not any(c["id"] == "extra" for c in fresh["channels"])
     assert json.loads((tmp_path / "config.before-reset.json").read_text()) == before
     assert win._keep_settings_file and "Close Sluice and start it again" in win.status_label.text()
     win.shutdown()  # quitting must not write the old settings back

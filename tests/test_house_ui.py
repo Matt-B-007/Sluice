@@ -39,10 +39,13 @@ def available(latest="9.9.9"):
     return update_check.UpdateResult(status="available", current="0.13.1-beta.1", latest=latest, notes="Notes", page="")
 
 
-def test_the_top_right_holds_the_update_pill_then_help_then_settings(win):
-    row = win.settings_button.parentWidget().layout()
+def test_file_settings_and_help_sit_together_at_the_top_left_and_the_pill_at_the_right(win):
+    """0.15.0: File, Settings and ? (Help) at the top left; the update pill stays at the top right."""
+    row = win.top_bar.layout()
+    first = row.itemAt(0).layout()
+    assert [first.itemAt(i).widget() for i in range(first.count())] == [win.file_button, win.settings_button, win.help_button]
     order = [row.itemAt(i).widget() for i in range(row.count()) if row.itemAt(i).widget() is not None]
-    assert order[-3:] == [win.update_pill, win.help_button, win.settings_button]
+    assert order[-1] is win.update_pill
     assert not win.update_pill.isVisibleTo(win)  # only when there is an update
     assert "Ctrl+," in win.settings_button.toolTip()
 
@@ -107,7 +110,7 @@ def test_command_search_finds_menu_items_channels_and_settings(win, qapp, monkey
     # "Play to" switch is found too; 0.14.0: the accent colours replace the themes and skins
     assert any(label.startswith("Report a problem") for label in labels)
     assert not any(label.startswith(("File ›", "Mixer ›", "Window ›", "Help ›")) for label in labels)
-    assert "Accent colour › Arc (cyan)" in labels and any("Play to" in label for label in labels)
+    assert "Accent colour › Arc (cyan)" in labels and not any("Play to" in label for label in labels)  # 0.15.0: gone
     assert not any(label.startswith(("Theme ›", "Skin ›")) for label in labels)
     assert ui_command.matches("Listen dials only", "listen") and not ui_command.matches("Effects on Browser", "listen")
     assert "Settings › Appearance" in labels

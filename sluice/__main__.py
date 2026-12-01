@@ -7,6 +7,8 @@ import argparse
 import logging
 import os
 import signal
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Optional
@@ -28,46 +30,33 @@ def _demo_parts():
 
 
 def _real_parts():
-    """Connect to PipeWire. Raises with a readable message if any part is missing."""
-    from .audio_io import make_jack_io
-    from .backend import PulseSystem
-    from .linker import PwLinker
+    """0.15.0: connect to PipeWire through Sluice's own engine. Raises with a readable message if any part is missing (the
+    window then shows what to install, instead of starting quietly in demo mode as 0.14 did)."""
+    from . import requirements
 
-    linker = PwLinker(watch=True)  # it watches the graph for changes (one pw-link --monitor) instead of looking on a clock
-    if not linker.available():
-        raise RuntimeError("pw-link not found or PipeWire is not running")
-    from .model import Mixer, config_path
+    problems = requirements.blocking()
+    if problems:
+        raise requirements.MissingParts(problems)
+    from .audio_io import make_io
+    from .pipewire import NativeLinker, PipeWireSystem
 
-    # The block size the user chose (Settings > Audio). A PIPEWIRE_LATENCY you set yourself still wins; the one Sluice set at an
-    # earlier start (a restart keeps the environment) is replaced (0.12.1: a restart kept the old size).
-    _set_latency(Mixer.load(config_path()).buffer_frames)
-    system = PulseSystem()
+    system = PipeWireSystem()
+    settings = system.buffer_settings()
+    rate = _int(settings.get("clock.rate"), 48000)
+    block = _int(settings.get("clock.force-quantum"), 0) or _int(settings.get("clock.quantum"), 1024)
     try:
-        io = make_jack_io()
-    except Exception as exc:
+        io = make_io(sample_rate=rate, blocksize=block)
+    except Exception:
         system.cleanup()
-        if "name_not_unique" in str(exc).lower():
-            raise RuntimeError(
-                "another program is already connected to PipeWire as \u201csluice\u201d: close any other "
-                "Sluice (pkill -f sluice) and try again; if none is running, restart PipeWire"
-            ) from exc
-        from .jackfix import retry_with_pipewire_jack
-
-        log.info("could not use the JACK library the normal way; trying PipeWire's own")
-        retry_with_pipewire_jack()  # starts Sluice again with PipeWire's JACK library first, if that can help
         raise
-    return system, io, linker
+    return system, io, NativeLinker(system)
 
 
-def _set_latency(frames: int, env=None) -> str:
-    """Put the buffer size in PIPEWIRE_LATENCY, unless the person set that variable themselves. Returns the value in use."""
-    env = os.environ if env is None else env
-    current, ours = env.get("PIPEWIRE_LATENCY"), env.get("SLUICE_OWN_LATENCY")
-    if current and current != ours:
-        return current  # theirs
-    value = f"{frames}/48000"
-    env["PIPEWIRE_LATENCY"] = env["SLUICE_OWN_LATENCY"] = value
-    return value
+def _int(value, default: int) -> int:
+    try:
+        return int(str(value).strip()) or default
+    except (TypeError, ValueError):
+        return default
 
 
 def _lock_path() -> str:
@@ -237,24 +226,22 @@ def _exit_safety_net(seconds: float = 10.0) -> None:
 
 
 def _cleanup() -> int:
-    """Remove virtual devices a crashed sluice left behind."""
+    """Put back what a Sluice that did not quit normally left changed (the default devices, PipeWire's buffer, WirePlumber's
+    memory) and remove 0.14's leftover devices. 0.15's own devices go by themselves when Sluice stops."""
     lock = _acquire_lock()
     if lock is None:
-        print("sluice is running. Close it first (it removes its own devices when it quits).", file=sys.stderr)
+        print("sluice is running. Close it first (it puts everything back when it quits).", file=sys.stderr)
         return 1
     try:
         try:
-            from .backend import PulseSystem
+            import sluice_dsp
 
-            system = PulseSystem(purge=False)
-        except Exception as exc:
-            print(f"sluice: could not connect to PipeWire/PulseAudio: {exc}", file=sys.stderr)
+            sluice_dsp.PwControl("Sluice cleanup").close()
+        except Exception as exc:  # no engine, or no PipeWire to talk to
+            print(f"sluice: could not connect to PipeWire, so nothing was cleaned up ({exc}).", file=sys.stderr)
             return 1
-        try:
-            removed = system.purge_stale(legacy=True)
-        finally:
-            system.cleanup()
-        print(f"Removed {removed} leftover sluice device(s)." if removed else "Nothing to clean up.")
+        removed = _cleanup_devices()
+        print(f"Removed or put back {removed} thing(s) Sluice left behind." if removed else "Nothing to clean up.")
         return 0
     finally:
         _release_lock(lock)
@@ -319,23 +306,21 @@ def _uninstall(args) -> int:
 
 
 def _list_devices() -> list:
-    from .backend import PulseSystem
+    """What Sluice left behind: 0.14's PulseAudio modules, and settings a 0.15 Sluice changed and did not put back."""
+    from . import pipewire
 
-    system = PulseSystem(purge=False)
-    try:
-        return system.leftover_devices(legacy=True)
-    finally:
-        system.cleanup()
+    found = [f"module {name}" for _index, name in pipewire.legacy_modules()]
+    if pipewire.read_state():
+        found.append("default devices, buffer or WirePlumber setting changed by Sluice")
+    return found
 
 
 def _cleanup_devices() -> int:
-    from .backend import PulseSystem
+    from . import pipewire
 
-    system = PulseSystem(purge=False)
-    try:
-        return system.purge_stale(legacy=True)
-    finally:
-        system.cleanup()
+    count = pipewire.unload_legacy_modules()
+    count += len(pipewire.restore_after_crash())
+    return count
 
 
 def _desktop(install: bool) -> int:
@@ -362,12 +347,17 @@ def _run_gui(args, log_file: Optional[Path]) -> int:
     efficiency.startup_mark("Python and imports")  # 0.12.6: start-up is measured, for the bug report
     lock = None
     notice = ""
-    setup_needed = False  # audio could not start: open Settings at the Setup check (0.12.0)
+    setup_needed: list = []  # 0.15.0: what keeps Sluice from starting (shown on the "Before Sluice can start" screen)
     if args.demo:
         parts = _demo_parts()
         notice = "Demo mode: nothing is routed and your settings are not saved."
         log.info("demo mode")
     else:
+        from . import engine_install
+
+        engine_problem = engine_install.ensure()  # 0.15.0: an update from 0.14 brings a new engine; it goes in first
+        if engine_problem:
+            log.warning("the audio engine could not be installed: %s", engine_problem)
         lock = _acquire_lock()
         if lock is None:
             try:  # a second start (the menu, or login) should show the first window rather than do nothing
@@ -384,22 +374,16 @@ def _run_gui(args, log_file: Optional[Path]) -> int:
                     return 1
         try:
             parts = _real_parts()
-        except Exception as exc:  # missing packages, no server, permission problems...
-            log.warning("could not start audio, falling back to demo mode: %s", exc, exc_info=True)
-            from .distro import install_hint
+        except Exception as exc:  # missing parts, no server, permission problems...
+            from .requirements import MissingParts
 
-            hint = install_hint(["pipewire", "pulse", "session", "jack", "pwlink"])
-            print(
-                f"sluice: {exc}\nStarting in demo mode. Run 'sluice --diagnose' to see what is missing.\n"
-                f"To install the usual missing parts (PipeWire and its JACK library): {hint}",
-                file=sys.stderr,
-            )
+            log.warning("could not start audio: %s", exc, exc_info=not isinstance(exc, MissingParts))
+            print(f"sluice: {exc}\nRun 'sluice --diagnose' to see what is missing.", file=sys.stderr)
             parts = _demo_parts()
-            setup_needed = True  # 0.12.0: the window opens Settings at the Setup check, which says what is missing
-            notice = (
-                f"Could not start audio ({exc}); running in demo mode. Often the PipeWire JACK library is missing: "
-                f"{hint}. Then run sluice --diagnose."
-            )
+            # 0.15.0: the window shows "Before Sluice can start" (what is missing, how to install it, Check again), not a quiet
+            # demo mode with a line in the status bar
+            setup_needed = getattr(exc, "results", None) or [str(exc)]
+            notice = ""
     system, io, linker = parts
     efficiency.startup_mark("audio connected")
     from .audio_io import is_demo as _is_demo
@@ -416,6 +400,20 @@ def _run_gui(args, log_file: Optional[Path]) -> int:
     from .engine import Engine
     from .ui import MainWindow
 
+    if (
+        QApplication.instance() is None
+        and not os.environ.get("DISPLAY")
+        and not os.environ.get("WAYLAND_DISPLAY")
+        and not os.environ.get("QT_QPA_PLATFORM")
+    ):
+        # 0.15.0: the window cannot open at all (no desktop to show it on): say so where it can be seen, instead of a crash
+        message = "Sluice could not open its window: no desktop session was found (DISPLAY and WAYLAND_DISPLAY are not set)."
+        print(f"sluice: {message}", file=sys.stderr)
+        log.info(message)
+        if shutil.which("notify-send"):
+            subprocess.run(["notify-send", "--app-name=Sluice", "Sluice", message], check=False, timeout=5)
+        system.cleanup()
+        return 1
     app = QApplication.instance() or QApplication(sys.argv[:1])  # an existing one only happens in tests
     from . import fonts
 
@@ -448,6 +446,16 @@ def _run_gui(args, log_file: Optional[Path]) -> int:
     else:
         if config_file is not None and migrate_legacy_settings(config_file):
             log.info("copied your settings from the old pwmix folder")
+        if config_file is not None:  # 0.15.0: the settings as 0.14 left them, before this version first saves them
+            from . import whatsnew
+            from .model import backup_before
+            from .update_check import version_key
+
+            marker = whatsnew.read_marker(config_file)
+            if config_file.exists() and (not marker or version_key(marker) < version_key("0.15.0-beta.1")):
+                kept = backup_before(config_file, "0.15")
+                if kept is not None:
+                    log.info("kept your settings from before 0.15: %s", kept.name)
         mixer = Mixer.default() if args.reset else Mixer.load(config_file)
         log.info("settings: %s%s", config_file, " (reset requested)" if args.reset else "")
 
@@ -473,12 +481,12 @@ def _run_gui(args, log_file: Optional[Path]) -> int:
     window.attach_controls(
         Controls(engine, window, config_file.with_name("controls.json") if config_file else None, demo=is_demo)
     )
-    if args.minimized:
+    if args.minimized and not setup_needed:
         window.start_minimized()
     else:
         window.show()
     if setup_needed:
-        QTimer.singleShot(500, lambda: window.open_settings("Setup check"))
+        window.show_before_start(setup_needed)
 
     app.aboutToQuit.connect(window.shutdown)
     signal.signal(signal.SIGINT, lambda *_: app.quit())  # Ctrl+C in a terminal; the timers let Python see it

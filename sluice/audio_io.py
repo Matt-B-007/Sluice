@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Audio data plane: how blocks of samples get in and out of the DSP graph.
 
-``JackIO`` registers ports with the PipeWire JACK layer (pipewire-jack). ``NullIO``
-makes up its own input and discards the output, which powers ``--demo`` mode and the tests.
+``PipeWireIO`` (0.15.0) is Sluice's own PipeWire node, run by the Rust engine (``sluice_dsp.PwEngine``): no JACK library in
+between. ``NullIO`` makes up its own input and discards the output, which powers ``--demo`` mode and the tests.
 
 Port names are shared by both so the engine can compute the links it wants either way.
 """
@@ -10,7 +10,6 @@ Port names are shared by both so the engine can compute the links it wants eithe
 from __future__ import annotations
 
 import logging
-import os
 import threading
 import sys
 import time
@@ -23,8 +22,6 @@ import numpy as np
 log = logging.getLogger("sluice.audio")
 
 CLIENT = "sluice"
-SLOW_BLOCK = 0.7  # a block that used more than this share of its time counts as Sluice running late
-RECENT_BLOCKS = 8  # 0.12.6: the last blocks looked at when a dropout is reported (it comes a moment after its cause)
 
 
 def in_port_names(channel_id: str) -> tuple:
@@ -170,31 +167,29 @@ class NullIO(AudioIO):
                 next_time = time.monotonic()
 
 
-# ========================================================================== JACK
-def _jack_environment() -> None:
-    # Ask PipeWire not to auto-connect our ports; we manage every link ourselves.
-    os.environ.setdefault("PIPEWIRE_PROPS", "{ node.autoconnect=false }")
-    # Ask for ~10 ms blocks: small enough to feel live, large enough for Python to keep up.
-    os.environ.setdefault("PIPEWIRE_LATENCY", "512/48000")
+# ====================================================================== PipeWire
+class PipeWireIO(AudioIO):
+    """0.15.0: Sluice's node in PipeWire, with its ports, block timing and dropout counting done in Rust
+    (``sluice_dsp.PwEngine``). While every chain is native the Rust graph mixes the blocks without Python; otherwise (the
+    Effects window's live view, Measure my room) the mixing graph is called from Python."""
 
-
-class RustJackIO(AudioIO):
-    """The same as JackIO, with the client, the ports, the block timing and the dropout counting done in Rust
-    (``sluice_dsp.JackEngine``). 0.13.1: while every chain is native the Rust graph mixes the blocks without Python; otherwise
-    (VST3 plugins, the Effects window's live view, Measure my room) the mixing graph is called from Python, as before."""
-
-    label = "PipeWire (JACK)"
+    label = "PipeWire"
     backend = "rust"
 
-    def __init__(self, client_name: str = CLIENT) -> None:
-        _jack_environment()
+    def __init__(self, client_name: str = CLIENT, sample_rate: int = 48000, blocksize: int = 1024) -> None:
         import sluice_dsp
 
-        self._engine = sluice_dsp.JackEngine(client_name)
-        self.sample_rate = int(self._engine.sample_rate)
-        self.blocksize = int(self._engine.blocksize)
+        self._engine = sluice_dsp.PwEngine(client_name, int(sample_rate), int(blocksize))
         self._graph = None
-        log.info("JACK client '%s' connected (Rust): %d Hz, %d frames per block", client_name, self.sample_rate, self.blocksize)
+        log.info("PipeWire node '%s' ready (Rust): %d Hz, %d frames per block", client_name, self.sample_rate, self.blocksize)
+
+    @property
+    def sample_rate(self) -> int:  # type: ignore[override]
+        return int(self._engine.sample_rate)
+
+    @property
+    def blocksize(self) -> int:  # type: ignore[override]
+        return int(self._engine.blocksize)
 
     @property
     def xruns(self) -> int:  # type: ignore[override]
@@ -212,12 +207,19 @@ class RustJackIO(AudioIO):
     def error(self, value: str) -> None:
         self._engine.error = value
 
+    @property
+    def blocks(self) -> int:
+        return int(self._engine.block_count)
+
+    @property
+    def state(self) -> str:
+        return str(self._engine.state)
+
     def take_load(self) -> tuple:
         return self._engine.take_load()
 
     def take_wait(self) -> Optional[tuple]:
-        measure = getattr(self._engine, "take_wait", None)  # the Rust engine 0.11.1 and later
-        return measure() if measure is not None else None
+        return self._engine.take_wait()
 
     def sync_ports(self, channel_ids: list, mix_ids: list) -> None:
         self._engine.sync_ports(list(channel_ids), list(mix_ids))
@@ -227,7 +229,7 @@ class RustJackIO(AudioIO):
         graph.live = True
         _share_the_lock_sooner()
         attach = getattr(graph, "attach_native", None)
-        if attach is not None and attach(self._engine):  # 0.13.1: blocks without Python while every chain is native
+        if attach is not None and attach(self._engine):
             log.info("the Rust graph is ready: it mixes whenever every chain is native")
         self._engine.start(graph.process)
 
@@ -237,7 +239,7 @@ class RustJackIO(AudioIO):
         try:
             self._engine.stop()
         except Exception as exc:
-            log.warning("JACK stop failed: %s", exc)
+            log.warning("stopping the PipeWire node failed: %s", exc)
         if self._graph is not None:
             self._graph.live = False
 
@@ -247,161 +249,6 @@ def is_demo(io) -> bool:
     return bool(getattr(io, "demo", False))
 
 
-def make_jack_io(client_name: str = CLIENT) -> AudioIO:
-    """The Rust JACK client when sluice_dsp is installed, else (or if it cannot connect for another reason) python-jack.
-    SLUICE_NO_RUST=1 or SLUICE_NO_RUST_IO=1 forces python-jack."""
-    if not os.environ.get("SLUICE_NO_RUST") and not os.environ.get("SLUICE_NO_RUST_IO"):
-        try:
-            import sluice_dsp
-
-            usable = hasattr(sluice_dsp, "JackEngine")
-        except Exception as exc:  # no Rust module (or one for another Python): python-jack is used, which is normal
-            log.debug("no Rust audio client: %s", exc)
-            usable = False
-        if usable:
-            try:
-                return RustJackIO(client_name)
-            except Exception as exc:
-                if "name_not_unique" in str(exc).lower():
-                    raise
-                log.info("the Rust audio client could not connect (%s); trying python-jack", exc)
-    return JackIO(client_name)
-
-
-class JackIO(AudioIO):
-    """Real audio through PipeWire's JACK layer. Needs ``pipewire-jack`` and the JACK-Client package."""
-
-    label = "PipeWire (JACK)"
-    backend = "python"
-
-    def __init__(self, client_name: str = CLIENT) -> None:
-        _jack_environment()
-        import jack  # imported lazily: it needs libjack at import time
-
-        self._jack = jack
-        self.client = jack.Client(client_name, no_start_server=True, use_exact_name=True)
-        self.sample_rate = int(self.client.samplerate)
-        self.blocksize = int(self.client.blocksize)
-        log.info("JACK client '%s' connected: %d Hz, %d frames per block", client_name, self.sample_rate, self.blocksize)
-        self.xruns = 0
-        self.xruns_ours = 0
-        self.error = ""
-        self._init_timing()
-        self._in: dict = {}
-        self._out: dict = {}
-        self._graph = None
-        self.client.set_process_callback(self._process)
-        self.client.set_xrun_callback(self._on_xrun)
-        self.client.set_shutdown_callback(self._on_shutdown)
-
-    def sync_ports(self, channel_ids: list, mix_ids: list) -> None:
-        new_in = {}
-        for cid in channel_ids:
-            new_in[cid] = self._in.get(cid) or (
-                self.client.inports.register(_short(in_port_names(cid)[0])),
-                self.client.inports.register(_short(in_port_names(cid)[1])),
-            )
-        new_out = {}
-        for mid in mix_ids:
-            new_out[mid] = self._out.get(mid) or (
-                self.client.outports.register(_short(out_port_names(mid)[0])),
-                self.client.outports.register(_short(out_port_names(mid)[1])),
-            )
-        old = [p for cid, pair in self._in.items() if cid not in new_in for p in pair]
-        old += [p for mid, pair in self._out.items() if mid not in new_out for p in pair]
-        self._in, self._out = new_in, new_out  # swap first so the callback never sees dead ports
-        if old and self._graph is not None and getattr(self._graph, "live", False):
-            # a block that started before the swap may still hold the old ports: let it finish
-            time.sleep(3 * self.blocksize / self.sample_rate)
-        for port in old:
-            try:
-                port.unregister()
-            except Exception as exc:  # the server may already have dropped the port
-                log.debug("could not unregister an old port: %s", exc)
-
-    def start(self, graph) -> None:
-        self._graph = graph
-        graph.live = True
-        _share_the_lock_sooner()
-        self.client.activate()
-
-    def stop(self) -> None:
-        try:
-            self.client.deactivate()
-        except Exception as exc:
-            log.warning("JACK deactivate failed: %s", exc)
-        if self._graph is not None:
-            self._graph.live = False
-        try:
-            self.client.close()
-        except Exception as exc:
-            log.warning("JACK close failed: %s", exc)
-
-    def _init_timing(self) -> None:
-        self._period = self.blocksize / self.sample_rate  # seconds one block lasts
-        self._busy_sum = 0.0  # seconds spent in our own audio work since take_load() was last called
-        self._busy_peak = 0.0
-        self._blocks = 0
-        self._last_busy = 0.0
-        self._block_start = 0.0
-        self._in_block = False
-        self._recent: list = []  # 0.12.6: (start, busy) of the last few blocks, for deciding whose dropout it was
-
-    def take_load(self) -> tuple:
-        blocks, total, peak = self._blocks, self._busy_sum, self._busy_peak
-        self._blocks, self._busy_sum, self._busy_peak = 0, 0.0, 0.0
-        if not blocks:
-            return 0.0, 0.0
-        return total / blocks / self._period, peak / self._period
-
-    def _process(self, frames: int) -> None:
-        graph = self._graph
-        if graph is None:
-            return
-        start = time.perf_counter()  # two clock reads per block: how long our own work takes, to tell our dropouts from others
-        self._block_start, self._in_block = start, True
-        try:
-            inputs = {cid: np.stack((left.get_array(), right.get_array())) for cid, (left, right) in self._in.items()}
-            outputs = graph.process(inputs, frames)
-            for mid, (left, right) in self._out.items():
-                block = outputs.get(mid)
-                if block is None:
-                    left.get_array()[:] = 0.0
-                    right.get_array()[:] = 0.0
-                else:
-                    left.get_array()[:] = block[0]
-                    right.get_array()[:] = block[1]
-        except Exception as exc:  # never let an exception escape into the audio thread
-            self.error = f"{type(exc).__name__}: {exc}"
-            for left, right in list(self._out.values()):
-                try:
-                    left.get_array()[:] = 0.0
-                    right.get_array()[:] = 0.0
-                except Exception:
-                    pass  # on the audio thread: no logging here (it can block); the first error is kept in self.error above
-        busy = time.perf_counter() - start
-        self._in_block = False
-        self._last_busy = busy
-        self._busy_sum += busy
-        self._blocks += 1
-        if busy > self._busy_peak:
-            self._busy_peak = busy
-        self._recent.append((start, busy))
-        if len(self._recent) > RECENT_BLOCKS:
-            del self._recent[0]
-
-    def _on_xrun(self, _delay: float) -> None:
-        self.xruns += 1
-        # Ours if a block of Sluice's used most of its time just before: the one running now, or one of the last few (0.12.6:
-        # only the last one was looked at, and by the time a dropout is reported a quick block has often run since). If they
-        # were all quick, the server was waiting for somebody else.
-        now = time.perf_counter()
-        busy = now - self._block_start if self._in_block else self._last_busy
-        for start, took in list(self._recent):
-            if now - start <= RECENT_BLOCKS * self._period:
-                busy = max(busy, took)
-        if busy > SLOW_BLOCK * self._period:
-            self.xruns_ours += 1
-
-    def _on_shutdown(self, _status, reason: str) -> None:
-        self.error = f"Audio server shut down: {reason}"
+def make_io(client_name: str = CLIENT, sample_rate: int = 48000, blocksize: int = 1024) -> AudioIO:
+    """Sluice's PipeWire node (0.15.0: the only real backend; the Rust engine is required)."""
+    return PipeWireIO(client_name, sample_rate, blocksize)

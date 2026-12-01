@@ -1,51 +1,59 @@
-# The Rust engine
+# The audio engine
 
-Sluice is Python for everything people see and change, and Rust for the audio work that has to be quick and steady.
-The Rust part is the `sluice_dsp` extension in [`rust/sluice_dsp`](../rust/sluice_dsp). It is **optional**: without it
-Sluice runs the Python versions of everything below, with the same sound and a bit more CPU.
+Sluice is Python for everything people see and change, and Rust for the audio work that has to be quick and steady, and
+(0.15.0) for its connection to PipeWire. The Rust part is the `sluice_dsp` extension in [`rust/sluice_dsp`](../rust/sluice_dsp).
+
+**From 0.15.0 the engine is needed**: it is how Sluice talks to PipeWire (no JACK library, no PulseAudio modules, no pw-link).
+The release zip carries it ready-built for x86_64 (`engine/sluice_dsp-<version>-cp310-abi3-linux_x86_64.whl`, one file for
+every Python from 3.10); `install.sh` and Sluice itself put it in (`python -m sluice.engine_install`). On another CPU it is built
+from `rust/`, which needs Rust, clang and PipeWire's development files (`libpipewire-0.3-dev` on Debian and Ubuntu,
+`pipewire` on Arch, `pipewire-devel` on Fedora and openSUSE).
 
 ## What runs where
 
-| Part | With Rust installed | Without |
-|---|---|---|
-| Noise Reducer, Echo Reducer (STFT) | Rust (`stft.rs`, `reducers.rs`), about 6 times faster | Python (`spectral.py`) |
-| Built-in effects: Gain, High-pass, EQ (shelves and peak), Compressor, Noise gate, Limiter | Rust (`native.rs`), the same algorithms as the JUCE ones pedalboard uses | pedalboard |
-| Mixing: gain ramps, summing, mix fader, peak limiter, meters, NaN guard | Rust (`mix.rs`) | numpy (`dsp.py`) |
-| Room, echo and voice measuring: block peaks, noise profile (FFT), echo decay energy, voice levels | Rust (`room.rs`) | numpy (`room.py`) |
-| Audio client: JACK/PipeWire ports, the block callback, timing, dropout counting | Rust (`jack_io.rs`, loads libjack when it connects) | python-jack (`audio_io.py`) |
-| VST3 plugins | pedalboard (Python) | pedalboard |
-| Interface, settings, presets, model, control and MIDI, self-update, logs, bug report, uninstall | Python | Python |
+| Part | Where |
+|---|---|
+| The connection to PipeWire: Sluice's devices, the links, the default devices, the buffer, where each app plays | Rust (`pw_control.rs`, pipewire-rs on its own thread) |
+| Sluice's node in PipeWire: its ports, the block callback, timing, dropout counting | Rust (`pw_io.rs`, a `pw_filter` on a real-time thread loop) |
+| Mixing: gain ramps, summing, mix fader, peak limiter, meters, NaN guard | Rust (`mix.rs`); numpy (`dsp.py`) as the reference |
+| Built-in effects: Gain, High-pass, EQ, Compressor, Noise gate, Limiter | Rust (`native.rs`); pedalboard as the reference |
+| Noise Reducer, Echo Reducer (STFT) | Rust (`stft.rs`, `reducers.rs`); Python (`spectral.py`) as the reference |
+| Room, echo and voice measuring | Rust (`room.rs`); numpy (`room.py`) as the reference |
+| VST3 plugins (one already on a channel; not offered in 0.15.0-beta.1) | pedalboard (Python) |
+| Interface, settings, presets, model, control and MIDI, self-update, logs, bug report, uninstall | Python |
 
-VST3 plugins are loaded by pedalboard, which is Python, so the Rust audio client calls the Python mixing graph once per
-block (it takes the GIL for that call) and does everything around the call itself. A channel whose chain has no VST3
-plugin still runs all its effects in Rust inside that call.
+While every chain on every channel is one of Sluice's own effects, the Rust graph mixes the blocks without Python. The
+Effects window's live view, Measure my room and a VST3 plugin make the node call the Python mixing graph for those blocks.
 
 ## Switches
 
-- `SLUICE_NO_RUST=1`: use the Python versions of everything (to compare, or to rule Rust out while hunting a problem).
-- `SLUICE_NO_RUST_EFFECTS=1`, `SLUICE_NO_RUST_MIX=1`, `SLUICE_NO_RUST_ROOM=1`, `SLUICE_NO_RUST_IO=1`: one part at a time.
-- `sluice --diagnose` has an *Audio engine* line that says which parts are running in Rust.
+- `SLUICE_NO_RUST=1`: use the Python versions of the effects, reducers, mixing and measuring (to compare, or to rule them out
+  while hunting a problem). The PipeWire connection is always Rust.
+- `SLUICE_NO_RUST_EFFECTS=1`, `SLUICE_NO_RUST_MIX=1`, `SLUICE_NO_RUST_ROOM=1`: one part at a time.
+- `sluice --diagnose` has an *Audio parts* line that says which parts run in Rust.
 
 ## How it is checked
 
-`tests/test_rust_*.py` compare every Rust piece with the Python or pedalboard original on the same input (within float
-rounding), the whole voice chain with and without Rust, and the audio client against a real JACK server (the dummy
-driver) when `jackd` is installed. The full test suite also runs with `SLUICE_NO_RUST=1`. Run `python tools/rust_check.py`
-for the comparison numbers.
+`tests/test_rust_*.py` compare every Rust DSP piece with the Python or pedalboard original on the same input (within float
+rounding), and the whole voice chain with and without Rust. `tests/test_pipewire_backend.py` runs Sluice's PipeWire system
+against a pretend connection; `tests/test_real_pipewire.py` runs it, the node and the engine against a real PipeWire and
+WirePlumber (`bash scripts/check.sh pipewire` starts a private one; it never touches a desktop's sound). The full test suite
+also runs with `SLUICE_NO_RUST=1`. Run `python tools/rust_check.py` for the comparison numbers.
 
 ## Building it
 
-`./install.sh` builds it when `cargo` is found. By hand: `pip install maturin && cd rust/sluice_dsp && maturin develop --release`
-inside Sluice's virtual environment. Building needs a Rust toolchain only (no JACK headers: libjack is loaded at run
-time, and `vendor/jack-sys` is the published `jack-sys` crate without the build script that insisted on them).
+`python -m sluice.engine_install --force` inside Sluice's environment puts in the ready-built one when it fits, else builds it.
+By hand: `pip install maturin && cd rust/sluice_dsp && maturin develop --release`. The release workflow builds the wheel with
+`maturin build --release --compatibility linux` on Ubuntu 24.04 (so it needs glibc 2.39 or newer; older systems build it).
 
 ## Real-time notes
 
-The audio thread never waits on a lock for long: ports are swapped under a mutex that the callback only `try_lock`s, a
-block that fails is silence, not a stall, and a Python exception in the mixing graph turns into silence plus an error
-message, never a crash. Allocation inside the callback is limited to the block's numpy arrays (as it was with python-jack).
+The process callback never waits on a lock for long: ports are swapped under a mutex that the callback only `try_lock`s, a
+block that fails is silence, not a stall, and a Python exception in the mixing graph turns into silence plus an error message,
+never a crash. Sluice's devices are created by its control connection with `object.linger=false`, so PipeWire removes them
+when that connection goes, also when Sluice crashes.
 
 ## Not done
 
-A fully Rust mixing graph with no Python in the callback at all would need VST3 hosting in Rust. That is a possible
-later step, together with a Windows version (WASAPI instead of JACK); neither is planned yet.
+VST3 hosting in Rust (so a plugin no longer needs Python in the callback), a global mute key through the desktop's
+global-shortcuts portal, and ready-built engines for other CPUs.

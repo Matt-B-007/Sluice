@@ -36,6 +36,30 @@ def _key(spec: dict) -> tuple:
     return (spec["kind"], spec.get("mix"), spec.get("channel"))
 
 
+class _Outline(QWidget):
+    """0.15.0: a floating window's outline in the accent colour, all the way round (the On Air panel has the same): drawn on top
+    of the widget, letting every click through."""
+
+    def __init__(self, owner) -> None:
+        super().__init__(owner)
+        self.owner = owner
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        from . import ui_hud as hud
+
+        path = self.owner.outline_path()
+        if path is None:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(hud.accent()), 1.5))
+        p.drawPath(path)
+        p.end()
+
+
 class DesktopWidget(QWidget):
     """The common part: no frame, drag it anywhere, click does the one thing it is for, right-click for Keep on top and Close."""
 
@@ -69,6 +93,24 @@ class DesktopWidget(QWidget):
         self.setMouseTracking(True)  # to show where it can be taken (an open hand) and where its controls are
         self.setAccessibleName(self.title())
         self.setWindowTitle(f"{desktop_place.RULE_TITLE}: {self.title()}")  # a KWin rule finds the widgets by this
+        self.outline = _Outline(self)
+
+    def outline_path(self):
+        """The shape the accent outline follows: the card (subclasses with a round shape give a circle)."""
+        from PySide6.QtGui import QPainterPath
+
+        path = QPainterPath()
+        rect = QRectF(self.rect())
+        if themes.current_skin() == "tile":
+            path.addRoundedRect(rect.adjusted(8.5, 4.5, -8.5, -16.5), 14, 14)
+        else:
+            path.addRoundedRect(rect.adjusted(6.5, 4.5, -6.5, -10.5), 16, 16)
+        return path
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.outline.setGeometry(self.rect())
+        self.outline.raise_()
 
     # -- what the subclasses give
     def title(self) -> str:
@@ -302,6 +344,16 @@ class MicWidget(DesktopWidget):
         self.setFixedSize(MIC_SIZE, MIC_SIZE)
         self.setToolTip("Click to mute or unmute your microphone. Drag to move. Right-click for more.")
 
+    def outline_path(self):
+        from PySide6.QtGui import QPainterPath
+
+        path = QPainterPath()
+        if themes.current_skin() == "tile":
+            path.addRoundedRect(QRectF(self.rect()).adjusted(8.5, 4.5, -8.5, -16.5), 14, 14)
+        else:
+            path.addEllipse(QRectF(3.5, 3.5, self.width() - 7, self.height() - 7))
+        return path
+
     def title(self) -> str:
         return "Microphone mute"
 
@@ -400,6 +452,16 @@ class DialWidget(DesktopWidget):
     def _mix_id(self) -> str:
         return self.spec.get("mix") or (self.engine.mixer.mixes[0].id if self.engine.mixer.mixes else "monitor")
 
+    def outline_path(self):
+        from PySide6.QtGui import QPainterPath
+
+        path = QPainterPath()
+        if themes.current_skin() == "tile":
+            path.addRoundedRect(QRectF(self.rect()).adjusted(8.5, 4.5, -8.5, -16.5), 14, 14)
+        else:
+            path.addEllipse(QRectF(2, 2, self.width() - 4, self.height() - 4))
+        return path
+
     def title(self) -> str:
         return f"{self.label()} level"
 
@@ -473,9 +535,9 @@ class DialWidget(DesktopWidget):
         meter.setAlpha(60 + min(190, level * 10))
         p.setPen(QPen(meter, 3))
         p.drawArc(inner, 225 * 16, int(-270 * min(1.0, level / 20.0) * 16))
-        font = QFont(self.font())
-        font.setPixelSize(13)
-        font.setBold(True)
+        from . import ui_hud as hud
+
+        font = hud.mono_font(13, 700)  # 0.15.0: numbers in the console's mono
         p.setFont(font)
         p.setPen(text)
         p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "off" if muted else _short(db))
@@ -585,6 +647,13 @@ class StripWidget(DesktopWidget):
         finally:
             self._painting_child = False
         return True  # ...so Qt does not paint it again
+
+    def outline_path(self):
+        from PySide6.QtGui import QPainterPath
+
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75), 12, 12)
+        return path
 
     def title(self) -> str:
         return "Channel levels"
@@ -851,8 +920,9 @@ class LaneWidget(DesktopWidget):
         paint_card(self, p, tint)
         inner = self._inner()
         self.paint_header(p, inner)
-        font = QFont(self.font())
-        font.setPixelSize(12)
+        from . import ui_hud as hud
+
+        font = hud.mono_font(11.5, 500)  # 0.15.0: numbers in the console's mono
         for (mix_id, label, icon, db, muted, live), row, mute, groove in self._rows():
             paint_icon_button(p, mute, icon, themes.color("text2"), muted, muted)
             paint_lane(p, groove, db_to_fader_position(db), live, muted, tint)
@@ -944,7 +1014,11 @@ class ChannelWidget(LaneWidget):
             p.setPen(tint)
             p.drawText(well, Qt.AlignmentFlag.AlignCenter, "?")
         p.setPen(QColor(themes.color("text")))
-        name = channel.label if channel is not None else "This channel was removed"
+        name = channel.label.upper() if channel is not None else "This channel was removed"
+        if channel is not None:  # 0.15.0: names in the console's capitals
+            from . import ui_hud as hud
+
+            p.setFont(hud.hud_font(13, 600, 10))
         p.drawText(QRectF(well.right() + 10, inner.top(), inner.width() - 34, 24), Qt.AlignmentFlag.AlignVCenter, name)
 
 
@@ -1024,7 +1098,10 @@ class MixWidget(LaneWidget):
         font.setBold(True)
         p.setFont(font)
         p.setPen(QColor(themes.color("text")))
-        label = mix.label if mix else "Mix"
+        label = (mix.label if mix else "Mix").upper()
+        from . import ui_hud as hud
+
+        p.setFont(hud.hud_font(13, 600, 10))  # 0.15.0: names in the console's capitals
         p.drawText(
             QRectF(inner.left() + 30, inner.top(), inner.width() - 100, 24),
             Qt.AlignmentFlag.AlignVCenter,

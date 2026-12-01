@@ -286,12 +286,6 @@ class Tracker:
             table, t.children_user + t.children_system - self.base_helper_cpu, t.user + t.system - self.base_total_cpu
         )
         data["process_seconds"] = round(max(0.0, time.monotonic() - self.started), 1)
-        try:
-            from . import backend
-
-            data["pulse_recent"] = backend.recent_pulse_calls()
-        except Exception as exc:  # never let the report fail over this
-            log.debug("could not read the audio-server call list: %s", exc)
         with _helpers_lock:
             data["helper_launches"] = _helpers["launches"] - self.helpers_start[0]
             data["helper_seconds"] = round(_helpers["seconds"] - self.helpers_start[1], 2)
@@ -346,7 +340,6 @@ def _engine_facts(engine) -> dict:
         "effects_bypassed": sum(1 for e in effects if e.bypass),
         "vst3_plugins": sum(1 for e in effects if e.kind == "vst3" and not e.bypass),
         "mic_channels": sum(1 for c in mixer.channels if c.devices),
-        "recording_mix": bool(mixer.has_recording_mix),
         "live_voice_display": bool(getattr(engine, "tap_open", False)),
         "buffer_frames": int(getattr(engine.io, "blocksize", 0) or 0),
         "sample_rate": int(getattr(engine.io, "sample_rate", 0) or 0),
@@ -665,13 +658,6 @@ def format_section(data: Optional[dict], source: str = "") -> str:
                 else ""
             )
         )
-    recent = data.get("pulse_recent")
-    if recent:
-        lines.append("")
-        lines.append(
-            "Last calls to the audio server (newest last; 'closed' means the connection was found dead and the call was not made)"
-        )
-        lines.append("  " + ", ".join(f"{name} {ago:g}s before this ({outcome})" for name, ago, outcome in recent))
     lines.append("")
     lines.append("Audio work (share of each block's time that Sluice's own processing used)")
     if data.get("audio_load_samples", 0):
@@ -696,10 +682,7 @@ def format_section(data: Optional[dict], source: str = "") -> str:
             f"  {data['channels']} channels, {data['mixes']} mixes, {data['mic_channels']} with a microphone; "
             f"{data['effects_on']} effects on ({data['vst3_plugins']} VST3), {data['effects_bypassed']} bypassed"
         )
-        lines.append(
-            f"  recording mix {'on' if data['recording_mix'] else 'off'}, live voice display "
-            f"{'open' if data['live_voice_display'] else 'closed'}"
-        )
+        lines.append(f"  live voice display {'open' if data['live_voice_display'] else 'closed'}")
         lines.append(
             f"  {data['sample_rate']} Hz, {data['buffer_frames']} frames; audio work in {data['dsp']}; client {data['audio_client']}"
         )

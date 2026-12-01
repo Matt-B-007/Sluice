@@ -1,21 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Effects dialog: a channel's effect chain, built-in effects and VST3 plugins."""
+"""Effects dialog: a channel's effect chain (0.15.0: drawn in the console's style; VST3 plugins are not offered in this beta)."""
 
 from __future__ import annotations
 
 import logging
 import time
 from functools import partial
-from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import QEvent, QRectF, QSize, QTimer, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen
+from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
-    QApplication,
     QDialog,
     QFrame,
-    QFileDialog,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -32,9 +29,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .effects import BUILTINS, ParamInfo, builtin_names, scan_vst3, vst3_plugin_names, vst3_search_paths
+from .effects import BUILTINS, ParamInfo, builtin_names
 from . import ui_dialog
-from . import logs, presets, themes, ui_icons as icons
+from . import presets, themes, ui_icons as icons
 from .model import MIN_DB, Effect, new_effect_id
 from .ui_room import MeasureEchoDialog, MeasureRoomDialog, MeasureVoiceDialog
 from .ui_live import LivePanel
@@ -166,68 +163,77 @@ class CardDelegate(QStyledItemDelegate):
         return QRectF(option.rect.left(), option.rect.top() + 4, CARD_W, CARD_H)
 
     def paint(self, painter, option, index) -> None:
+        """0.15.0: drawn as the console's modules: a cut-corner panel, the name in capitals, a small light that is lit while
+        the effect is on, and the accent edge on the one selected."""
+        from . import ui_hud as hud
+
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         card = self._card(option)
         on = self._checked(index)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
-        fill = themes.color("accent_bg") if selected else (themes.color("hover") if hover else themes.color("panel"))
-        border = QPen(QColor(themes.color("accent") if selected else themes.color("border2")), 2 if selected else 1)
-        painter.setPen(border)
-        painter.setBrush(QColor(fill))
-        painter.drawRoundedRect(card.adjusted(1, 1, -1, -1), 12, 12)
-        text = QColor(themes.color("text") if on else themes.color("text_dim"))
-        small = QFont(painter.font())
-        small.setPixelSize(12)
-        painter.setFont(small)
-        painter.setPen(QColor(themes.color("text_dim")))
+        fill = hud.PANEL_HI if (selected or hover) and hasattr(hud, "PANEL_HI") else hud.PANEL
+        edge = hud.accent() if selected else (hud.EDGE_HI if hover else hud.EDGE)
+        hud.paint_panel(
+            painter,
+            card.adjusted(1, 1, -1, -1),
+            cut=10,
+            edge=edge,
+            fill=fill,
+            bar=hud.accent() if selected else None,
+            bar_width=28,
+        )
+        painter.setFont(hud.mono_font(10, 500))
+        painter.setPen(QColor(hud.DIM))
         painter.drawText(
             QRectF(card.left() + 12, card.top() + 12, 24, 20),
             int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-            str(index.row() + 1),
+            f"{index.row() + 1:02d}",
         )
         sw = self._switch_rect(card)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(themes.color("accent") if on else themes.color("track")))
-        painter.drawRoundedRect(sw, sw.height() / 2, sw.height() / 2)
-        knob = sw.height() - 6
-        x = sw.right() - 3 - knob if on else sw.left() + 3
-        painter.setBrush(QColor(themes.color("bg") if on else themes.color("text_dim")))
-        painter.drawEllipse(QRectF(x, sw.top() + 3, knob, knob))
-        name = QFont(painter.font())
-        name.setPixelSize(14)
-        name.setWeight(QFont.Weight.DemiBold)
+        light = QRectF(sw.right() - 12, sw.top() + 4, 12, 12)
+        painter.setPen(QPen(QColor(hud.LIVE if on else hud.EDGE_HI), 1))
+        painter.setBrush(QColor(hud.LIVE if on else hud.PANEL))
+        painter.drawRect(light)
+        painter.setFont(hud.mono_font(9, 600))
+        painter.setPen(QColor(hud.LIVE if on else hud.DIM))
+        painter.drawText(
+            QRectF(sw.left() - 12, sw.top(), sw.width() - 6, 20),
+            int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
+            "ON" if on else "OFF",
+        )
+        name = hud.hud_font(12.5, 600, 10)
         painter.setFont(name)
-        painter.setPen(text)
+        painter.setPen(QColor(hud.TEXT if on else hud.DIM))
         metrics = QFontMetrics(name)
         label = metrics.elidedText(
-            str(index.data(Qt.ItemDataRole.DisplayRole)), Qt.TextElideMode.ElideRight, int(card.width() - 24)
+            str(index.data(Qt.ItemDataRole.DisplayRole)).upper(), Qt.TextElideMode.ElideRight, int(card.width() - 24)
         )
         painter.drawText(
             QRectF(card.left() + 12, card.top() + 48, card.width() - 24, 22),
             int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
             label,
         )
-        painter.setFont(small)
-        painter.setPen(QColor(themes.color("text_dim")))
+        painter.setFont(hud.text_font(11.5))
+        painter.setPen(QColor(hud.DIM))
         summary = str(index.data(SUMMARY_ROLE) or "")
         painter.drawText(
             QRectF(card.left() + 12, card.top() + 72, card.width() - 24, 36),
             int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap),
-            summary if on else "Off",
+            summary if on else "Off: skipped",
         )
         if index.row() < index.model().rowCount() - 1:
             mid = QRectF(card.right(), card.center().y() - 8, ARROW_W, 16)
-            painter.setPen(QPen(QColor(themes.color("text_dim")), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            painter.setPen(QPen(QColor(hud.DIM), 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             cx, cy = mid.center().x(), mid.center().y()
             painter.drawLine(int(cx - 5), int(cy), int(cx + 5), int(cy))
             painter.drawLine(int(cx + 1), int(cy - 4), int(cx + 5), int(cy))
             painter.drawLine(int(cx + 1), int(cy + 4), int(cx + 5), int(cy))
         if option.state & QStyle.StateFlag.State_HasFocus and selected:
-            painter.setPen(QPen(QColor(themes.color("focus")), 2))
+            painter.setPen(QPen(QColor(themes.color("focus")), 1, Qt.PenStyle.DotLine))
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRoundedRect(card.adjusted(-1, -1, 1, 1), 13, 13)
+            painter.drawRect(card.adjusted(3, 3, -3, -3))
         painter.restore()
 
     @staticmethod
@@ -299,8 +305,9 @@ class EffectsDialog(QDialog):
         root.setSpacing(24)
         head = QVBoxLayout()
         head.setSpacing(4)
-        heading = QLabel(f"{channel.label} effects")
+        heading = QLabel(f"{channel.label} effects".upper())
         heading.setObjectName("title")
+        heading.setStyleSheet("font-family: 'Chakra Petch'; font-size: 20px; font-weight: 700; letter-spacing: 3px;")
         caption = QLabel("Sound passes through these from left to right.")
         caption.setObjectName("hint")
         head.addWidget(heading)
@@ -320,8 +327,9 @@ class EffectsDialog(QDialog):
         for axis, title in (("room", "Room"), ("style", "Voice style")):
             top = QHBoxLayout()
             top.setSpacing(8)
-            label = QLabel(title)
+            label = QLabel(title.upper())  # 0.15.0: headings in capitals, as in the console
             label.setObjectName("tag")
+            label.setStyleSheet("font-family: 'Chakra Petch'; font-weight: 600; letter-spacing: 1.5px;")
             top.addWidget(label)
             status = QLabel("")
             status.setObjectName("hint")
@@ -443,7 +451,7 @@ class EffectsDialog(QDialog):
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
         self.add_button = QPushButton("Add")
-        self.add_button.setToolTip("Add an effect: a built-in one or a VST3 plugin")
+        self.add_button.setToolTip("Add a built-in effect")
         icons.dropdown(self.add_button)
         self.add_button.setMenu(QMenu(self.add_button))
         self.add_button.menu().aboutToShow.connect(self._build_add_menu)
@@ -1102,19 +1110,10 @@ class EffectsDialog(QDialog):
     def _build_add_menu(self) -> None:
         menu = self.add_button.menu()
         menu.clear()
-        builtin = menu.addMenu("Built-in")
         for key, name in builtin_names():
-            builtin.addAction(name, partial(self._add_builtin, key, name))
-        vst = menu.addMenu("VST3 plugin")
-        found = scan_vst3(vst3_search_paths(self.engine.mixer.vst3_folders))
-        for name, path in found:
-            vst.addAction(name, partial(self._add_vst3, path))
-        if not found:
-            vst.addAction("No plugins found in the usual folders").setEnabled(False)
-        vst.addSeparator()
-        vst.addAction("Browse for a .vst3 folder…", self._browse_vst3)
-        vst.addAction("Add a folder of plugins…", self._add_vst3_folder)
-        vst.addAction("Where does Sluice look?", self._show_vst3_folders)
+            menu.addAction(name, partial(self._add_builtin, key, name))
+        # 0.15.0: VST3 plugins are not offered in this beta (Sluice's engine does not host them yet); one already on a
+        # channel keeps working
 
     def _say(self, text: str) -> None:
         """A message in the main window's status line (0.12.2: no window to close for news that needs no answer)."""
@@ -1124,74 +1123,7 @@ class EffectsDialog(QDialog):
         else:
             self.setToolTip(text)
 
-    def _add_vst3_folder(self) -> None:
-        path = QFileDialog.getExistingDirectory(self, "Choose a folder that contains .vst3 plugins", str(Path.home()))
-        if path and path not in self.engine.mixer.vst3_folders:
-            self.engine.mixer.vst3_folders.append(path)
-            found = scan_vst3(vst3_search_paths(self.engine.mixer.vst3_folders))
-            self._say(f"{logs.short_path(path)} was added. Sluice now finds {len(found)} VST3 plugin(s); see Add > VST3 plugin.")
-
-    def _show_vst3_folders(self) -> None:
-        lines = []
-        for folder in vst3_search_paths(self.engine.mixer.vst3_folders):
-            count = len(scan_vst3([folder])) if folder.is_dir() else None
-            lines.append(f"{logs.short_path(folder)}   ({'does not exist' if count is None else f'{count} plugin(s)'})")
-        ui_dialog.information(
-            self,
-            "Where Sluice looks for VST3 plugins",
-            "\n".join(lines) + "\n\nThese are the folders Linux VST3 hosts normally use, so a plugin that REAPER or another "
-            "Linux host can see in them is found here too. Add other folders with \u201cAdd a folder of plugins\u201d, or "
-            "with the VST3_PATH environment variable.\n\n"
-            "Only Linux VST3 plugins can be loaded. Windows plugins do not work directly (a tool such as yabridge "
-            "can make Linux copies of them, usually in ~/.vst3/yabridge), and VST2, JSFX and plugins that exist only "
-            "inside another program cannot be loaded.",
-        )
-
     def _add_builtin(self, key: str, name: str) -> None:
         effect = Effect(new_effect_id(), "builtin", name, type=key)
         self.engine.add_effect(self.channel.id, effect)
         self._reload(select=self.channel.effects.index(effect))  # built-in effects land in their fixed place
-
-    def _browse_vst3(self) -> None:
-        start = Path.home() / ".vst3"
-        path = QFileDialog.getExistingDirectory(
-            self, "Choose a VST3 plugin (a folder ending in .vst3)", str(start if start.is_dir() else Path.home())
-        )
-        if path:
-            self._add_vst3(path)
-
-    def _add_vst3(self, path: str) -> None:
-        if not path.lower().rstrip("/").endswith(".vst3"):
-            ui_dialog.warning(self, "Not a VST3 plugin", "Please choose a folder or file whose name ends in .vst3.")
-            return
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            names = vst3_plugin_names(path)
-        finally:
-            QApplication.restoreOverrideCursor()
-        plugin_name = ""
-        if len(names) > 1:
-            plugin_name, ok = QInputDialog.getItem(
-                self, "Choose a plugin", "This file contains several plugins:", names, 0, False
-            )
-            if not ok:
-                return
-        display = plugin_name or (names[0] if names else Path(path).stem)
-        effect = Effect(new_effect_id(), "vst3", display, path=path, plugin_name=plugin_name)
-
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            instance = self.engine.add_effect(self.channel.id, effect)
-        finally:
-            QApplication.restoreOverrideCursor()
-        if instance.error:
-            self.engine.remove_effect(self.channel.id, effect.id)
-            extra = (
-                "\n\nVST3 plugins need pedalboard: Settings > Setup check has the command that installs it."
-                if "pedalboard" in instance.error.lower()
-                else ""
-            )
-            ui_dialog.warning(self, "Could not load plugin", instance.error + extra)
-            self._reload()
-            return
-        self._reload(select=len(self.channel.effects) - 1)

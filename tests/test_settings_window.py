@@ -29,15 +29,13 @@ def make(qapp, tmp_path, skin="calm"):
     return win, engine
 
 
-def test_the_menu_is_on_the_left_and_help_and_settings_sit_together_on_the_right(qapp, tmp_path):
-    """0.13.1 (House Standard): ☰ stays on the left; Help (?) and the Settings gear sit together at the top right."""
+def test_file_settings_and_help_are_together_at_the_top_left(qapp, tmp_path):
+    """0.15.0: File, Settings and ? (Help) sit together at the top left, before the name; the ☰ panel and the gear are gone."""
     win, _ = make(qapp, tmp_path)
     try:
-        bar = win.top_bar
-        menu, help_, gear = win.menu_button.geometry(), win.help_button.geometry(), win.settings_button.geometry()
-        assert menu.x() < win.app_name.geometry().x() < win.status_chip.geometry().x() < help_.x() < gear.x()
-        assert gear.x() - help_.right() <= 12  # beside each other
-        assert gear.right() > bar.width() - 40  # the gear is the last thing on the right
+        file_, settings, help_ = win.file_button.geometry(), win.settings_button.geometry(), win.help_button.geometry()
+        assert file_.x() < settings.x() < help_.x() < win.app_name.geometry().x() < win.status_chip.geometry().x()
+        assert settings.x() - file_.right() <= 12 and help_.x() - settings.right() <= 12  # beside each other
         assert win.settings_button.menu() is None  # it opens the window, not a dropdown
     finally:
         win.shutdown()
@@ -55,7 +53,7 @@ def test_there_is_room_between_the_top_bar_buttons_and_its_line(qapp, tmp_path):
             win.shutdown()
 
 
-def test_the_settings_window_has_five_sections_and_opens_from_the_gear(qapp, tmp_path):
+def test_the_settings_window_has_seven_sections_and_opens_from_its_button(qapp, tmp_path):
     win, _ = make(qapp, tmp_path)
     try:
         win.settings_button.click()
@@ -63,17 +61,7 @@ def test_the_settings_window_has_five_sections_and_opens_from_the_gear(qapp, tmp
         window = win.settings_window
         assert window.isVisible()
         assert [window.sections.item(i).text() for i in range(window.sections.count())] == list(SECTIONS)
-        assert SECTIONS == (
-            "General",
-            "Appearance",
-            "Updates",
-            "Privacy",
-            "Audio",
-            "Controllers",
-            "Setup check",
-            "Advanced",
-            "About & uninstall",
-        )  # 0.13.1: the House Standard's order
+        assert SECTIONS == ("General", "Audio", "Streaming", "Appearance", "Controllers", "Updates", "Help & about")  # 0.15.0
         win.open_settings("Updates")
         assert window.pages.currentIndex() == SECTIONS.index("Updates")
         assert window is win.settings_window  # one window, kept

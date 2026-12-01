@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The Look setting (shapes and sizes of the window, apart from the colour theme)."""
 
-import json
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -21,24 +20,6 @@ def test_an_unknown_look_falls_back_to_the_default():
     assert themes.valid_skin("original") == themes.DEFAULT_SKIN  # 0.12.0: retired
     assert themes.valid_skin("nexus9") == themes.DEFAULT_SKIN and themes.valid_skin(None) == themes.DEFAULT_SKIN
     assert themes.build_style(themes.DARK, "nexus9") == themes.build_style(themes.DARK, "calm")
-
-
-def test_the_look_is_saved_and_read_back_and_a_bad_value_is_ignored():
-    mixer = Mixer.default() if hasattr(Mixer, "default") else Mixer([], [])
-    assert mixer.skin == "calm"
-    mixer.skin = "tile"
-    data = json.loads(json.dumps(mixer.to_dict()))
-    assert data["skin"] == "tile" and "look" not in data and "widget_look" not in data  # 0.12.3: the old keys are gone
-    assert Mixer.from_dict(data).skin == "tile"
-    old = {k: v for k, v in data.items() if k not in ("skin", "widget_skin", "skin_colors")}
-    old["look"] = "tile"
-    assert Mixer.from_dict(old).skin == "tile"  # settings written by 0.11 still load
-    old["look"], old["widget_look"] = "original", "original"  # 0.12.0: the Original skin is retired: such settings show Calm
-    assert Mixer.from_dict(old).skin == "calm" and Mixer.from_dict(old).widget_skin == "calm"
-    data["skin"] = "sparkly"
-    assert Mixer.from_dict(data).skin == "calm"
-    del data["skin"]
-    assert Mixer.from_dict(data).skin == "calm"
 
 
 # ----------------------------------------------------------------------------- the window

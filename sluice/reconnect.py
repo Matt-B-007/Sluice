@@ -2,7 +2,7 @@
 """Coming back after the audio server (PipeWire) was restarted.
 
 When PipeWire restarts, every program connected to it loses the connection, Sluice included: its virtual devices are
-gone and the JACK client is dead. Reconnecting in place would mean rebuilding every connection, so Sluice does the safe
+gone and its audio node is dead. Reconnecting in place would mean rebuilding every connection, so Sluice does the safe
 thing: it waits until the server answers again, saves its settings, and starts itself afresh with the same arguments.
 """
 
@@ -24,19 +24,18 @@ def is_lost_message(message: str) -> bool:
 
 
 def server_is_back() -> bool:
-    """True when a new connection to the JACK/PipeWire server can be made right now."""
+    """True when a new connection to PipeWire can be made right now (0.15.0: through Sluice's own engine)."""
     try:
-        import jack
+        import sluice_dsp
 
-        client = jack.Client("sluice-probe", no_start_server=True, use_exact_name=False)
+        control = sluice_dsp.PwControl("Sluice probe")
     except Exception as exc:  # no server yet: the caller keeps waiting
-        log.debug("the audio server is not back yet: %s", exc)
+        log.debug("PipeWire is not back yet: %s", exc)
         return False
     try:
-        client.close()
-    except Exception as exc:  # it answered, which is all this asks
-        log.debug("the probe connection did not close cleanly: %s", exc)
-    return True
+        return bool(control.has_metadata("default"))  # WirePlumber is back too
+    finally:
+        control.close()
 
 
 def restart_command(show_window: bool = False) -> list:

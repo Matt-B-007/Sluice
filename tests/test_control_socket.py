@@ -29,7 +29,15 @@ def api():
 def test_status_lists_channels_and_mixes(api):
     a, engine, changes = api
     reply = a.handle({"cmd": "status"})
-    assert reply["ok"] and [c["id"] for c in reply["channels"]] == ["mic", "browser", "game", "chat", "music", "system"]
+    assert reply["ok"] and [c["id"] for c in reply["channels"]] == [
+        "mic",
+        "desktop",
+        "browser",
+        "game",
+        "chat",
+        "music",
+        "system",
+    ]
     assert {m["label"] for m in reply["mixes"]} == {"Listen", "Broadcast"}
     assert changes == []  # reading changes nothing
 

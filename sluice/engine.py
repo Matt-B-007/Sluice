@@ -30,7 +30,7 @@ from .backend import AudioSystem, Stream
 from .dsp import Graph
 from .effects import EffectInstance, runner_for
 from .linker import Linker
-from . import rawmic, events, reconnect, room
+from . import doubled, events, reconnect, room
 from .model import (
     BUFFER_CHOICES,
     MONITOR,
@@ -60,9 +60,6 @@ XRUN_LOG_SECONDS = 10.0  # dropouts are summed up into one log line per this man
 SETTLE_SECONDS = 8.0  # dropouts while starting up or loading effects are expected and are not shown in the status bar
 CHANGE_SETTLE_SECONDS = 3.0  # the same quiet time after a change such as adding an effect
 RULES_SECONDS = 0.5
-FORGET_DELAY = (
-    2.0  # 0.14.0-beta.3: after moving an app onto a Sluice device, clear the session manager's memory of it this much later
-)
 MOVE_RETRY_SECONDS = 5.0
 FIGHT_MOVES = 3  # this many moves of one app within FIGHT_WINDOW seconds means something moves it back
 FIGHT_WINDOW = 10.0
@@ -108,6 +105,7 @@ class Engine:
         self._link_retry = False
         self._move_backoff: dict = {}
         self._move_history: dict = {}
+        self._sent_to: dict = {}  # stream -> the device Sluice last sent it to (a move away from it is a fight)
         self._warned_default = False
         self._loop_warned: set = set()
         self.server_lost = False  # the audio server (PipeWire) went away: the window then restarts Sluice (see reconnect.py)
@@ -115,9 +113,6 @@ class Engine:
         self.mic_level = 0.0  # the loudest microphone channel at the last meter update (0 to 1), for the tray icon
         self.last_levels: dict = {}  # what levels() returned last, and when: see sample_levels()
         self._readers: dict = {}
-        self._forget_at: Optional[float] = (
-            None  # 0.14.0-beta.3: when to clear the session manager's memory of Sluice devices  # reader name -> (the loudest of each level since it last asked, when it asked)
-        )
         self._levels_at = -1.0
         self.mic_muted = False  # not saved either: Sluice always starts with the microphone live
         self.hear_broadcast = False  # not saved: it always starts off, so nobody is surprised by the wrong mix
@@ -126,6 +121,7 @@ class Engine:
         self.refresh_seconds = REFRESH_SECONDS  # the window lengthens this while it is hidden in the tray
         self._raw_first_seen: dict = {}  # app -> when it was first seen on the raw microphone
         self._raw_reported: set = set()  # apps already reported (once each, until they stop listening)
+        self.recorded: dict = {}  # 0.15.0: {node: [apps recording it]}, from the doubled-audio check
         self.raw_mic: dict = {}  # app -> the sentence to show, for the ones reported now and not dismissed
         self._last_failed: set = set()
         self._logged_xruns = 0
@@ -191,11 +187,39 @@ class Engine:
         self._push_gains(force=True)
         self.io.start(self.graph)
         self._started = True
-        self.refresh_devices()
-        self._forget_remembered()  # 0.14.0-beta.3: no app starts straight on a Sluice device it was moved to last time
+        self.refresh_devices()  # (reads your real default devices before Sluice's become the default)
+        self._take_over()
         self.apply_links()
         self.apply_rules(time.monotonic())
         log.info("started")
+
+    def _take_over(self) -> None:
+        """0.15.0: switch off WirePlumber's memory of where apps played (with it, an app started straight on a device Sluice had
+        moved it to, where nothing linked it: Chrome and Discord went silent), set PipeWire's buffer to your choice, and make
+        "Sluice: Desktop" and "Sluice: Mic" the default output and microphone (yours come back when Sluice quits)."""
+        forget = getattr(self.system, "forget_device_memory", None)
+        if forget is not None:
+            self._guard(forget)
+        set_buffer = getattr(self.system, "set_buffer", None)
+        if set_buffer is not None:
+            self._guard(set_buffer, self.mixer.buffer_frames)
+        take = getattr(self.system, "take_defaults", None)
+        if take is None:
+            return
+        desktop = self.mixer.desktop
+        mic = self.mixer.default_mic()
+        self._guard(
+            take,
+            desktop.sink_name if desktop is not None else None,
+            f"{mic.solo_sink_name}_mic" if mic is not None and mic.separate else None,
+        )
+
+    def set_buffer(self, frames: int) -> None:
+        """0.15.0: PipeWire's buffer, at once (Settings › Audio); saved, and set again at every start."""
+        self.mixer.buffer_frames = int(frames)
+        set_buffer = getattr(self.system, "set_buffer", None)
+        if set_buffer is not None:
+            self._guard(set_buffer, int(frames))
 
     def shutdown(self, save_to: Optional[Path] = None) -> None:
         """Stop audio, optionally save the settings (plugin state is read once audio has stopped), clean up."""
@@ -220,6 +244,10 @@ class Engine:
 
     def _release_apps(self) -> None:
         """Before our devices vanish, put every app that is on one back on the normal output."""
+        forget = getattr(self.system, "forget_routes", None)
+        if forget is not None:  # 0.15.0: the apps follow the default output again, which is yours once more
+            forget()
+            return
         default = self.default_sink
         if not default or default.startswith(PREFIX):
             return
@@ -238,6 +266,9 @@ class Engine:
 
     def take_errors(self) -> list:
         errors, self.errors = self.errors, []
+        if getattr(self.system, "connected", True) is False and not self.server_lost:
+            # 0.15.0: Sluice's PipeWire connection ended (PipeWire or WirePlumber restarted): start afresh once it is back
+            self.io.error = f"{reconnect.LOST_PREFIX}: the PipeWire connection ended"
         if self.graph is not None:
             for message in self.graph.take_errors():
                 log.warning("%s", message)
@@ -312,8 +343,7 @@ class Engine:
 
     def buffer_pending(self) -> bool:
         """True when the saved buffer size differs from the running one (it takes effect when Sluice starts again)."""
-        running = int(getattr(self.io, "blocksize", 0) or 0)
-        return bool(running) and self.mixer.buffer_frames != running and not getattr(self.io, "demo", False)
+        return False  # 0.15.0: a new size is used at once (PipeWire's clock.force-quantum), so nothing waits for a restart
 
     def status_text(self) -> str:
         io = self.io
@@ -545,49 +575,14 @@ class Engine:
     # ------------------------------------------------------------------- apps
 
     def _share_link_sinks(self) -> None:
-        """0.14.0-beta.3: tell the audio system which Sluice sink each app's sound is linked into (it finds apps on hidden sinks
-        that way), and tell the graph watcher which devices matter (changes that touch nothing of Sluice's are not checked)."""
-        fresh = getattr(self.linker, "fresh_links", None)
-        links = fresh() if fresh is not None else None
-        if links is not None:
-            sinks: dict = {}
-            for out_port, in_port in links:
-                in_node = in_port.rsplit(":", 1)[0]
-                if in_node.startswith(PREFIX) and ":playback_" in in_port:
-                    sinks[out_port.rsplit(":", 1)[0]] = in_node
-            self._guard(self.system.set_link_sinks, sinks)
+        """Tell the graph watcher which devices matter (0.15.0: the audio system reads where apps play from its own picture of
+        PipeWire, so it is no longer told which sink each app is linked into)."""
         watcher = getattr(self.linker, "watcher", None)
         if watcher is not None and hasattr(watcher, "watch"):
             names = {self.resolve_mix_sink(m) for m in self.mixer.mixes}
             names |= {self.resolve_source(d) for c in self.mixer.channels for d in c.devices}
             names |= {self.default_sink, self.default_source}
             watcher.watch({n for n in names if n})
-
-    def _forget_remembered(self) -> None:
-        self._forget_at = None
-        forgotten = self._guard(self.system.forget_remembered_targets) or []
-        if forgotten:
-            events.record(f"forgot remembered Sluice devices: {', '.join(forgotten)[:120]}")
-
-    def _rescue_restored(self, index: int, app: str, sink: str) -> None:
-        """0.14.0-beta.4: an app started straight on a hidden Sluice device by the session manager is moved to your normal
-        output; the usual rules then move it onto its channel, and that move links it. Started there by the session manager,
-        nothing may link it (a 0.14.0-beta.3 report: Discord's call audio played into nothing even though it sat on its own
-        channel's device), so it is moved even when that device is the right one."""
-        where = sink or "a hidden Sluice device"
-        out = self.default_sink if self.default_sink and not self.default_sink.startswith(PREFIX) else ""
-        if not out:
-            self._note(f"{app} started on {where} by itself (remembered from an earlier move); clearing that memory")
-            return
-        try:
-            self.system.move_stream(index, out)
-        except Exception as exc:
-            self._note(f"{app} started on {where} by itself; moving it off failed ({exc}); clearing that memory")
-            return
-        self._note(
-            f"{app} started on {where} by itself (remembered from an earlier move): "
-            "moved off so it can be linked again; clearing that memory"
-        )
 
     def _describe_stream_changes(self, streams: list) -> None:
         """Apps starting and stopping playback: a call or a game starting rearranges the audio graph for a moment."""
@@ -611,12 +606,6 @@ class Engine:
         self._stream_signature = signature
         self.streams = streams
         self._describe_stream_changes(streams)
-        restored = getattr(self.system, "restored_onto_hidden", None)
-        while restored:  # 0.14.0-beta.3: an app the session manager started straight on a hidden Sluice device
-            index, app, sink = restored.pop(0)
-            self._rescue_restored(index, app, sink)
-            self._forget_at = min(self._forget_at or float("inf"), now + 0.5)
-
         for (
             stream
         ) in streams:  # 0.12.4: remembered for a while, so one that only plays now and then (alerts) can be put on a channel
@@ -629,6 +618,8 @@ class Engine:
         live_indexes = {s.index for s in streams}
         for index in [i for i in self._move_history if i not in live_indexes]:  # 0.12.4: forget streams that have ended
             del self._move_history[index]
+        for index in [i for i in self._sent_to if i not in live_indexes]:
+            del self._sent_to[index]
         live = {(s.index, s.sink) for s in streams}
         for key in [k for k in self._move_backoff if (k[0], k[2]) not in live and self._move_backoff[k] < now]:
             del self._move_backoff[key]
@@ -641,6 +632,11 @@ class Engine:
             if self._move_backoff.get(key, 0.0) > now:
                 continue
             history = [t for t in self._move_history.get(stream.index, []) if now - t < FIGHT_WINDOW]
+            # 0.15.0: only a move back counts as a fight (Sluice had put it on this target and something took it off); you
+            # moving an app from channel to channel quickly is not one (with Desktop, every app is moved, so it came up)
+            moved_back = self._sent_to.get(stream.index) == target
+            if not moved_back:
+                history = []
             if len(history) >= FIGHT_MOVES:
                 self._move_backoff[key] = now + FIGHT_PAUSE
                 self._move_history[stream.index] = []
@@ -650,9 +646,8 @@ class Engine:
                 self.system.move_stream(stream.index, target)
                 history.append(now)
                 self._move_history[stream.index] = history
+                self._sent_to[stream.index] = target
                 log.info("moved %s (stream %d) from %s to %s", stream.name, stream.index, stream.sink, target)
-                if target.startswith(PREFIX):  # 0.14.0-beta.3: the session manager remembers this move; it is undone in a moment
-                    self._forget_at = min(self._forget_at or float("inf"), now + FORGET_DELAY)
                 if self._internal_sink(stream.sink):
                     self._notices.append(
                         f"Sluice moved {stream.name} off \u201c{self._sink_label(stream.sink)}\u201d, one of "
@@ -707,6 +702,9 @@ class Engine:
         channel = self.channel_for_stream(stream)
         if channel is not None:
             return channel.sink_name
+        desktop = self.mixer.desktop
+        if desktop is not None:  # 0.15.0: every app on no other channel plays into "Sluice: Desktop"
+            return desktop.sink_name
         if stream.sink.startswith(f"{PREFIX}ch_") or self._internal_sink(stream.sink):  # on a channel it no longer belongs
             default = self.default_sink  # to, or on Sluice's own outputs
             if default and not default.startswith(PREFIX):
@@ -754,8 +752,14 @@ class Engine:
         if now - self._last_rules >= RULES_SECONDS:
             if self.apply_rules(now):
                 changed.add("streams")
-        if getattr(self, "_forget_at", None) is not None and now >= self._forget_at:
-            self._forget_remembered()
+        restarted = getattr(self.system, "wireplumber_restarted", None)
+        if restarted is not None and self._guard(restarted):
+            # 0.15.0: WirePlumber started again (an update, or someone restarted it): it forgot Sluice's defaults and where
+            # Sluice sent each app, and switched its memory back on. Take them again; the rules move the apps back.
+            self._note("WirePlumber started again: Sluice is the default output and microphone again")
+            self._take_over()
+            self._stream_signature = None
+            relink = True
         if relink or self._link_retry:
             self.apply_links()
         if relink or self._raw_check_due(now, watcher):
@@ -806,73 +810,68 @@ class Engine:
         return average, self._load_worst, self._load_blocks
 
     def _raw_check_due(self, now: float, watcher) -> bool:
-        """Whether to look for apps on the raw microphone now. Without a graph watcher: every CHECK_SECONDS. With one (0.11.7), only
-        after PipeWire changed (that is ``relink``), while an app seen on it waits out its grace time, and once a minute to be safe:
-        the check costs a pw-link process, and every 5 seconds made Sluice start about 15 a minute while nothing changed."""
+        """Whether to run the doubled-audio check now: after PipeWire changed (``relink``), while a warning waits out its grace
+        time, and at least every RAW_SAFETY_SECONDS (it reads Sluice's own picture of PipeWire: no process is started)."""
         since = now - self._last_raw_check
         if watcher is None or not watcher.running():
-            return since >= rawmic.CHECK_SECONDS
-        if self._raw_first_seen and since >= rawmic.CHECK_SECONDS:
+            return since >= doubled.CHECK_SECONDS
+        if self._raw_first_seen and since >= doubled.CHECK_SECONDS:
             return True
         return since >= RAW_SAFETY_SECONDS
 
+    def _mic_device(self, channel) -> str:
+        if not channel.devices:
+            return ""
+        return self.resolve_source(channel.devices[0]) or ""
+
     def check_raw_mic(self, now: float) -> None:
-        """Note apps that listen to a microphone straight from the device while a channel has effects on it."""
+        """0.15.0: the doubled-audio check (one check in place of 0.14's raw-microphone, monitor, loop and headphones warnings):
+        an app that records Sluice: Broadcast and also a part of it again. Also keeps ``recorded`` (who records what) for the
+        OBS badges and the Output panel."""
         self._last_raw_check = now
-        current_links = getattr(self.linker, "current_links", None)
-        if current_links is None:
+        recordings = getattr(self.system, "recordings", None)
+        if recordings is None:
             return
-        fresh = getattr(self.linker, "fresh_links", None)
-        links = fresh() if fresh is not None else None  # 0.12.6: the list apply_links just read, when it is that recent
-        if links is None:
-            links = self._guard(current_links)
-        if links is None:
+        found_list = self._guard(recordings)
+        if found_list is None:
             return
-        found = {
-            app: rawmic.message(app, channels)
-            for app, channels in rawmic.find(links, self.mixer.channels, self.resolve_source).items()
-        }
-        # 0.12.4: an app recording "Monitor of Sluice (Game) output" (a copy from before the faders), and an app that records
-        # Broadcast while its own sound plays into a channel that goes to Broadcast (a loop)
-        for app, channels in rawmic.find_monitors(links, self.mixer.channels).items():
-            found[app + rawmic.MONITOR] = rawmic.monitor_message(app, channels)
+        self.recorded = doubled.recorded_by(found_list)
         stream_mix = self.mixer.mix(STREAM)
-        in_broadcast = lambda channel: (
-            stream_mix is not None and not stream_mix.mute and self.mixer.route_gain(channel, stream_mix) > 0.0
-        )
-        for app, (channel, via) in rawmic.find_loops(links, self.streams, self.channel_for_stream, in_broadcast).items():
-            found[app + rawmic.LOOP] = rawmic.loop_message(app, channel, via)
+
+        def in_broadcast(channel) -> bool:
+            return stream_mix is not None and not stream_mix.mute and self.mixer.route_gain(channel, stream_mix) > 0.0
+
         listen = self.mixer.mix(MONITOR)
-        listen_sink = self.resolve_mix_sink(listen) if listen is not None else None
-        if listen_sink:  # 0.14.0-beta.3: an app recording your headphones (doubles everything you hear)
-            device = next((d.description for d in self.sinks if d.name == listen_sink), listen_sink)
-            for app in rawmic.find_listen_capture(links, listen_sink):
-                found[app + rawmic.HEADPHONES] = rawmic.headphones_message(app, f"\u201c{device}\u201d")
+        listen_sink = (self.resolve_mix_sink(listen) or "") if listen is not None else ""
+        found = {
+            app + doubled.KEY: doubled.message(app, twice)
+            for app, twice in doubled.find(found_list, self.mixer.channels, in_broadcast, self._mic_device, listen_sink).items()
+        }
         for key in [k for k in self._raw_first_seen if k not in found]:
-            self.raw_mic.pop(key, None)  # gone from the status bar at once
-            if now - self._raw_last_seen.get(key, 0.0) >= rawmic.FORGET_SECONDS:  # 0.12.6: and forgotten only after a minute,
-                del self._raw_first_seen[key]  # so OBS reconnecting its sources does not log and show the warning again
+            self.raw_mic.pop(key, None)  # gone from the top bar at once
+            if now - self._raw_last_seen.get(key, 0.0) >= doubled.FORGET_SECONDS:  # and forgotten only after a minute, so
+                del self._raw_first_seen[key]  # OBS reconnecting its sources does not log and show the warning again
                 self._raw_reported.discard(key)
                 self._raw_last_seen.pop(key, None)
         for key, text in found.items():
             self._raw_last_seen[key] = now
             first = self._raw_first_seen.setdefault(key, now)
             if key in self._raw_reported:
-                if f"rawmic:{key}" not in self.mixer.hints_seen:
+                if f"doubled:{key}" not in self.mixer.hints_seen:
                     self.raw_mic[key] = text  # back after a moment away: shown again, without a new log line
                 continue
-            if now - first < rawmic.SECONDS:
+            if now - first < doubled.SECONDS:
                 continue
             self._raw_reported.add(key)
-            if f"rawmic:{key}" in self.mixer.hints_seen:
+            if f"doubled:{key}" in self.mixer.hints_seen:
                 continue  # "don't remind me" was chosen for this one
             self.raw_mic[key] = text
-            self._note(rawmic.short_for(key)[2:], logging.WARNING)
+            self._note(text, logging.WARNING)
 
     def dismiss_raw_mic(self, app: str) -> None:
         """ "Don't remind me about this app": remembered with the settings."""
         self.raw_mic.pop(app, None)
-        hint = f"rawmic:{app}"
+        hint = f"doubled:{app}"
         if hint not in self.mixer.hints_seen:
             self.mixer.hints_seen.append(hint)
             del self.mixer.hints_seen[:-50]  # the list keeps the newest 50
@@ -1147,7 +1146,7 @@ class Engine:
         self._push_gains()
 
     def set_mic_muted(self, muted: bool) -> None:
-        """Silence (or restore) every channel that has a microphone: in all mixes and in its own "Sluice (Mic)" output."""
+        """Silence (or restore) every channel that has a microphone: in all mixes and in its own "Sluice: Mic" device."""
         self.mic_muted = bool(muted)
         self._push_gains()
 
@@ -1245,53 +1244,26 @@ class Engine:
         channel = self.mixer.channel(channel_id)
         log.info("channel '%s' renamed to '%s'", channel_id, label)
         channel.label = label
-        # The device name apps see comes from the virtual sink, so re-create it with the new name.
-        self.apply_rules(time.monotonic())
-        self._guard(self.system.remove_null_sink, channel.sink_name)
-        self._guard(self._make_channel_sink, channel)
-        if channel.separate:  # its recording device carries the name too
-            self._guard(self.system.remove_null_sink, channel.solo_sink_name)
+        # 0.15.0: only the channel's own device carries its name ("Sluice: Discord"), and it is replaced in place (same node name,
+        # so OBS keeps it). The hidden input the apps play into keeps going: nothing is moved.
+        if channel.separate:
             self._guard(self._make_solo_sink, channel)
+            settle = getattr(self.system, "settle", None)
+            if settle is not None:
+                settle()  # the renamed device's ports exist before it is linked (no "could not create, will retry")
         self.apply_links()
 
     def _make_channel_sink(self, channel) -> None:
-        """The device apps assigned to the channel play into ("Play to Sluice (Game)"). 0.13.1-beta.2: hidden from OBS, apps' own
-        sound menus and the desktop's settings unless show_play_to_devices is on; Sluice moves the apps onto it itself."""
-        self.system.ensure_null_sink(channel.sink_name, channel.description, hidden=not self.mixer.show_play_to_devices)
+        """The device apps assigned to the channel play into: hidden ("Play to Sluice (Game)"; Sluice sends the apps there
+        itself), except the Desktop channel's, "Sluice: Desktop", the system's default output (0.15.0)."""
+        self.system.ensure_null_sink(channel.sink_name, channel.description, hidden=not channel.is_desktop)
 
     def _make_solo_sink(self, channel) -> None:
-        """The channel's recording device: "Sluice (Game) for OBS", and "Sluice (Game)" as a microphone-style input."""
+        """The channel's own input device for OBS and apps: "Sluice: Game" (0.15.0: one device, no "for OBS" sink beside it)."""
         self.system.ensure_null_sink(channel.solo_sink_name, channel.solo_sink_description, True, channel.solo_description)
 
-    def set_show_play_to_devices(self, on: bool) -> None:
-        """0.13.1-beta.2: list the "Play to" devices as output devices again (on), or hide them (off). Each is made again: its
-        apps go to the normal output for a moment and Sluice moves them back straight away."""
-        on = bool(on)
-        if on == self.mixer.show_play_to_devices:
-            return
-        self.mixer.show_play_to_devices = on
-        log.info("the \u201cPlay to\u201d devices are now %s", "listed as output devices" if on else "hidden")
-        for channel in self.mixer.channels:
-            self._guard(self.system.remove_null_sink, channel.sink_name)
-            self._guard(self._make_channel_sink, channel)
-        self.apply_links()
-        self.apply_rules(time.monotonic())
-
-    def set_devices_follow_broadcast(self, on: bool) -> None:
-        """0.12.4: whether app channels' recording devices follow the Broadcast faders and mutes."""
-        self.mixer.devices_follow_broadcast = bool(on)
-        self._push_gains()
-
-    def set_devices_for_channels(self, on: bool) -> None:
-        """0.12.6: every app channel gets (or loses) its own recording device; new channels follow the choice."""
-        self.mixer.devices_for_channels = bool(on)
-        self.mixer.ask_devices_for_channels = False
-        for channel in list(self.mixer.channels):
-            if not channel.devices:
-                self.set_separate(channel.id, bool(on))
-
     def set_separate(self, channel_id: str, on: bool) -> None:
-        """Offer (or stop offering) the channel as its own recording device, for example "Sluice (Mic)"."""
+        """Offer (or stop offering) the channel as its own recording device, for example "Sluice: Mic"."""
         channel = self.mixer.channel(channel_id)
         if channel.separate == on:
             return

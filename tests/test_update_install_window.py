@@ -18,6 +18,7 @@ from sluice.engine import Engine  # noqa: E402
 from sluice.linker import NullLinker  # noqa: E402
 from sluice.model import Mixer  # noqa: E402
 from sluice.ui import MainWindow  # noqa: E402
+from sluice import whatsnew  # noqa: E402
 from sluice.ui_whatsnew import NotesDialog  # noqa: E402
 from sluice.update_check import UpdateResult  # noqa: E402
 
@@ -35,6 +36,9 @@ def make(qapp, tmp_path, monkeypatch):
         mixer = Mixer.default()
         mixer.auto_update = auto
         mixer.save(config)
+        # these settings are from this version: no "What's new" is due. Without this, its timer (0.7 s) could open the notes
+        # while a test below waits for a background download, and "no dialog may interrupt" failed under a busy machine.
+        whatsnew.write_marker(config, __version__)
         engine = Engine(mixer, MockSystem(), NullIO(realtime=False), NullLinker())
         engine.start()
         win = MainWindow(engine, config_file=config)

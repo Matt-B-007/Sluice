@@ -293,26 +293,3 @@ def test_the_real_command_exits_with_the_right_codes(tmp_path):
     assert demo.returncode == 0 and shot.exists() and shot.stat().st_size > 1000
     log = (tmp_path / "s" / "sluice" / "sluice.log").read_text()
     assert "window closed, exit code 0" in log and log.rstrip().endswith("logging stopped")  # the log is complete
-
-
-def test_a_name_clash_with_another_sluice_is_explained(monkeypatch):
-    import pytest
-
-    from sluice import __main__ as entry
-
-    class Boom:
-        def __init__(self, *args):
-            raise RuntimeError('Error initializing "sluice": <jack.Status 0x4: name_not_unique>')
-
-    class FakeSystem:
-        def cleanup(self):
-            pass
-
-    import sluice.audio_io, sluice.backend, sluice.jackfix, sluice.linker
-
-    monkeypatch.setattr(sluice.audio_io, "JackIO", Boom)
-    monkeypatch.setattr(sluice.backend, "PulseSystem", lambda *a, **k: FakeSystem())
-    monkeypatch.setattr(sluice.jackfix, "retry_with_pipewire_jack", lambda: None)
-    monkeypatch.setattr(sluice.linker.PwLinker, "available", lambda self: True)
-    with pytest.raises(RuntimeError, match="already connected to PipeWire"):
-        entry._real_parts()

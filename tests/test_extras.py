@@ -10,7 +10,7 @@ from sluice.backend import MockSystem
 from sluice.control_socket import ControlApi
 from sluice.engine import GUARD_STREAK_LOST, Engine
 from sluice.linker import NullLinker
-from sluice.model import MONITOR, RECORDING, STREAM, Mixer
+from sluice.model import MONITOR, STREAM, Mixer
 
 N = 512
 
@@ -68,40 +68,6 @@ def test_the_control_command_and_status_report_the_mic(rig):
 
 
 # --------------------------------------------------------------------- recording mix
-def test_the_recording_mix_is_optional_and_saved(tmp_path):
-    mixer = Mixer.default()
-    assert not mixer.has_recording_mix and [m.id for m in mixer.mixes] == [MONITOR, STREAM]
-    mixer.set_recording_mix(True)
-    mixer.set_recording_mix(True)  # asking twice adds nothing
-    assert [m.id for m in mixer.mixes] == [MONITOR, STREAM, RECORDING]
-    assert all(RECORDING in c.levels for c in mixer.channels)
-    mixer.channel("music").levels[RECORDING] = -9.0
-    mixer.save(tmp_path / "c.json")
-    again = Mixer.load(tmp_path / "c.json")
-    assert again.has_recording_mix and again.channel("music").levels[RECORDING] == -9.0
-    again.set_recording_mix(False)
-    assert not again.has_recording_mix and all(RECORDING not in c.levels for c in again.channels)
-
-
-def test_the_recording_mix_gets_its_own_device_and_output(tmp_path):
-    mixer = Mixer.default()
-    mixer.set_recording_mix(True)
-    io = NullIO(realtime=False)
-    system = MockSystem()
-    engine = Engine(mixer, system, io, NullLinker())
-    engine.start()
-    try:
-        assert system.null_sinks["sluice_recording"] == ("Sluice (Recording) for OBS", True)
-        assert RECORDING in io.mix_ids
-        only(engine, io, music=0.2)
-        engine.set_mute("music", STREAM, True)  # the audience does not hear it, the recorder does
-        out = levels(io)
-        assert out[STREAM] == 0 and out[RECORDING] > 0
-    finally:
-        engine.shutdown()
-
-
-# ------------------------------------------------------------------------ reconnecting
 def test_a_server_shutdown_message_is_recognised_and_marks_the_engine(rig):
     engine, io = rig
     assert reconnect.is_lost_message("Audio server shut down: gone") and not reconnect.is_lost_message("xrun")

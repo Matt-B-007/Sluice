@@ -14,7 +14,7 @@ from PySide6.QtCore import QEvent, QObject, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 
 from . import ui_dialog
-from . import rawmic, ui_icons as icons
+from . import doubled, ui_icons as icons
 from .engine import REFRESH_SECONDS
 from .model import config_path
 from .ui_base import TALKING_HOLD, TALKING_LEVEL, TRAY_WATCH_MS
@@ -120,6 +120,7 @@ class TrayMixin:
             self._voice_until = 0.0
             menu = QMenu(self)
             self._tray_show = menu.addAction("Show Sluice", self.bring_to_front)
+            menu.addAction("On Air panel", self.toggle_on_air_panel)  # 0.15.0: also from the menu (where a click cannot open it)
             menu.addSeparator()
             self._tray_mic = menu.addAction("Mute my microphone", self.toggle_mic_mute)
             self._tray_mic.setCheckable(True)
@@ -177,7 +178,7 @@ class TrayMixin:
         if problem:
             reasons.append(problem)
         for key in list(getattr(self.engine, "raw_mic", {}))[:1]:
-            reasons.append(rawmic.short_for(key)[2:])
+            reasons.append(doubled.short_for(key)[2:])
         return "Sluice" + (": " + " \u00b7 ".join(reasons) if reasons else "")
 
     def _tray_problem(self) -> str:
@@ -227,30 +228,41 @@ class TrayMixin:
         self._tray_hear.setChecked(self.engine.hear_broadcast)
 
     def _on_tray_activated(self, reason) -> None:
+        """0.15.0: a click opens what Settings › General says (the On Air panel by default, or the window); a double-click opens
+        the other. If the panel cannot stay open on this desktop, a click opens the window, so the icon always opens something."""
         from PySide6.QtWidgets import QSystemTrayIcon
 
-        if reason == QSystemTrayIcon.ActivationReason.Trigger:  # 0.14.0: a plain click opens the popover (the live-show controls)
-            popover = getattr(self, "_popover", None)
-            if popover is not None and popover.isVisible():
-                popover.hide()
-                return
-            if popover is not None and time.monotonic() - popover.hidden_at < CLOSED_BY_THIS_CLICK:
-                return  # 0.14.0-beta.5: on Wayland the click on the tray icon took the focus first and that closed it: stay closed
-            if popover is None:
-                from .ui_popover import TrayPopover
+        if reason not in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
+            return
+        panel_first = getattr(self.engine.mixer, "tray_click", "panel") != "window"
+        want_panel = panel_first == (reason == QSystemTrayIcon.ActivationReason.Trigger)
+        popover = getattr(self, "_popover", None)
+        if want_panel and popover is not None and popover.failed:
+            want_panel = False
+        if want_panel:
+            self.toggle_on_air_panel()
+            return
+        if popover is not None and popover.isVisible() and not popover.pin.isChecked():
+            popover.hide()
+        if self.isVisible() and not self.isMinimized() and self.isActiveWindow():
+            self.hide()
+        else:
+            self.bring_to_front()
 
-                popover = self._popover = TrayPopover(self)
-            geometry = self._tray.geometry() if self._tray is not None else None
-            anchor = geometry.center() if geometry is not None and geometry.isValid() and not geometry.isEmpty() else None
-            popover.show_near(anchor)
-        elif reason == QSystemTrayIcon.ActivationReason.DoubleClick:  # a double-click: the main window, as a click did before
-            popover = getattr(self, "_popover", None)
-            if popover is not None:
-                popover.hide()
-            if self.isVisible() and not self.isMinimized() and self.isActiveWindow():
-                self.hide()
-            else:
-                self.bring_to_front()
+    def toggle_on_air_panel(self) -> None:
+        popover = getattr(self, "_popover", None)
+        if popover is not None and popover.isVisible():
+            popover.hide()
+            return
+        if popover is not None and time.monotonic() - popover.hidden_at < CLOSED_BY_THIS_CLICK:
+            return  # 0.14.0-beta.5: on Wayland the click on the tray icon took the focus first and that closed it: stay closed
+        if popover is None:
+            from .ui_popover import TrayPopover
+
+            popover = self._popover = TrayPopover(self)
+        geometry = self._tray.geometry() if self._tray is not None else None
+        anchor = geometry.center() if geometry is not None and geometry.isValid() and not geometry.isEmpty() else None
+        popover.show_near(anchor)
 
     def hide_to_tray(self) -> None:
         """Ctrl+W, or Hide to tray in the ☰ panel: into the tray when it is there, else minimized to the taskbar."""

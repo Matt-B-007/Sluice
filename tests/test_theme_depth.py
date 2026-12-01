@@ -5,7 +5,6 @@ keys that stand out from their tray, and each theme keeping its own identity (0.
 import pytest
 
 from sluice import depth, skin_tile, themes
-from sluice.model import Mixer
 
 
 def all_themes():
@@ -96,23 +95,6 @@ def test_look_colours_replace_only_dark_and_light(skin):
         assert themes.skin_colors(themes.BUILT_IN["dark"], skin)["bg"] == themes.BUILT_IN["dark"].colors["bg"]
     finally:
         themes.set_skin_colors(False)  # 0.13.1: off is the default
-
-
-def test_the_look_colours_setting_is_one_switch_and_old_settings_carry_over():
-    """0.13.1: off by default (the House Standard's colours in every skin); settings from before move to it once, and a choice
-    made from now on is kept."""
-    assert Mixer.demo().skin_colors is False
-    data = Mixer.demo().to_dict()
-    assert data["skin_colors"] is False and data["house_colors"] is True and "look_colors" not in data
-    for old in ({"skin_colors": True}, {"nexus_colors": True, "tile_colors": True}, {"look_colors": True}, {}):
-        data = Mixer.demo().to_dict()
-        data.pop("skin_colors")
-        data.pop("house_colors")
-        data.update(old)
-        assert Mixer.from_dict(data).skin_colors is False, old  # older settings: the House colours
-    data = Mixer.demo().to_dict()
-    data["skin_colors"] = True
-    assert Mixer.from_dict(data).skin_colors is True  # chosen in 0.13.1 or later: kept
 
 
 def test_a_theme_file_with_depth_colours_loads_and_exports_them(tmp_path):

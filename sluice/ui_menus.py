@@ -112,46 +112,26 @@ class MenusMixin:
         self.restore_menu = file_menu.addMenu("&Restore earlier settings")
         self.restore_menu.aboutToShow.connect(self._fill_restore_menu)
         self._action(file_menu, "Reset all se&ttings to the defaults\u2026", self.reset_settings)
-        file_menu.addSeparator()
         self.folders_menu = folders = file_menu.addMenu("Open &folder")
         folders.addAction("&Settings", self.open_settings_folder)
         folders.addAction("&Logs", self.open_log_folder)
         file_menu.addSeparator()
-        self.quit_action = self._action(file_menu, "&Quit", self.quit_app, "Ctrl+Q")
+        # 0.15.0: the File menu at the top left holds the things done now and then (the plan's list); built further down
+        self.file_menu = file_menu
         file_menu.aboutToShow.connect(self._refresh_file_menu)
 
         # Mixer: what you do while mixing, in three groups.
         mixer_menu = holder("&Mixer")
         heading(mixer_menu, "Channels")
         self.add_channel_action = self._action(mixer_menu, "&Add channel\u2026", self.add_channel, "Ctrl+N")
-        self.refresh_action = self._action(mixer_menu, "Re&fresh devices and apps", self.refresh_now, "F5")
+        self.refresh_action = self._action(mixer_menu, "Refresh &devices and apps", self.refresh_now, "F5")
         heading(mixer_menu, "Mixes")
-        self.recording_action = self._action(
-            mixer_menu, "&Recording mix (a third mix)", self.toggle_recording_mix, checkable=True
-        )
-        self.own_devices_action = self._action(mixer_menu, "Recording &devices for OBS\u2026", self.show_own_devices)
-        self.follow_action = self._action(
-            mixer_menu,
-            "Recording devices f&ollow Broadcast",
-            lambda: self.set_devices_follow_broadcast(self.follow_action.isChecked()),
-            checkable=True,
-        )  # 0.12.4: app channels' devices follow the Broadcast faders and mutes
-        # 0.12.6: in Settings › Audio (not in this menu): every app channel gets its own recording device
-        self.devices_action = QAction("Every app channel has its own recording device", self)
-        self.devices_action.setCheckable(True)
-        self.devices_action.triggered.connect(lambda: self.set_devices_for_channels(self.devices_action.isChecked()))
-        # 0.13.1-beta.2: in Settings › Audio: the "Play to" devices are hidden unless this is on
-        self.play_to_action = QAction("Show the \u201cPlay to\u201d devices in apps\u2019 own sound settings", self)
-        self.play_to_action.setCheckable(True)
-        self.play_to_action.setToolTip(
-            "Off (normal): apps cannot pick \u201cPlay to Sluice (Chat)\u201d themselves, and OBS cannot record it by mistake. "
-            "Sluice puts each app on its channel. On: to pick one by hand inside an app, such as Discord."
-        )
-        self.play_to_action.triggered.connect(lambda: self.set_show_play_to_devices(self.play_to_action.isChecked()))
+        # 0.15.0: what OBS can record is listed in Settings › Streaming (the Recording mix and the device switches are gone)
+        self.own_devices_action = self._action(mixer_menu, "What &OBS can record\u2026", lambda: self.open_settings("Streaming"))
         heading(mixer_menu, "Quick mutes")
         self.mic_action = self._action(mixer_menu, "Mute my &microphone", self.toggle_mic_mute, "Ctrl+M", checkable=True)
         self.mute_actions = {}
-        used = {"a", "f", "r", "d", "o", "m", "h"}  # the Alt-key letters the other items take
+        used = {"a", "f", "o", "m", "h"}  # the Alt-key letters the other items take
         for mix in self.engine.mixer.mixes:
             shortcut = {MONITOR: "Ctrl+Shift+L", STREAM: "Ctrl+Shift+B"}.get(mix.id, "")
             letter = next(
@@ -235,7 +215,7 @@ class MenusMixin:
         self.widgets_toggle_action = self._action(view_menu, "Show or hide &my widgets", self.toggle_my_widgets, "Ctrl+Shift+W")
         self.widgets_toggle_action.setToolTip("Closes the desktop widgets that are open, or opens again the ones you had")
         heading(view_menu, "Window")
-        self.fullscreen_action = self._action(view_menu, "&Full screen", self.toggle_fullscreen, "F11", checkable=True)
+        self.fullscreen_action = self._action(view_menu, "F&ull screen", self.toggle_fullscreen, "F11", checkable=True)
         self.reset_size_action = self._action(view_menu, "Reset &window size", self.reset_window_size, "Ctrl+0")
         self.hide_action = self._action(view_menu, "&Hide to tray", self.hide_to_tray, "Ctrl+W")
         view_menu.aboutToShow.connect(self._refresh_view_menu)
@@ -280,6 +260,21 @@ class MenusMixin:
         self.launcher_action = self._action(
             settings_menu, "Add Sluice to the &applications menu", self.toggle_launcher, checkable=True
         )
+        # 0.15.0: what a click on the tray icon opens (a double-click opens the other), and the On Air panel's pin
+        heading(settings_menu, "Tray icon")
+        tray_group = QActionGroup(self)
+        self.tray_click_actions = {}
+        for key, text in (
+            ("panel", "A click opens the &On Air panel (double-click: the window)"),
+            ("window", "A click opens the &window (double-click: the On Air panel)"),
+        ):
+            action = self._action(settings_menu, text, partial(self.set_tray_click, key), checkable=True)
+            action.setActionGroup(tray_group)
+            self.tray_click_actions[key] = action
+        self.pin_action = self._action(
+            settings_menu, "&Keep the On Air panel open when I click elsewhere", self.toggle_panel_pin, checkable=True
+        )
+        self.pin_action.setToolTip("The panel's Pin button does the same. Escape or \u00d7 closes it")
         heading(settings_menu, "Audio")
         buffer_menu = settings_menu.addMenu("Audio &buffer")
         self.buffer_actions = {}
@@ -302,11 +297,15 @@ class MenusMixin:
             settings_menu, "&Update automatically when a new version is found", self.toggle_auto_update, checkable=True
         )
         self.check_daily_action = self._action(
-            settings_menu, "Look for a new version once a &day", self.toggle_check_daily, checkable=True
+            settings_menu, "Look for a new version at &start and every 6 hours", self.toggle_check_daily, checkable=True
         )
         self.check_daily_action.setToolTip(
             "Shows an Update button at the top right when there is one. Nothing is downloaded until you choose to."
         )
+        self.notify_action = self._action(
+            settings_menu, "Tell me with a desktop &notification", self.toggle_update_notify, checkable=True
+        )
+        self.notify_action.setToolTip("Once for each new version, and never while OBS records")
         self._action(settings_menu, "&Check for updates\u2026", self.check_for_updates)
         self.rollback_action = self._action(settings_menu, "&Go back to the previous version\u2026", self.rollback_update)
         # 0.12.2: which versions to look for (a list of choices, like Audio buffer)
@@ -346,7 +345,21 @@ class MenusMixin:
         self.uninstall_action = QAction("&Uninstall Sluice\u2026", self)  # (in Settings > About & uninstall)
         self.uninstall_action.triggered.connect(self.uninstall_app)
 
-        self.open_settings_action = self._action(file_menu, "Setti&ngs\u2026", self.open_settings, "Ctrl+,")
+        self.open_settings_action = QAction("Setti&ngs\u2026", self)  # the Settings button beside File; Ctrl+, opens it
+        self.open_settings_action.setShortcut(QKeySequence("Ctrl+,"))
+        self.open_settings_action.triggered.connect(lambda _c=False: self.open_settings())
+        self.addAction(self.open_settings_action)
+        # (moved here from the Mixer and Window groups, so each lives in one place)
+        mixer_menu.removeAction(self.refresh_action)
+        view_menu.removeAction(self.widgets_menu.menuAction())
+        view_menu.removeAction(self.fullscreen_action)
+        view_menu.removeAction(self.hide_action)
+        file_menu.addAction(self.refresh_action)
+        file_menu.addMenu(self.widgets_menu)
+        file_menu.addAction(self.fullscreen_action)
+        file_menu.addAction(self.hide_action)
+        file_menu.addSeparator()
+        self.quit_action = self._action(file_menu, "&Quit", self.quit_app, "Ctrl+Q")
         for menu in self.action_groups:
             watch_shortcut_gaps(menu)
         from . import ui_command
@@ -384,12 +397,8 @@ class MenusMixin:
             desktop.reopen(spec)
 
     def show_panel(self) -> None:
-        """The ☰ button: the panel (0.11.7), built once from the actions."""
-        from .ui_panel import MenuPanel
-
-        if getattr(self, "menu_panel", None) is None:
-            self.menu_panel = MenuPanel(self)
-        self.menu_panel.popup_under(self.menu_button)
+        """0.15.0: the File menu (the ☰ panel is gone); kept for the shortcuts and controllers that opened the panel."""
+        self._pop_menu(self.file_menu, self.file_button)
 
     def open_settings(self, section: str = "") -> None:
         """The Settings window (one, kept): Appearance, Audio, Startup and background, Controllers and Updates."""
@@ -523,15 +532,34 @@ class MenusMixin:
     def _refresh_mixer_menu(self) -> None:
         self.hear_action.setChecked(self.engine.hear_broadcast)
         self.mic_action.setChecked(self.engine.mic_muted)
-        self.recording_action.setChecked(self.engine.mixer.has_recording_mix)
-        self.follow_action.setChecked(self.engine.mixer.devices_follow_broadcast)
-        self.devices_action.setChecked(self.engine.mixer.devices_for_channels)
-        self.play_to_action.setChecked(self.engine.mixer.show_play_to_devices)
         for mix_id, action in self.mute_actions.items():
             action.setChecked(self.engine.mixer.mix(mix_id).mute)
         self.check_daily_action.setChecked(self.engine.mixer.check_daily)
 
+    def toggle_update_notify(self) -> None:
+        self.engine.mixer.update_notify = not self.engine.mixer.update_notify
+        self._refresh_settings_menu()
+
+    def set_tray_click(self, key: str) -> None:
+        self.engine.mixer.tray_click = key if key in ("panel", "window") else "panel"
+        self._refresh_settings_menu()
+
+    def toggle_panel_pin(self) -> None:
+        mixer = self.engine.mixer
+        mixer.panel_pinned = not mixer.panel_pinned
+        popover = getattr(self, "_popover", None)
+        if popover is not None:
+            popover.pin.setChecked(mixer.panel_pinned)
+            popover._set_pinned(mixer.panel_pinned)
+        self._refresh_settings_menu()
+
     def _refresh_settings_menu(self) -> None:
+        for key, action in getattr(self, "tray_click_actions", {}).items():
+            action.setChecked(self.engine.mixer.tray_click == key)
+        if hasattr(self, "pin_action"):
+            self.pin_action.setChecked(bool(self.engine.mixer.panel_pinned))
+        if hasattr(self, "notify_action"):
+            self.notify_action.setChecked(bool(self.engine.mixer.update_notify))
         self._refresh_file_menu()
         self.auto_update_action.setChecked(self.engine.mixer.auto_update)
         self.check_daily_action.setChecked(self.engine.mixer.check_daily)
@@ -571,98 +599,13 @@ class MenusMixin:
             }[units]
         )
 
-    def set_show_play_to_devices(self, on: bool) -> None:
-        """0.13.1-beta.2: list the "Play to" devices as output devices again, or hide them (the normal setting)."""
-        self.engine.set_show_play_to_devices(on)
-        if self.play_to_action.isChecked() != bool(on):
-            self.play_to_action.setChecked(bool(on))
-        self.save_settings()
-        self.say(
-            "The \u201cPlay to\u201d devices are listed again: apps can pick them in their own sound settings."
-            if on
-            else "The \u201cPlay to\u201d devices are hidden again. Sluice puts each app on its channel."
-        )
-
-    def set_devices_for_channels(self, on: bool) -> None:
-        """0.12.6: give every app channel its own recording device (and new ones too), or take them away."""
-        self.engine.set_devices_for_channels(on)
-        action = getattr(self, "devices_action", None)
-        if action is not None and action.isChecked() != bool(on):
-            action.setChecked(bool(on))
-        self.rebuild_channels()  # the strips' menus and tooltips follow
-        self.save_settings()
-        self.say(
-            "Every app channel now has its own recording device, such as \u201cSluice (Game)\u201d, for OBS."
-            if on
-            else "App channels no longer have their own recording devices (the microphone keeps \u201cSluice (Mic)\u201d)."
-        )
-
-    def ask_about_channel_devices(self) -> None:
-        """0.12.6: once, after updating from a version where app channels had no recording device by default."""
-        mixer = self.engine.mixer
-        if not mixer.ask_devices_for_channels or self.config_file is None:
-            return
-        from PySide6.QtWidgets import QMessageBox
-
-        mixer.ask_devices_for_channels = False
-        names = ", ".join(f"\u201cSluice ({c.label})\u201d" for c in mixer.channels if not c.devices)
-        answer = QMessageBox.question(
-            self,
-            "Recording devices for OBS",
-            "Give every channel its own recording device for OBS?\n\nEach one carries just that channel and follows its "
-            f"Broadcast fader and mute: {names}. New Sluice setups start with them. You can change this later in Settings "
-            "\u203a Audio.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.Yes,
-        )
-        self.set_devices_for_channels(answer == QMessageBox.StandardButton.Yes)
-
-    def set_devices_follow_broadcast(self, on: bool) -> None:
-        """0.12.4: app channels' recording devices follow the Broadcast faders and mutes, or stay at full level."""
-        self.engine.set_devices_follow_broadcast(on)
-        action = getattr(self, "follow_action", None)
-        if action is not None and action.isChecked() != bool(on):
-            action.setChecked(bool(on))
-        self.save_settings()
-        self.say(
-            "Recording devices for app channels now follow your Broadcast faders and mutes."
-            if on
-            else "Recording devices now stay at full level whatever the Broadcast faders do; set their levels in OBS."
-        )
-
-    def toggle_recording_mix(self) -> None:
-        mixer = self.engine.mixer
-        turn_on = not mixer.has_recording_mix
-        text = (
-            "Add a third mix, \u201cRecording\u201d: a second virtual microphone, \u201cSluice (Recording)\u201d, with its own "
-            "faders and mutes, so a recorder can get a different blend from the one your audience hears."
-            if turn_on
-            else "Remove the Recording mix and its virtual microphone."
-        )
-        ask = ui_dialog.Message(self)
-        ask.setWindowTitle("Recording mix")
-        ask.setText(text + "\n\nSluice has to restart to do this. Your settings are saved first.")
-        restart = ask.addButton("Restart now", QMessageBox.ButtonRole.AcceptRole)
-        ask.addButton("Not now", QMessageBox.ButtonRole.RejectRole)
-        ask.exec()
-        self.recording_action.setChecked(mixer.has_recording_mix)
-        if ask.clickedButton() is not restart:
-            return
-        mixer.set_recording_mix(turn_on)
-        from . import reconnect
-
-        self.shutdown()  # saves the settings
-        reconnect.restart_self(show_window=True)
-
     def toggle_mic_mute(self) -> None:
         self.engine.set_mic_muted(not self.engine.mic_muted)  # from the real state, like the other toggles
         self._show_mic_state()
         self._refresh_tray_icon()
         self._sync_tray_timer()
         self.say(
-            "Your microphone is muted everywhere, including Sluice (Mic)."
-            if self.engine.mic_muted
-            else "Your microphone is live."
+            "Your microphone is muted everywhere, including Sluice: Mic." if self.engine.mic_muted else "Your microphone is live."
         )
 
     def _show_mic_state(self) -> None:
@@ -693,40 +636,21 @@ class MenusMixin:
             action.setChecked(frames == self.engine.mixer.buffer_frames)
 
     def set_buffer(self, frames: int, ask: bool = True) -> None:
-        """Save the buffer size. PipeWire fixes it when Sluice connects, so it takes effect at a restart: offer one now (0.12.1)."""
+        """Settings › Audio: PipeWire's buffer. 0.15.0: used at once (Sluice sets PipeWire's clock.force-quantum), saved, set
+        again at every start and put back as it was when Sluice quits; no restart."""
         old = self.engine.mixer.buffer_frames
-        self.engine.mixer.buffer_frames = frames
-        running = self.engine.io.blocksize
+        self.engine.set_buffer(frames)
         if frames != old:
-            log.info("audio buffer set to %s frames (running: %s; used from the next start)", frames, running)
+            log.info("audio buffer set to %s frames", frames)
         self._refresh_buffer_menu()
         self._show_perf()
-        if not self.engine.buffer_pending():
-            self.say(f"Audio buffer: {frames} frames.")
-            return
-        if ask and self.config_file is not None:
-            box = ui_dialog.Message(self)
-            box.setWindowTitle("Audio buffer")
-            box.setText(f"Sluice runs at {running} frames now. {frames} frames takes effect when Sluice starts again.")
-            box.setInformativeText("Restart now? The sound stops for a moment, then everything comes back as it was.")
-            now = box.addButton("Restart now", QMessageBox.ButtonRole.AcceptRole)
-            box.addButton("At the next start", QMessageBox.ButtonRole.RejectRole)
-            box.exec()
-            if box.clickedButton() is now:
-                self.restart_for_buffer()
-                return
-        self.say(f"Audio buffer set to {frames} frames: used the next time Sluice starts (running now: {running}).")
+        self.say(f"Audio buffer: {frames} frames.")
 
     def restart_for_buffer(self) -> None:
         from . import reconnect
 
         self.shutdown()  # saves the settings, stops the audio
         reconnect.restart_self(show_window=True)
-
-    def show_own_devices(self) -> None:
-        from .ui_channel import OwnDevicesDialog  # here, not at the top: the window imports this module
-
-        OwnDevicesDialog(self.engine, self).exec()
 
     def refresh_now(self) -> None:
         self.engine.refresh_devices()

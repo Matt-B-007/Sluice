@@ -70,22 +70,6 @@ def test_the_python_client_and_old_rust_engines_say_the_wait_is_not_measured():
     assert "average 2.0%" in text and "worst 180.0%" in text and "175.0%" in text
 
 
-def test_a_slow_block_a_moment_before_the_dropout_is_ours():
-    """0.12.6: your report: blocks took 152-292% of their time, yet "0 of those while Sluice itself was running late", because
-    only the last block was looked at, and a quick one had run by the time the dropout was reported."""
-    io = audio_io.JackIO.__new__(audio_io.JackIO)
-    io.blocksize, io.sample_rate, io.xruns, io.xruns_ours = 1024, 48000, 0, 0
-    io._init_timing()
-    now = audio_io.time.perf_counter()
-    io._recent = [(now - 3 * io._period, 2.9 * io._period), (now - 2 * io._period, 0.02 * io._period)]
-    io._last_busy, io._in_block = 0.02 * io._period, False
-    io._on_xrun(0.0)
-    assert io.xruns_ours == 1
-    io._recent = [(now - 50 * io._period, 2.9 * io._period)]  # long ago: not this dropout's cause
-    io._on_xrun(0.0)
-    assert io.xruns_ours == 1 and io.xruns == 2
-
-
 def test_audio_blocks_get_the_lock_sooner():
     before = sys.getswitchinterval()
     try:
@@ -95,15 +79,6 @@ def test_audio_blocks_get_the_lock_sooner():
         sys.setswitchinterval(before)
 
 
-def test_the_rust_engine_measures_the_wait():
-    sluice_dsp = pytest.importorskip("sluice_dsp")
-    from sluice import spectral
-
-    # 0.11.1 and later measure the wait (0.13.1 ships 0.12.0)
-    assert not spectral.rust_is_older(sluice_dsp.VERSION, "0.11.1") and hasattr(sluice_dsp.JackEngine, "take_wait")
-
-
-# ----------------------------------------------------------------------------- 0.12.6: start-up is measured
 def test_startup_steps_are_measured_from_the_process_start(monkeypatch):
     monkeypatch.setattr(efficiency, "STARTUP", {})
     age = efficiency.process_age()

@@ -249,9 +249,7 @@ PythonNoiseReducer, PythonEchoReducer, PythonJoint = NoiseReducer, EchoReducer, 
 BACKEND = "python"
 RUST_VERSION = ""
 RUST_ERROR = ""
-RUST_EXPECTED = (
-    "0.12.0"  # the engine in this Sluice (0.13.1: the native graph); an older build still works, but lacks fixes made since
-)
+RUST_EXPECTED = "0.15.0"  # the engine in this Sluice (0.15.0: its own PipeWire connection, which Sluice now needs)
 
 
 def rust_is_older(version=None, expected=None) -> bool:

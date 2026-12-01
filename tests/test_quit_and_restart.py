@@ -108,17 +108,8 @@ def test_only_a_sluice_is_ever_offered_to_be_closed(runtime):
         other.kill()
 
 
-def test_a_restart_uses_the_new_buffer_but_your_own_setting_wins():
-    env = {}
-    assert main._set_latency(512, env) == "512/48000"
-    assert main._set_latency(1024, env) == "1024/48000"  # a restart keeps the environment: Sluice's own value is replaced
-    yours = {"PIPEWIRE_LATENCY": "256/48000"}
-    assert main._set_latency(1024, yours) == "256/48000" and yours["PIPEWIRE_LATENCY"] == "256/48000"
-
-
-def test_a_new_buffer_size_shows_as_waiting_and_can_restart_now(qapp, tmp_path, monkeypatch):
-    from PySide6.QtWidgets import QMessageBox
-
+def test_a_new_buffer_size_is_used_at_once_with_no_restart(qapp, tmp_path, monkeypatch):
+    """0.15.0: Settings › Audio sets PipeWire's buffer straight away (clock.force-quantum): nothing waits for a restart."""
     from sluice.audio_io import NullIO
     from sluice.backend import MockSystem
     from sluice.engine import Engine
@@ -126,29 +117,20 @@ def test_a_new_buffer_size_shows_as_waiting_and_can_restart_now(qapp, tmp_path, 
     from sluice.model import Mixer
     from sluice.ui import MainWindow
 
-    engine = Engine(Mixer.demo(), MockSystem(), NullIO(realtime=False), NullLinker())
+    system = MockSystem()
+    asked = []
+    system.set_buffer = asked.append
+    engine = Engine(Mixer.demo(), system, NullIO(realtime=False), NullLinker())
     engine.start()
-    engine.io.demo = False  # as with a real connection (demo mode saves nothing, so there is nothing to wait for)
+    engine.io.demo = False
     win = MainWindow(engine, tmp_path / "config.json")
     try:
-        running = engine.io.blocksize
-        other = 1024 if running != 1024 else 2048
-        choice = {"text": "At the next start"}
-        monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
-        monkeypatch.setattr(
-            QMessageBox, "clickedButton", lambda self: next(b for b in self.buttons() if b.text() == choice["text"])
-        )
         restarts = []
         monkeypatch.setattr(win, "restart_for_buffer", lambda: restarts.append(True))
-        win.set_buffer(other)
-        assert engine.mixer.buffer_frames == other and restarts == []
-        assert win.rate_label.text().endswith(f"{running} frames → {other} after restart")
-        choice["text"] = "Restart now"
-        win.set_buffer(running if running != other else 512)
-        win.set_buffer(other)
-        assert restarts == [True]
-        win.set_buffer(running, ask=False)  # back to the running size: nothing waits
+        win.set_buffer(2048)
+        assert engine.mixer.buffer_frames == 2048 and asked[-1] == 2048 and restarts == []
         assert "after restart" not in win.rate_label.text()
+        assert "2048 frames" in win.status_label.text()
     finally:
         win.shutdown()
 

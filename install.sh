@@ -65,7 +65,7 @@ say "Python: $("$py" -V 2>&1)"
 if command -v pactl >/dev/null 2>&1 && pactl info 2>/dev/null | grep -qi pipewire; then
     say "Sound server: PipeWire (good)"
 else
-    say "Sound server: PipeWire was not detected. Sluice needs PipeWire with its PulseAudio and JACK parts."
+    say "Sound server: PipeWire was not detected. Sluice needs PipeWire and WirePlumber (with pipewire-pulse for apps)."
 fi
 
 if [ "$system" = 1 ]; then
@@ -73,19 +73,14 @@ if [ "$system" = 1 ]; then
     cmd="$(distro command)"
     case "$(distro family)" in
         unknown)
-            say "This distribution is not one I know the package names for. Sluice needs: PipeWire (with pipewire-pulse,"
-            say "WirePlumber and the PipeWire JACK library), the pw-link tool, libpulse, and python venv support."
+            say "This distribution is not one I know the package names for. Sluice needs: PipeWire (with pipewire-pulse"
+            say "and WirePlumber) and python venv support."
             say "See the README, section 'Other distributions'." ;;
         *)
             say "Sluice needs these system packages. This is the command that installs whatever is missing:"
             say ""
             say "    $cmd"
             say ""
-            if command -v pacman >/dev/null 2>&1 && pacman -Qq jack2 >/dev/null 2>&1 && ! pacman -Qq pipewire-jack >/dev/null 2>&1; then
-                say "NOTE: jack2 is installed. If pacman offers to REMOVE jack2 to install pipewire-jack, answer N and stop:"
-                say "that means you use a real JACK server, and Sluice would need a different setup."
-                say ""
-            fi
             if [ "$dry" = 1 ]; then
                 say "   (dry run) not running it"
             else
@@ -155,14 +150,14 @@ else
     fi
 fi
 
-step "Faster audio engine (optional, needs Rust)"
-if [ "${SLUICE_NO_RUST:-}" = 1 ]; then
-    say "Skipped (SLUICE_NO_RUST=1). Sluice will use its Python engine."
-elif command -v cargo >/dev/null 2>&1 && [ -d rust/sluice_dsp ]; then
-    say "Building the Rust engine (a minute or two the first time)..."
-    # 0.12.5: rust/sluice_dsp/rust-toolchain.toml pins the Rust version the checks use. With rustup that would download that
-    # exact version first; installing Sluice builds with the Rust you already have instead.
-    if command -v rustup >/dev/null 2>&1 && [ -z "${RUSTUP_TOOLCHAIN:-}" ]; then
+step "Audio engine"
+# 0.15.0: the engine is Sluice's own connection to PipeWire, so it is needed. The release carries it ready-built (engine/);
+# building it from the source (cargo, clang and PipeWire's development files) is only the fallback for another CPU.
+if [ "$dry" = 1 ]; then
+    say "   (dry run) .venv/bin/python -m sluice.engine_install --force"
+else
+    if command -v rustup >/dev/null 2>&1 && [ -z "${RUSTUP_TOOLCHAIN:-}" ] && [ -f rust/sluice_dsp/rust-toolchain.toml ]; then
+        # 0.12.5: build with the Rust you already have, not the exact version the checks pin (that would download it first)
         pinned_rust="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust/sluice_dsp/rust-toolchain.toml)"
         if [ -n "$pinned_rust" ] && ! rustup toolchain list 2>/dev/null | grep -q "^$pinned_rust"; then
             default_rust="$(rustup default 2>/dev/null | awk '{print $1}')"
@@ -171,16 +166,12 @@ elif command -v cargo >/dev/null 2>&1 && [ -d rust/sluice_dsp ]; then
             fi
         fi
     fi
-    if [ "$dry" = 1 ]; then
-        say "   (dry run) pip install maturin; maturin develop --release"
-    elif .venv/bin/python -m pip install maturin >/dev/null && (cd rust/sluice_dsp && VIRTUAL_ENV="$here/.venv" "$here/.venv/bin/maturin" develop --release >/dev/null 2>&1); then
-        say "Rust engine installed."
+    if .venv/bin/python -m sluice.engine_install --force; then
+        :
     else
-        say "The Rust engine did not build, so Sluice will use its Python engine (same sound, a bit more CPU)."
+        say "Sluice cannot run without its audio engine. Read the line above, fix that and run ./install.sh again." >&2
+        exit 1
     fi
-else
-    say "Rust (cargo) was not found, so Sluice will use its Python engine (same sound, a bit more CPU)."
-    say "For the faster engine install Rust (https://rustup.rs, or your package manager's 'rust') and run ./install.sh again."
 fi
 
 step "Checking"

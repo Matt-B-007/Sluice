@@ -3,9 +3,10 @@
 //! keeps its own numpy versions as the fallback, so every class here has the same methods as its Python twin.
 
 mod graph;
-mod jack_io;
 mod mix;
 mod native;
+mod pw_control;
+mod pw_io;
 mod reducers;
 mod room;
 mod stft;
@@ -1257,7 +1258,8 @@ fn sluice_dsp(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<LinkedCompressor>()?;
     m.add_class::<CeilingLimiter>()?;
     m.add_class::<NativeGraph>()?;
-    m.add_class::<jack_io::JackEngine>()?;
+    m.add_class::<pw_io::PwEngine>()?;
+    m.add_class::<pw_control::PwControl>()?;
     m.add_function(wrap_pyfunction!(block_stats, m)?)?;
     m.add_function(wrap_pyfunction!(block_peaks_db, m)?)?;
     m.add_function(wrap_pyfunction!(block_power, m)?)?;

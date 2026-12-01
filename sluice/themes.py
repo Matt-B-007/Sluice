@@ -703,9 +703,12 @@ QFrame#accent { border: none; border-radius: 2px; }
 QPushButton#danger { color: #ffffff; background: $alarm; border: 1px solid $alarm; font-weight: 600; }
 QPushButton#updatepill { color: $on_color; background: $accent; border: none; border-radius: 16px; padding: 0 14px;
     min-height: 32px; max-height: 32px; font-weight: 600; }
-QPushButton#helpbutton { font-size: 16px; font-weight: 700; color: $text; background: transparent; border: 1px solid $border;
-    border-radius: 8px; }
-QPushButton#helpbutton:hover { background: $row_hover; }
+QPushButton#topmenu { font-size: 13px; font-weight: 600; color: $text; background: transparent; border: 1px solid transparent;
+    border-radius: 8px; padding: 0 12px; min-height: 36px; max-height: 36px; }
+QPushButton#topmenu:hover { background: $row_hover; border-color: $border; }
+QPushButton#topmenu:pressed, QPushButton#topmenu:focus { border-color: $accent; }
+QPushButton#warnpill { color: $warn; background: transparent; border: 1px solid $warn; border-radius: 16px; padding: 0 14px;
+    min-height: 32px; max-height: 32px; font-weight: 600; }
 QPushButton#danger:hover { background: $mute; }
 QLabel { background: transparent; }
 QLabel#appname { font-size: 20px; font-weight: 700; color: $title; }
@@ -882,6 +885,8 @@ QDialog QFrame#settingsrow QLabel#setupmissing { font-size: 13px; font-weight: 6
 QDialog QFrame#settingsrow QLabel#setupneeded { font-size: 13px; font-weight: 600; color: $error; background: transparent; }
 QDialog QFrame#settingsrow QLabel#setupidle { font-size: 13px; color: $text_dim; background: transparent; }
 QDialog QFrame#settingsrow QLabel#setupcommand { font-family: monospace; font-size: 13px; color: $code; background: $well;
+    border: 1px solid $border_soft; border-radius: 8px; padding: 6px 10px; }
+QFrame#firstrun QLabel#setupcommand { font-family: 'JetBrains Mono', monospace; font-size: 13px; color: $code; background: $well;
     border: 1px solid $border_soft; border-radius: 8px; padding: 6px 10px; }
 QDialog QLabel#grouphead { font-size: 12px; font-weight: 600; letter-spacing: 0.8px; color: $text_dim; padding: 4px 4px 0 4px; }
 QMenuBar { background: $bg; color: $button_text; }

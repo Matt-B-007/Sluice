@@ -4,10 +4,10 @@ build-backend = "maturin"
 
 [project]
 name = "sluice-dsp"
-version = "0.12.0"
+version = "0.15.0"
 requires-python = ">=3.10"
 license = { text = "GPL-3.0-or-later" }
-description = "Rust audio engine pieces for Sluice (optional)"
+description = "Sluice's audio engine in Rust (PipeWire connection, mixing, effects)"
 
 [tool.maturin]
 module-name = "sluice_dsp"

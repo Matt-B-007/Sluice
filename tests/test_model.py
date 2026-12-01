@@ -26,7 +26,10 @@ def test_db_conversions():
 
 def test_default_layout():
     mixer = Mixer.default()
-    assert [c.id for c in mixer.channels] == ["mic", "browser", "game", "chat", "music", "system"]
+    # 0.15.0: Desktop (the default output: every app on no other channel) comes after the microphone
+    assert [c.id for c in mixer.channels] == ["mic", "desktop", "browser", "game", "chat", "music", "system"]
+    assert mixer.channel("desktop").sink_name == "sluice_desktop"
+    assert mixer.channel("desktop").mutes[STREAM] is True  # your desktop sounds are not sent to your audience at first
     assert [m.id for m in mixer.mixes] == [MONITOR, STREAM]
     mic = mixer.channel("mic")
     assert mic.devices == [""]  # the system default microphone
@@ -52,9 +55,11 @@ def test_add_channel_makes_unique_safe_ids():
 def test_remove_channel():
     mixer = Mixer.default()
     mixer.remove_channel("system")
-    assert [c.id for c in mixer.channels] == ["mic", "browser", "game", "chat", "music"]
+    assert [c.id for c in mixer.channels] == ["mic", "desktop", "browser", "game", "chat", "music"]
     with pytest.raises(KeyError):
         mixer.channel("system")
+    with pytest.raises(ValueError):  # 0.15.0: Desktop stays (it is where apps on no other channel play)
+        mixer.remove_channel("desktop")
 
 
 def test_assign_app_belongs_to_one_channel_only():
@@ -173,7 +178,7 @@ def test_from_dict_ignores_garbage():
     ]
     data["mixes"] = [{"id": MONITOR, "gain_db": -999, "device": 42, "mute": "x"}, {"id": "nope"}, 3]
     mixer = Mixer.from_dict(data)
-    assert [c.id for c in mixer.channels] == ["ok"]
+    assert [c.id for c in mixer.channels] == ["ok", "desktop"]  # 0.15.0: Desktop is always added
     channel = mixer.channel("ok")
     assert channel.label == "Good"
     assert channel.color.startswith("#") and len(channel.color) == 7  # the bad colour was replaced
@@ -191,9 +196,9 @@ def test_from_dict_ignores_garbage():
 def test_all_invalid_channels_fall_back_to_defaults_but_empty_list_is_respected():
     data = Mixer.default().to_dict()
     data["channels"] = ["x", 1]
-    assert len(Mixer.from_dict(data).channels) == 6
+    assert len(Mixer.from_dict(data).channels) == 7
     data["channels"] = []
-    assert Mixer.from_dict(data).channels == []
+    assert [c.id for c in Mixer.from_dict(data).channels] == ["desktop"]  # 0.15.0: only Desktop, which always exists
 
 
 def test_stream_mix_ignores_saved_device():
@@ -248,24 +253,6 @@ def test_backups_keep_the_last_five_versions_and_not_more(tmp_path):
     assert len(backups) == 5 and backups[0].read_text() == "version 8" and backups[-1].read_text() == "version 4"
 
 
-def test_backups_are_not_made_for_nothing_or_too_often(tmp_path):
-    import os
-
-    from sluice.model import list_backups, make_backup
-
-    config = tmp_path / "config.json"
-    assert make_backup(config, "x", now=1e9) is None  # no file yet
-    config.write_text("one")
-    assert make_backup(config, "one", now=1e9) is None  # unchanged
-    first = make_backup(config, "two", now=1e9)
-    assert first is not None
-    os.utime(first, (1e9, 1e9))
-    config.write_text("two")
-    assert make_backup(config, "three", now=1e9 + 60) is None  # one a minute ago: too soon
-    assert len(list_backups(config)) == 1
-    assert make_backup(config, "three", now=1e9 + 3600) is not None
-
-
 def test_only_the_real_settings_file_gets_backups_never_an_export(tmp_path):
     from sluice.model import list_backups
 
@@ -295,3 +282,21 @@ def test_close_action_is_saved_and_validated(tmp_path):
         data = Mixer.default().to_dict()
         data["close_action"] = bad
         assert Mixer.from_dict(data).close_action == "quit"
+
+
+def test_backups_are_not_made_for_nothing_or_too_often(tmp_path):
+    import os
+
+    from sluice.model import list_backups, make_backup
+
+    config = tmp_path / "config.json"
+    assert make_backup(config, "x", now=1e9) is None  # no file yet
+    config.write_text("one")
+    assert make_backup(config, "one", now=1e9) is None  # unchanged
+    first = make_backup(config, "two", now=1e9)
+    assert first is not None
+    os.utime(first, (1e9, 1e9))
+    config.write_text("two")
+    assert make_backup(config, "three", now=1e9 + 60) is None  # one a minute ago: too soon
+    assert len(list_backups(config)) == 1
+    assert make_backup(config, "three", now=1e9 + 3600) is not None

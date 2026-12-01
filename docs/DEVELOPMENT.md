@@ -11,7 +11,9 @@ integration, a release workflow and issue templates.
 
 ```bash
 pip install -e ".[dev]"
+python -m sluice.engine_install                           # the audio engine (built from rust/ in a checkout: Rust, clang, PipeWire's headers)
 pytest                                                    # more than 1,000 tests, no audio server needed
+bash scripts/check.sh pipewire                            # Sluice against a private PipeWire it starts (never your desktop's)
 QT_QPA_PLATFORM=offscreen sluice --demo --screenshot out.png
 ```
 
@@ -19,22 +21,25 @@ QT_QPA_PLATFORM=offscreen sluice --demo --screenshot out.png
 |---|---|
 | `sluice/model.py` | channels, mixes, gain/mute/link logic, saving (no Qt, no audio) |
 | `sluice/dsp.py` | the real-time mixing graph and limiter |
-| `sluice/effects.py` | built-in effects and VST3 hosting (pedalboard) |
-| `sluice/audio_io.py` | JACK audio client, plus a synthetic one for demo and tests |
-| `sluice/linker.py` | `pw-link` wrapper, and the watcher that tells Sluice when the PipeWire graph changed |
-| `sluice/backend.py` | PulseAudio control: devices, virtual sinks, moving apps (and a fake for tests) |
+| `sluice/effects.py` | built-in effects (and pedalboard for a VST3 plugin already on a channel) |
+| `sluice/audio_io.py` | 0.15.0: Sluice's PipeWire node (`PipeWireIO`, around the engine's `PwEngine`), plus a synthetic one for demo and tests |
+| `sluice/pipewire.py` | 0.15.0: Sluice's PipeWire system: its devices, the defaults, the buffer, WirePlumber's memory, apps, recorders, the links |
+| `sluice/linker.py`, `sluice/backend.py` | what a linker and an audio system offer the engine, and the pretend ones for the demo and the tests |
+| `sluice/engine_install.py`, `sluice/requirements.py` | 0.15.0: putting the ready-built engine in (and back on going back a version); what must be there to start |
+| `sluice/doubled.py` | 0.15.0: the doubled-audio check (OBS recording Broadcast and a part of it again) |
+| `sluice/ui_before.py` | 0.15.0: the "Before Sluice can start" screen |
 | `sluice/engine.py` | keeps everything above in sync with the model |
 | `sluice/__main__.py`, `sluice/__init__.py` | start-up, the command-line flags, the version |
 | `sluice/ui.py` | the one place the rest of Sluice imports the window and its parts from (it re-exports the five modules below) |
 | `sluice/ui_base.py` | sizes, names, small helpers and small widgets (typed-value boxes, double-click-reset sliders) shared by the cards |
 | `sluice/ui_meters.py` | the level meter, the fader with its taper, the source picture and the Nexus ring |
-| `sluice/ui_channel.py`, `sluice/ui_mix.py` | the channel cards (Columns and Rows) and the Listen, Broadcast and Recording cards |
+| `sluice/ui_channel.py`, `sluice/ui_mix.py` | the old channel and mix cards (hidden; the console drives the same calls through them) |
 | `sluice/ui_window.py` | the main window: the top bar, the layouts, the meter timer, saving |
 | `sluice/ui_menus.py`, `ui_themes.py`, `ui_tray.py`, `ui_updating.py` | parts of the main window: the menus, the themes, the tray icon and updating in place (`MainWindow` inherits them) |
 | `sluice/ui_settings.py` | the Settings window (bound to the same actions as the menus) |
 | `sluice/depth.py` | depth colours worked out from any theme: keys, glass, shadows, grooves, trays, channel colours on light themes |
 | `sluice/ui_console.py`, `ui_dial.py`, `ui_readouts.py`, `ui_hud.py` | 0.14.0: the console (the only layout): the channel cards, the master and the you band; the dial; the sixteen readouts; the drawing kit (panels, buttons, colours, accents) |
-| `sluice/ui_fxgraph.py`, `ui_popover.py`, `ui_appearance.py` | the Effects graph, the tray popover, and Settings > Appearance (accent and readouts) |
+| `sluice/ui_fxgraph.py`, `ui_popover.py`, `ui_appearance.py` | the Effects graph, the On Air panel, and Settings › Appearance (accent and readouts) |
 | `sluice/skin_tile.py`, `ui_tile_paint.py`, `skin_calm.py`, `depth.py` | colours and painting helpers from the skins of 0.13, still used by the hidden old cards and the desktop widgets (the rest of the old looks was removed in 0.14.0-beta.2) |
 | `sluice/ui_dialog.py` | Sluice's message window and the panels that drop from a card (0.12.2) |
 | `sluice/ui_widgets.py`, `sluice/desktop_place.py` | the desktop widgets, and where they go (snapping, a place per screen, KDE layer-shell, the KWin rule) |
@@ -42,9 +47,9 @@ QT_QPA_PLATFORM=offscreen sluice --demo --screenshot out.png
 | `sluice/ui_effects.py` | the Effects window |
 | `sluice/apps.py`, `sluice/ui_apps.py` | the installed apps and games list, and its picker |
 | `sluice/control_socket.py` | `sluice ctl` and the control socket |
-| `sluice/midi.py`, `sluice/ui_controllers.py` | MIDI input, bindings, and the controllers page (Settings > Controllers) |
+| `sluice/midi.py`, `sluice/ui_controllers.py` | MIDI input, bindings, and the controllers page (Settings › Controllers) |
 | `sluice/diagnose.py` | `--diagnose` |
-| `sluice/distro.py`, `sluice/jackfix.py` | per-distribution package names and the Debian JACK library fix |
+| `sluice/distro.py` | per-distribution package names |
 | `sluice/launcher.py` | the applications-menu launcher, start-at-login entry and icons |
 | `sluice/update_check.py` | the *Check for updates* request |
 | `sluice/whatsnew.py`, `sluice/ui_whatsnew.py`, `sluice/data/CHANGELOG.md` | release notes: reading them, the What's new window, and the copy of `CHANGELOG.md` that ships inside the package |
@@ -53,7 +58,7 @@ QT_QPA_PLATFORM=offscreen sluice --demo --screenshot out.png
 | `sluice/reconnect.py` | waiting for the audio server and restarting Sluice after it was restarted |
 | `sluice/room.py`, `sluice/ui_room.py` | *Measure my room* and *Check my voice level*: the analysis and its windows |
 | `sluice/themes.py` | the style sheet and its colours (0.14.0: `console_colors` for each accent; the old themes are no longer offered) |
-| `tools/` | `benchmark.py` (CPU and memory), `tune_room.py` (how the effect defaults were chosen), `tune_reducers.py` (scores the two reducers; needs `pystoi` and `espeakng-loader`), `set-github-repo.sh` (fills in your GitHub name) |
+| `tools/` | `start-test-pipewire.sh` (a private PipeWire for `scripts/check.sh pipewire`), `benchmark.py` (CPU and memory), `tune_room.py` (how the effect defaults were chosen), `tune_reducers.py` (scores the two reducers; needs `pystoi` and `espeakng-loader`), `set-github-repo.sh` (fills in your GitHub name) |
 | `sluice/logs.py`, `sluice/report.py` | the log files, crash hooks and `--report` |
 
 ## Tests

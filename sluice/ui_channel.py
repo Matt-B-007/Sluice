@@ -11,9 +11,6 @@ from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath
 from PySide6.QtWidgets import (
     QApplication,
-    QCheckBox,
-    QDialog,
-    QDialogButtonBox,
     QFrame,
     QHBoxLayout,
     QInputDialog,
@@ -92,69 +89,6 @@ class Chip(QFrame):
 
 
 # --------------------------------------------------------------------- channels
-def own_device_message(channel: Channel, on: bool) -> str:
-    if not on:
-        return f"{channel.label} is no longer offered as its own recording device."
-    return (
-        f"\u201c{channel.solo_description}\u201d is now available in OBS and other recorders. It carries only "
-        f"{channel.label}, after its effects, and does not follow the faders or mute buttons."
-    )
-
-
-class OwnDevicesDialog(QDialog):
-    """One list of channels with a tick for each one that should also be its own recording device."""
-
-    def __init__(self, engine: Engine, window: "MainWindow") -> None:
-        super().__init__(window)
-        self.engine, self.window_ = engine, window
-        self.resize(520, 360)
-        layout = QVBoxLayout(self)
-        intro = QLabel(
-            "Each ticked channel can be recorded on its own, so OBS can have one source per channel (your mic on one, the "
-            "game on another). Each carries only that channel, after its effects.\n\n"
-            "In OBS, choose \u201cSluice (Game) for OBS\u201d (Audio Output Capture) or \u201cSluice (Game)\u201d (Audio "
-            "Input Capture)."
-            + (
-                " Not \u201cPlay to Sluice (Game)\u201d: that is where apps play in, before the faders."
-                if engine.mixer.show_play_to_devices
-                else ""  # 0.13.1-beta.2: hidden, so it cannot be picked by mistake
-            )
-        )
-        intro.setWordWrap(True)
-        layout.addWidget(intro)
-        # 0.12.4: an app channel's device follows its Broadcast fader and mute, so muting Broadcast mutes it in OBS too
-        self.follow = QCheckBox("App channels follow their Broadcast fader and mute (and the whole Broadcast's)")
-        self.follow.setToolTip(
-            "On: what OBS records from \u201cSluice (Game)\u201d is what Broadcast would send. Off: always at "
-            "full level, and you set the level in OBS.\nA microphone's device is never muted by Broadcast, "
-            "because a voice chat such as Discord often uses it too; \u201cMute my microphone\u201d mutes it."
-        )
-        self.follow.setChecked(engine.mixer.devices_follow_broadcast)
-        self.follow.toggled.connect(window.set_devices_follow_broadcast)
-        layout.addWidget(self.follow)
-        self.boxes: dict = {}
-        for channel in engine.mixer.channels:
-            box = QCheckBox(f"{channel.label}   \u2192   {channel.solo_description}")
-            box.setChecked(channel.separate)
-            box.toggled.connect(partial(self._toggled, channel.id))
-            layout.addWidget(box)
-            self.boxes[channel.id] = box
-        layout.addStretch(1)
-        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        close.rejected.connect(self.accept)
-        close.accepted.connect(self.accept)
-        layout.addWidget(close)
-        from .ui_dialog import card_panel  # 0.12.2: a panel from the menu, not a separate window
-
-        card_panel(self, "Recording devices for OBS")
-
-    def _toggled(self, channel_id: str, on: bool) -> None:
-        channel = self.engine.mixer.channel(channel_id)
-        self.engine.set_separate(channel_id, on)
-        self.window_.say(own_device_message(channel, on))
-        self.window_.rebuild_channels()  # the strips' menus and tooltips follow
-
-
 class RowCard(QFrame):
     """A channel row of the Rows layout: a card with a bar in the channel's colour along its left edge."""
 
@@ -336,21 +270,9 @@ class ChannelStrip(QWidget):
         menu = self.menu
         self.add_menu.setTitle("Add app or device")
         menu.addMenu(self.add_menu)
+        if getattr(self.channel, "is_desktop", False):  # 0.15.0: Desktop is the default output: it keeps its name and stays
+            return
         menu.addAction("Rename…", self.rename)
-        self.separate_action = menu.addAction("")
-        self.separate_action.setCheckable(True)
-        self.separate_action.setToolTip(
-            "Offer this channel on its own as a microphone-style input, so OBS, Discord or a game "
-            "can use just this channel (after its effects). Not needed for the Broadcast mix."
-        )
-        self.separate_action.triggered.connect(lambda _checked=False: self.toggle_separate())
-
-        def refresh_menu() -> None:
-            self.separate_action.setText(f"Also offer as its own input: “{self.channel.solo_description}”")
-            self.separate_action.setChecked(self.channel.separate)
-
-        menu.aboutToShow.connect(refresh_menu)
-        refresh_menu()
         menu.addAction("Delete channel", self.delete)
 
     def _build_columns(self) -> None:
@@ -684,7 +606,7 @@ class ChannelStrip(QWidget):
         self.mic_button.setToolTip(
             "Microphones are muted. Click to unmute every microphone (Ctrl+M)."
             if muted
-            else "Microphone is live. Click to mute every microphone, including the Sluice (Mic) device "
+            else "Microphone is live. Click to mute every microphone, including Sluice: Mic, the device "
             "other apps listen to (Ctrl+M)."
         )
         self.mic_button.setAccessibleName("Unmute microphones" if muted else "Mute microphones")
@@ -747,7 +669,7 @@ class ChannelStrip(QWidget):
         label = self.engine.app_label(key)
         self.engine.assign_app(key, None)
         self.window.refresh_sources()
-        self.window.say(f"{label} is no longer in the mixer: it plays straight to your normal output, so you can still hear it.")
+        self.window.say(f"{label} is off this channel: it plays on Desktop now, with every app on no other channel.")
 
     def _add_installed(self) -> None:
         from .ui_apps import AppPickerDialog
@@ -780,15 +702,22 @@ class ChannelStrip(QWidget):
                 self.window.say(problem)
                 return
             self.engine.rename_channel(self.channel.id, name)
-            if len(text.strip()) > len(name):
-                self.window.say(f"Renamed to \u201c{name}\u201d (the name was shortened to 24 characters).")
+            shortened = " (shortened to 24 characters)" if len(text.strip()) > len(name) else ""
+            if self.channel.separate:  # 0.15.0: its device is renamed at once, and OBS keeps it (same device underneath)
+                self.window.say(
+                    f"Renamed to \u201c{name}\u201d{shortened}. OBS now shows this as {self.channel.solo_description}."
+                )
+            elif shortened:
+                self.window.say(f"Renamed to \u201c{name}\u201d{shortened}.")
             self.title.setText(self.channel.label)
             self.title.setToolTip(self._title_tip())
             self.window.refresh_sources()
 
     def delete(self) -> None:
         answer = ui_dialog.question(
-            self, "Delete channel", f"Delete “{self.channel.label}”? Apps on it go back to your default output."
+            self,
+            "Delete channel",
+            f"Delete “{self.channel.label}”? Apps on it go to the Desktop channel, and OBS loses {self.channel.solo_description}.",
         )
         if answer == QMessageBox.StandardButton.Yes:
             self.window.remove_channel(self.channel.id)
@@ -831,12 +760,6 @@ class ChannelStrip(QWidget):
 
     def _on_mute(self, mix_id: str, on: bool) -> None:
         self.engine.set_mute(self.channel.id, mix_id, on)
-
-    def toggle_separate(self) -> None:
-        on = not self.channel.separate  # from the real state, not from a tick mark that might be stale
-        self.engine.set_separate(self.channel.id, on)
-        self.window.say(own_device_message(self.channel, on))
-        self.title.setToolTip(self._title_tip())
 
     def _on_link(self, on: bool) -> None:
         levels = dict(self.channel.levels)
@@ -962,4 +885,4 @@ class AppsBar(QPushButton):
         self.engine.assign_app(key, channel_id)
         self.window.refresh_sources()
         if channel_id is None:
-            self.window.say(f"{self.engine.app_label(key)} is no longer in the mixer: it plays straight to your normal output.")
+            self.window.say(f"{self.engine.app_label(key)} plays on Desktop now, with every app on no other channel.")

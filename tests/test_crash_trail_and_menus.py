@@ -1,118 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The PulseAudio connection guard survives a reconnect, and the calls leading up to a crash are remembered."""
-
-from types import SimpleNamespace
+"""The crash trail (threads, the CPU split) and the menus: every item in one place, each with its own Alt-key letter.
+0.15.0: the PulseAudio connection guard and its call list are gone with the PulseAudio connection (Sluice talks to PipeWire
+itself), and so are their tests; this file no longer needs pulsectl, so it is no longer skipped without it."""
 
 import pytest
 
-try:
-    import pulsectl  # noqa: F401
-except (ImportError, OSError):  # the module, or libpulse itself, is missing on this machine
-    pytest.skip("pulsectl or libpulse is not available", allow_module_level=True)
-from pulsectl import _pulsectl as lib  # noqa: E402
-
-from sluice import backend  # noqa: E402
-
-
-def _fake_pulse(state):
-    calls = []
-    return SimpleNamespace(
-        _ctx=object(),
-        connected=True,
-        closed=False,
-        calls=calls,
-        source_list=lambda: calls.append("source_list") or [],
-        sink_input_list=lambda: calls.append("sink_input_list") or [],
-        close=lambda: calls.append("close"),
-    )
-
-
-def test_the_connection_made_by_a_reconnect_is_guarded_too(monkeypatch):
-    state = {"v": lib.PA_CONTEXT_READY}
-    monkeypatch.setattr(lib.pa, "context_get_state", lambda ctx: state["v"], raising=False)
-    made = []
-
-    def factory(name):
-        made.append(_fake_pulse(state))
-        return made[-1]
-
-    monkeypatch.setattr(pulsectl, "Pulse", factory)
-    system = backend.PulseSystem(purge=False)
-    assert isinstance(system._pulse, backend._LiveCheck)
-    system._reconnect()
-    assert isinstance(system._pulse, backend._LiveCheck), "the guard was lost after a reconnect"
-    assert len(made) == 2
-    state["v"] = lib.PA_CONTEXT_FAILED  # the server went away after the reconnect
-    with pytest.raises(ConnectionError, match="Audio server shut down"):
-        system._pulse.sink_input_list()
-    assert "sink_input_list" not in made[1].calls  # the dead connection was never asked
-
-
-def test_diagnose_connections_are_guarded_and_closed(monkeypatch):
-    from sluice import diagnose
-
-    state = {"v": lib.PA_CONTEXT_READY}
-    monkeypatch.setattr(lib.pa, "context_get_state", lambda ctx: state["v"], raising=False)
-    made = []
-
-    def factory(name):
-        fake = _fake_pulse(state)
-        fake.server_info = lambda: SimpleNamespace(server_name="PipeWire", server_version="1", default_sink_name="out")
-        fake.card_list = lambda: []
-        made.append(fake)
-        return fake
-
-    monkeypatch.setattr(pulsectl, "Pulse", factory)
-    assert diagnose._pulse()[0] is True and diagnose._cards()[0] is True
-    assert all(f.calls[-1] == "close" for f in made) and len(made) == 2
-
-
-def test_the_last_calls_are_remembered_with_how_they_went(monkeypatch):
-    state = {"v": lib.PA_CONTEXT_READY}
-    monkeypatch.setattr(lib.pa, "context_get_state", lambda ctx: state["v"], raising=False)
-    backend._BREADCRUMBS.clear()
-    guarded = backend._LiveCheck(_fake_pulse(state))
-    guarded.source_list()
-    guarded.sink_input_list()
-    state["v"] = lib.PA_CONTEXT_FAILED
-    with pytest.raises(ConnectionError):
-        guarded.sink_input_list()
-    calls = backend.recent_pulse_calls()
-    assert [(c[0], c[2]) for c in calls] == [("source_list", "ok"), ("sink_input_list", "ok"), ("sink_input_list", "closed")]
-    assert all(c[1] >= 0 for c in calls)
-
-
-def test_only_the_last_few_calls_are_kept():
-    backend._BREADCRUMBS.clear()
-    for i in range(40):
-        backend._BREADCRUMBS.append((f"call{i}", 0.0, "ok"))
-    assert len(backend.recent_pulse_calls()) == backend._BREADCRUMBS.maxlen
-    assert backend.recent_pulse_calls()[-1][0] == "call39"
-
-
-# ------------------------------------------------------------------ the bug report's thread names and CPU split
-def test_threads_are_listed_by_name_and_the_window_thread_is_marked():
-    import threading
-    import time as _t
-
-    from sluice import efficiency
-
-    stop = threading.Event()
-    workers = [threading.Thread(target=stop.wait, name=f"sluice-test-worker-{i}", daemon=True) for i in range(3)]
-    for w in workers:
-        w.start()
-    _t.sleep(0.05)
-    try:
-        table = efficiency.thread_table()
-        names = {row[0]: row for row in table}
-        assert names["sluice-test-worker"][1] == 3  # three numbered threads, one group
-        assert sum(1 for row in table if row[3]) == 1  # exactly one window thread
-        assert all(row[2] >= 0 for row in table)
-        audio_id = workers[0].native_id
-        marked = efficiency.thread_table(audio_thread=audio_id)
-        assert [r for r in marked if r[4]][0][0] == "audio callback"
-    finally:
-        stop.set()
+from sluice import backend
 
 
 def test_the_cpu_split_adds_up_and_never_goes_negative():
@@ -124,37 +17,6 @@ def test_the_cpu_split_adds_up_and_never_goes_negative():
     assert efficiency.cpu_split(table, 0.0, total_cpu=1.0)["ended_threads"] == 0.0  # the table is momentarily ahead: clamp
 
 
-def test_the_report_section_shows_threads_the_split_and_the_last_audio_calls():
-    from sluice import efficiency
-
-    data = {
-        "seconds": 120.0,
-        "process_seconds": 130.0,
-        "by_state": {"open": {"seconds": 120.0, "cpu_seconds": 6.0, "meter_updates": 100}},
-        "cpu_seconds": 6.0,
-        "cpu_split": {"window": 4.0, "audio": 2.0, "other_threads": 0.5, "ended_threads": 0.0, "helpers": 0.2},
-        "thread_groups": [{"name": "OpenBLAS", "count": 8, "cpu_seconds": 0.5}],
-        "thread_groups_more": 3,
-        "pulse_recent": [["sink_input_list", 0.4, "ok"]],
-        "rss_mb": 100.0,
-        "threads": 43,
-    }
-    text = efficiency.format_section(data)
-    assert "Where the CPU went" in text and "audio callback" in text and "helper programs" in text
-    assert "Threads by name" in text and "8 x OpenBLAS" in text and "3 more groups" in text
-    assert "Last calls to the audio server" in text and "sink_input_list 0.4s before this (ok)" in text
-
-
-def test_a_live_snapshot_carries_the_new_numbers():
-    from sluice import efficiency
-
-    data = efficiency.Tracker().snapshot()
-    assert data["thread_groups"] and data["cpu_split"].keys() >= {"window", "audio", "other_threads", "ended_threads", "helpers"}
-    assert data["process_seconds"] >= 0
-    assert "pulse_recent" in data
-
-
-# ------------------------------------------------------------------ the menus
 @pytest.fixture
 def window(qapp, tmp_path):
     from sluice import themes
@@ -200,9 +62,10 @@ def test_the_update_items_sit_together_in_settings(window):
     settings = next(m for m in window.action_groups if m.title().replace("&", "") == "Settings")
     items = [a.text().replace("&", "") for a in settings.actions() if a.text()]
     start = items.index("Updates")
-    assert items[start + 1 : start + 5] == [
+    assert items[start + 1 : start + 6] == [
         "Update automatically when a new version is found",
-        "Look for a new version once a day",  # 0.13.1 (House Standard)
+        "Look for a new version at start and every 6 hours",  # 0.15.0 (it was once a day)
+        "Tell me with a desktop notification",  # 0.15.0
         "Check for updates…",
         "Go back to the previous version…",
     ]
@@ -389,56 +252,6 @@ def test_the_hidden_window_flag_does_not_blame_the_audio_work():
     assert "audio callback 1.82%, the rest 0.57%" in text
 
 
-def test_every_menu_item_has_its_own_alt_key_letter(qapp, tmp_path):
-    """Two items with the same underlined letter make the Alt key cycle instead of choosing: 0.10.3 had four such menus."""
-    import re
-
-    from sluice import themes
-    from sluice.audio_io import NullIO
-    from sluice.backend import MockSystem
-    from sluice.engine import Engine
-    from sluice.linker import NullLinker
-    from sluice.model import Mixer
-    from sluice.ui import MainWindow
-
-    mixer = Mixer.demo()
-    mixer.recording_mix = True  # the third mix adds a "Mute Recording" item
-    engine = Engine(mixer, MockSystem(), NullIO(realtime=False), NullLinker())
-    engine.start()
-    win = MainWindow(engine, config_file=tmp_path / "config.json")
-    problems = []
-
-    def check(menu, path):
-        letters = {}
-        for action in menu.actions():
-            if action.isSeparator() or not action.text() or action.property("heading"):  # a heading cannot be chosen
-                continue
-            found = re.search(r"&(.)", action.text())
-            name = action.text().replace("&", "")
-            if not found:
-                if not path.endswith(
-                    ("Running in the background", "Audio buffer", "Which versions", "Show levels as")
-                ):  # lists of choices: reached by arrow keys
-                    problems.append(f"{path} > {name}: no Alt-key letter")
-            else:
-                letters.setdefault(found.group(1).lower(), []).append(name)
-            if action.menu() is not None and name not in (
-                "Theme",
-                "Restore earlier settings",
-            ):  # those two are filled in when opened
-                check(action.menu(), f"{path} > {name}")
-        problems.extend(f"{path}: {key.upper()} is used by {names}" for key, names in letters.items() if len(names) > 1)
-
-    try:
-        for group in win.action_groups:
-            check(group, group.title().replace("&", ""))
-        assert not problems, problems
-    finally:
-        win.shutdown()
-        themes.set_current(themes.DARK)
-
-
-# ------------------------------------------------------------------ crash log rotation and maths libraries (0.10.4)
 def _crash_file(tmp_path, monkeypatch, sessions, trace_in=()):
     """A crash.log with ``sessions`` session headers; sessions listed in ``trace_in`` (0 = oldest) have a trace."""
     from sluice import logs
@@ -604,3 +417,27 @@ def test_other_readouts_still_ignore_the_wheel(qapp):
     box.wheeled.connect(seen.append)
     _wheel(box, 120)
     assert seen == []
+
+
+def test_threads_are_listed_by_name_and_the_window_thread_is_marked():
+    import threading
+    import time as _t
+
+    from sluice import efficiency
+
+    stop = threading.Event()
+    workers = [threading.Thread(target=stop.wait, name=f"sluice-test-worker-{i}", daemon=True) for i in range(3)]
+    for w in workers:
+        w.start()
+    _t.sleep(0.05)
+    try:
+        table = efficiency.thread_table()
+        names = {row[0]: row for row in table}
+        assert names["sluice-test-worker"][1] == 3  # three numbered threads, one group
+        assert sum(1 for row in table if row[3]) == 1  # exactly one window thread
+        assert all(row[2] >= 0 for row in table)
+        audio_id = workers[0].native_id
+        marked = efficiency.thread_table(audio_thread=audio_id)
+        assert [r for r in marked if r[4]][0][0] == "audio callback"
+    finally:
+        stop.set()

@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import logging
 import shutil
+import subprocess
 import threading
 import time
 from functools import partial
@@ -34,7 +35,7 @@ from . import (
     __version__,
     efficiency,
     logs,
-    rawmic,
+    doubled,
     report,
     update_install,
     themes,
@@ -43,10 +44,11 @@ from . import (
     whatsnew,
 )
 from .engine import Engine
-from .model import list_backups, Mixer, RECORDING, STREAM
+
+UPDATE_LOOK_SECONDS = 6 * 3600  # 0.15.0: how often Sluice looks for a new version (and at every start)
+from .model import list_backups, Mixer
 from .ui_base import (
     MIN_SIZE,
-    _icon_button,
     _label,
     AUTO_UPDATE_DELAY_MS,
     AUTOSAVE_MS,
@@ -113,7 +115,7 @@ class FirstRun(QFrame):
             (
                 "3",
                 "Pick Sluice in your streaming app",
-                "In OBS or Discord, choose “Sluice (Broadcast)” as the microphone. That is the processed sound.",
+                "In OBS, add “Sluice: Broadcast” as an audio input: that is your stream mix. Discord uses Sluice: Mic.",
                 "Show me how",
                 False,
                 window.first_run_streaming,
@@ -221,7 +223,7 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self._daily_timer = QTimer(self)  # 0.13.1 (House Standard): a look for a new version once a day (on by default)
         self._daily_timer.timeout.connect(self._daily_check)
         self._daily_timer.start(60 * 60 * 1000)
-        QTimer.singleShot(AUTO_UPDATE_DELAY_MS + 4000, self._daily_check)
+        QTimer.singleShot(AUTO_UPDATE_DELAY_MS + 4000, lambda: self._daily_check(at_start=True))
 
         root = QWidget()
         root.setObjectName("root")
@@ -242,9 +244,8 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self.content_layout.setContentsMargins(0, 0, 0, 0)
         self.content_layout.setSpacing(0)
         outer.addWidget(self.content, 1)
-        self.apps_bar = AppsBar(engine, self)
-        self.apps_bar.setFixedHeight(40)
-        self.apps_button_holder.addWidget(self.apps_bar)
+        self.apps_bar = AppsBar(engine, self)  # 0.15.0: not in the top bar ("Playing now" is gone); the Add channel card uses it
+        self.apps_bar.hide()
         self.strips: list = []
         self.mix_strips: list = []
         self.add_mix_button: Optional[QPushButton] = None
@@ -267,13 +268,6 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self.buffer_offer.clicked.connect(self.accept_buffer_offer)
         self.buffer_offer.hide()
         self.statusBar().addPermanentWidget(self.buffer_offer)
-        self.raw_mic_button = QPushButton("")
-        self.raw_mic_button.setFlat(True)
-        self.raw_mic_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.raw_mic_button.setStyleSheet(f"color: {themes.color('warn')};")
-        self.raw_mic_button.clicked.connect(self.show_raw_mic)
-        self.raw_mic_button.hide()
-        self.statusBar().addPermanentWidget(self.raw_mic_button)
         self._apply_chrome()
         self.repopulate_devices()
         self._show_layout_choice()
@@ -324,12 +318,22 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         row = QHBoxLayout(bar)
         row.setContentsMargins(0, 0, 0, TOP_BAR_GAP)  # room between the buttons and the line under the bar (0.11.5)
         row.setSpacing(16)
-        self.menu_button = _icon_button("menu", "Menu: mutes, layout, desktop widgets and help. Ctrl+K searches everything.", 40)
-        self.menu_button.clicked.connect(self.show_panel)  # 0.11.7: the ☰ panel (ui_panel.py), not the old nested menus
-        row.addWidget(self.menu_button)
-        self.settings_button = _icon_button("gear", "Settings (Ctrl+,)", 40)  # 0.13.1: at the top right (House Standard)
-        self.settings_button.setAccessibleName("Settings")
+        # 0.15.0: File, Settings and Help together at the top left (the ☰ panel and the ⚙ at the top right are gone)
+        menus = QHBoxLayout()
+        menus.setSpacing(4)
+        self.file_button = self._top_menu_button("File", "Save, import and export settings, desktop widgets, full screen, quit")
+        self.file_button.clicked.connect(lambda _c=False: self._pop_menu(self.file_menu, self.file_button))
+        self.settings_button = self._top_menu_button("Settings", "Settings (Ctrl+,)")
         self.settings_button.clicked.connect(lambda _c=False: self.open_settings())
+        self.help_button = self._top_menu_button("?", "Help: report a problem, what's new, keyboard shortcuts (F1), about")
+        self.help_button.setAccessibleName("Help")
+        self.help_button.setFixedWidth(36)
+        self.help_button.clicked.connect(lambda _c=False: self._pop_menu(self.help_menu, self.help_button))
+        self.menu_button = self.file_button  # (the Ctrl+K search and the tour point at the first button)
+        for button in (self.file_button, self.settings_button, self.help_button):
+            menus.addWidget(button)
+        row.addLayout(menus)
+        row.addSpacing(8)
         name = QLabel("SLUICE")
         name.setObjectName("appname")
         name.setAccessibleName("Sluice")
@@ -365,9 +369,13 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self.layout_buttons = {}
         row.addWidget(self.layout_frame)
 
-        self.apps_button_holder = QHBoxLayout()
-        self.apps_button_holder.setContentsMargins(0, 0, 0, 0)
-        row.addLayout(self.apps_button_holder)
+        # 0.15.0: the doubled-audio warning sits in the top bar (it was a line in the status bar)
+        self.raw_mic_button = QPushButton("")
+        self.raw_mic_button.setObjectName("warnpill")
+        self.raw_mic_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.raw_mic_button.clicked.connect(self.show_raw_mic)
+        self.raw_mic_button.hide()
+        row.addWidget(self.raw_mic_button)
 
         self.status_chip = QFrame()
         self.status_chip.setObjectName("statuschip")
@@ -405,18 +413,64 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self.update_pill.hide()
         self._pill_result = None
         row.addWidget(self.update_pill)
-        self.help_button = QPushButton("?")
-        self.help_button.setObjectName("helpbutton")
-        self.help_button.setFixedSize(40, 40)
-        self.help_button.setAccessibleName("Help")
-        self.help_button.setToolTip("Help: report a problem, what's new, keyboard shortcuts (F1 or ?), the tour, about")
-        self.help_button.clicked.connect(
-            lambda _c=False: self.help_menu.exec(self.help_button.mapToGlobal(self.help_button.rect().bottomLeft()))
-        )
-        row.addWidget(self.help_button)
-        row.addSpacing(-8)  # Help and Settings sit together
-        row.addWidget(self.settings_button)
         return bar
+
+    def _top_menu_button(self, text: str, tip: str) -> QPushButton:
+        button = QPushButton(text)
+        button.setObjectName("topmenu")
+        button.setFixedHeight(36)
+        button.setToolTip(tip)
+        button.setAccessibleName(text)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        return button
+
+    def _pop_menu(self, menu, button) -> None:
+        button.setDown(True)
+        try:
+            menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+        finally:
+            button.setDown(False)
+
+    # ------------------------------------------------------------------ 0.15.0: "Before Sluice can start"
+    def show_before_start(self, results: list) -> None:
+        """What keeps Sluice from starting, in place of the mixer (Sluice runs as the demo behind it, touching nothing)."""
+        from .ui_before import BeforeStart
+
+        self.leave_before_start()
+        self.before_start = BeforeStart(self, results)
+        self.content.hide()
+        self.layout_frame.hide()
+        self.status_chip.hide()
+        self._outer.insertWidget(self._outer.indexOf(self.content), self.before_start, 1)
+        self.live_chip.setText("Not started")
+        self.live_chip.setObjectName("demo")
+        self.live_chip.setToolTip("Sluice needs a few parts first: see the list")
+        self.live_chip.style().unpolish(self.live_chip)
+        self.live_chip.style().polish(self.live_chip)
+        if not self.isVisible():
+            self.show()
+
+    def leave_before_start(self) -> None:
+        """ "Try the demo": the mixer, as the demo (nothing is routed and nothing is saved)."""
+        screen = getattr(self, "before_start", None)
+        if screen is None:
+            return
+        self.before_start = None
+        screen.hide()
+        self._outer.removeWidget(screen)
+        screen.deleteLater()
+        self.content.show()
+        self.layout_frame.show()
+        self.status_chip.show()
+        self.live_chip.setText("Demo mode")
+        self.live_chip.setToolTip(self.engine.io.label)
+
+    def check_again_before_start(self) -> None:
+        """Check again: Sluice starts again, and looks for the parts as it starts."""
+        from . import reconnect
+
+        self.shutdown()
+        reconnect.restart_self(show_window=True)
 
     def _show_perf(self) -> None:
         """The health chip: dropouts first, the sample rate and the buffer small beside it, the explanation on hover."""
@@ -470,7 +524,6 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self.live_chip.setVisible(not compact)
         self.rate_label.setVisible(not compact)
         self.status_divider.setVisible(not compact)
-        self.apps_bar.setVisible(not compact)  # (the Add channel card lists the same apps)
         self._outer.setContentsMargins(*self._margins_for(self._plan.step))
 
     def _margins_for(self, step: str) -> tuple:
@@ -577,8 +630,8 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             MixStrip(
                 m,
                 engine,
-                self.toggle_recording_mix if m.id == RECORDING else None,
-                self.toggle_recording_mix if m.id == STREAM and not engine.mixer.has_recording_mix else None,
+                None,
+                None,
                 rows=False,
             )
             for m in engine.mixer.mixes
@@ -594,6 +647,7 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
 
         self.console = ConsoleView(self)
         self.content_layout.addWidget(self.console)
+        self._recorded_shown = None  # (the new console's "OBS records" line and badges are filled at the next tick)
         self.rebuild_channels()
         self.repopulate_devices()
         self.refresh_theme_widgets()
@@ -633,9 +687,7 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             refresh = getattr(widget, "refresh_theme", None)
             if refresh is not None:
                 refresh()
-        if hasattr(self, "menu_button"):
-            self.menu_button.setIcon(icons.icon("menu", themes.color("text"), 18))
-            self.settings_button.setIcon(icons.icon("gear", themes.color("text"), 18))
+        if hasattr(self, "perf_label"):
             self._show_perf()
 
     def set_focus_mix(self, key: str) -> None:
@@ -687,8 +739,8 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         ui_dialog.information(
             self,
             "Pick Sluice in your streaming app",
-            "In OBS, add an Audio Input Capture and choose \u201cSluice (Broadcast)\u201d. In Discord, open Voice & Video and "
-            "choose it as the microphone. That is your mic and your apps together, after the effects you set up.\n\n"
+            "In OBS, add an Audio Input Capture and choose \u201cSluice: Broadcast\u201d: your mic and your apps together, "
+            "after the effects you set up. Discord and games use Sluice: Mic, your default microphone, by themselves.\n\n"
             "To check it yourself, press \u201cHear Broadcast\u201d on the Listen card.",
         )
 
@@ -798,6 +850,8 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
                 when = time.strftime("%b %d, %I:%M %p", time.strptime(path.stem[len("config-") :][:15], "%Y%m%d-%H%M%S"))
                 count = len(json.loads(path.read_text()).get("channels", []))
                 label = f"{when}  ({count} channels)"
+                if "-before-" in path.stem:  # 0.15.0: the copy made before a big update changed them
+                    label += f"  \u00b7 before {path.stem.rsplit('-before-', 1)[1]}"
             except (OSError, ValueError):
                 label = path.stem
             self.restore_menu.addAction(label, partial(self.restore_backup, path))
@@ -1056,6 +1110,9 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         changed = self.engine.tick()
         if "devices" in changed:
             self.repopulate_devices()
+            console = getattr(self, "console", None)
+            if console is not None:
+                console.you.sync()  # 0.15.0: "Mic unplugged" shows (and goes) as the microphone comes and goes
         if changed:
             self.refresh_sources()
         errors = self.engine.take_errors()
@@ -1068,19 +1125,27 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             self._show_perf()
         self._update_buffer_offer()
         self._update_raw_mic()
+        if getattr(self, "_notify_pending", None) is not None:
+            self._maybe_notify_update()
 
     def _update_raw_mic(self) -> None:
-        """A warning in the status bar while an app listens to the raw microphone instead of the one with effects."""
+        """0.15.0: the doubled-audio warning, in the top bar, while a recording app gets some audio twice."""
         warnings = self.engine.raw_mic
         self.raw_mic_button.setVisible(bool(warnings))
         if warnings:
             app, text = next(iter(warnings.items()))
             more = f" (+{len(warnings) - 1} more)" if len(warnings) > 1 else ""
-            self.raw_mic_button.setText(rawmic.short_for(app) + more)
+            self.raw_mic_button.setText(doubled.short_for(app) + more)
             self.raw_mic_button.setToolTip(text + "\nClick for details.")
         console = getattr(self, "console", None)
         if console is not None:
             console.you.update_warning()
+            recorded = tuple(sorted((k, tuple(v)) for k, v in (getattr(self.engine, "recorded", {}) or {}).items()))
+            if recorded != getattr(self, "_recorded_shown", None):
+                self._recorded_shown = recorded
+                console.you.update_recorders()
+                for card in console.cards:
+                    card.refresh_badge()
 
     def show_raw_mic(self) -> None:
         warnings = dict(self.engine.raw_mic)
@@ -1088,7 +1153,7 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             return
         box = ui_dialog.Message(self)
         box.setIcon(QMessageBox.Icon.Warning)
-        box.setWindowTitle("Where your sound goes")
+        box.setWindowTitle("Audio doubled in a recording")
         box.setText("\n\n".join(warnings.values()))
         box.setInformativeText("Nothing is wrong with Sluice. If that is what you want, you can stop the reminder.")
         only = next(iter(warnings)).split(" · ")[0]
@@ -1207,27 +1272,71 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         if not self.isVisible() or self.isMinimized():
             return
         self._whats_new_done = True
-        if self.engine.mixer.ask_devices_for_channels:  # 0.12.6: asked once, after the notes, on settings from before
-            QTimer.singleShot(1500, self.ask_about_channel_devices)
         marker = whatsnew.read_marker(self.config_file)
         text = whatsnew.what_to_show(self._config_existed, marker, __version__)
         whatsnew.write_marker(self.config_file, __version__)
-        if text:
-            from . import spectral
-
-            offer = update_install.engine_rebuild_offer(
-                update_install.install_root(), spectral.RUST_VERSION, spectral.RUST_EXPECTED, spectral.rust_is_older()
-            )
-            if offer:  # 0.11.6: the update shipped a newer Rust engine than the one built here
-                self.show_notes(
-                    f"What's new in Sluice {__version__}",
-                    f"Sluice was updated to {__version__}. What's new:",
-                    f"{text}\n\n---\n\n*{offer}*",
-                    action=self.rebuild_engine,
-                    action_label="Rebuild the engine",
-                )
+        memories = self._old_memories_to_offer()
+        if text:  # 0.15.0: a new engine goes in by itself at start (engine_install.ensure), so nothing is offered here
+            if text == whatsnew.HIGHLIGHTS_015:
+                title = heading = "What's new in Sluice 0.15"
             else:
-                self.show_notes(f"What's new in Sluice {__version__}", f"Sluice was updated to {__version__}. What's new:", text)
+                title, heading = f"What's new in Sluice {__version__}", f"Sluice was updated to {__version__}. What's new:"
+            if memories:
+                self.engine.mixer.hints_seen.append("wpmemory")  # (offered here: not asked again)
+                text += "\n\n---\n\n" + self._memories_words(memories)
+                self.show_notes(title, heading, text, action=self.clean_old_memories, action_label="Clean up now")
+            else:
+                self.show_notes(title, heading, text)
+        elif memories:
+            QTimer.singleShot(1500, self.ask_about_old_memories)
+
+    # ------------------------------------------------------------------ 0.15.0: WirePlumber's old memories, asked once
+    def _old_memories_to_offer(self) -> list:
+        if self.config_file is None or getattr(self.engine.io, "demo", False) or "wpmemory" in self.engine.mixer.hints_seen:
+            return []
+        from . import pipewire
+
+        try:
+            return pipewire.old_memories()
+        except Exception as exc:  # never hold up the window over this
+            log.info("could not read WirePlumber's memory: %s", exc)
+            return []
+
+    def _memories_words(self, memories: list) -> str:
+        count = len(memories)
+        return (
+            f"WirePlumber still remembers {count} app{'s' if count != 1 else ''} on Sluice devices from before 0.15. "
+            "Cleaning that up stops those apps from starting on a hidden device after Sluice quits. WirePlumber restarts "
+            "for it: the sound pauses for a second. Asked once; nothing else is changed."
+        )
+
+    def ask_about_old_memories(self) -> None:
+        memories = self._old_memories_to_offer()
+        if not memories:
+            return
+        self.engine.mixer.hints_seen.append("wpmemory")
+        box = ui_dialog.Message(self)
+        box.setWindowTitle("Clean up old app routes")
+        box.setText(self._memories_words(memories))
+        clean = box.addButton("Clean up now", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Leave them", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is clean:
+            self.clean_old_memories()
+
+    def clean_old_memories(self) -> None:
+        from . import pipewire
+
+        if "wpmemory" not in self.engine.mixer.hints_seen:
+            self.engine.mixer.hints_seen.append("wpmemory")
+        count = len(pipewire.old_memories())
+        problem = pipewire.clear_old_memories()
+        if problem:
+            self.say(f"The old app routes could not be cleaned up: {problem}.")
+            log.warning("cleaning up WirePlumber's old memories: %s", problem)
+        else:
+            self.say(f"Cleaned up {count} old app route{'s' if count != 1 else ''}. WirePlumber started again.")
+            log.info("removed %d old Sluice routes from WirePlumber's memory", count)
 
     def engine_rebuild_state(self) -> tuple:
         """(whether Settings > Updates can offer "Rebuild the audio engine", the line under it)."""
@@ -1238,42 +1347,40 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         tail = ""
         if last is not None:
             tail = " Last try: " + ("it worked." if last["result"] == "ok" else f"{last['result']}.")
-        if root is None or not (root / "rust" / "sluice_dsp").is_dir():
-            return False, "This copy of Sluice has no engine source to build (it was not installed from its folder)."
-        if not shutil.which("cargo"):
-            return False, "Rust is not installed (install it, then rebuild)."
-        if spectral.RUST_VERSION and spectral.rust_is_older():
-            return (
-                True,
-                f"Yours is {spectral.RUST_VERSION}; this Sluice comes with {spectral.RUST_EXPECTED}: rebuild for the fixes since.{tail}",
-            )
-        if spectral.RUST_VERSION:
-            return True, f"Engine {spectral.RUST_VERSION}, up to date. Rebuild if it misbehaves.{tail}"
-        return True, f"The Rust engine is not in use: build it for less CPU.{tail}"
+        from . import engine_install
+
+        ready = engine_install.bundled_wheel() is not None
+        buildable = root is not None and (root / "rust" / "sluice_dsp").is_dir() and bool(shutil.which("cargo"))
+        if not ready and not buildable:
+            return False, f"Engine {spectral.RUST_VERSION or 'missing'}. This copy has no engine to put in again.{tail}"
+        return True, f"Engine {spectral.RUST_VERSION or 'missing'}. Put it in again if Sluice misbehaves.{tail}"
 
     def rebuild_engine(self) -> None:
         """Rebuild the Rust engine in the background (offered after an update that ships a newer one); say how it went."""
         root = update_install.install_root()
         if root is None:
             return
-        self.say("Rebuilding the audio engine… (a minute or two; Sluice keeps working)")
+        self.say("Putting the audio engine in again\u2026 (Sluice keeps working)")
         bridge = self._update_bridge
 
         def work() -> None:
-            problem = update_install.rebuild_engine(root)
+            from . import engine_install
+
+            problem = engine_install.install(folder=root)
+            update_install.remember_rebuild(problem)
             bridge.engine_rebuilt.emit(problem)
 
         threading.Thread(target=work, name="sluice-engine-rebuild", daemon=True).start()
 
     def _engine_rebuilt(self, problem: str) -> None:
         if problem:
-            self.say(f"The audio engine could not be rebuilt: {problem}.")
+            self.say(f"The audio engine could not be put in: {problem}.")
             return
-        self.say("The audio engine was rebuilt. It is used once Sluice restarts.")
+        self.say("The audio engine was put in again. It is used once Sluice restarts.")
         # 0.13.1-beta.2: the status line alone was easy to miss (a beta report showed the old engine still running)
         box = ui_dialog.Message(self)
-        box.setWindowTitle("Audio engine rebuilt")
-        box.setText("The audio engine was rebuilt. Sluice uses it once it restarts.")
+        box.setWindowTitle("Audio engine ready")
+        box.setText("The audio engine was put in again. Sluice uses it once it restarts.")
         box.setInformativeText("Restart now? The sound stops for a moment, then everything comes back as it was.")
         self._rebuilt_restart = box.addButton("Restart now", QMessageBox.ButtonRole.AcceptRole)
         box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
@@ -1282,15 +1389,16 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         if box.clickedButton() is self._rebuilt_restart:
             self.restart_for_buffer()  # (the same restart: settings saved, the window comes back)
 
-    def _daily_check(self) -> None:
-        """0.13.1 (House Standard): once a day, quietly, unless turned off; it never downloads: it shows the update pill."""
+    def _daily_check(self, at_start: bool = False) -> None:
+        """0.15.0: at start and every 6 hours (0.13.1 looked once a day), quietly, unless turned off; it never downloads: it
+        shows the update pill, and a desktop notification once per version."""
         mixer = self.engine.mixer
         if (
             self._closed
             or self.config_file is None
             or not mixer.check_daily
             or mixer.auto_update
-            or time.time() - mixer.last_update_check < 24 * 3600
+            or (not at_start and time.time() - mixer.last_update_check < UPDATE_LOOK_SECONDS)
         ):
             return
         mixer.last_update_check = time.time()
@@ -1305,9 +1413,41 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         threading.Thread(target=work, name="sluice-daily-check", daemon=True).start()
 
     def _daily_result(self, result) -> None:
-        self._show_update_pill(
-            result if result.status == "available" and result.latest != self.engine.mixer.skipped_version else None
+        wanted = result.status == "available" and result.latest != self.engine.mixer.skipped_version
+        self._show_update_pill(result if wanted else None)
+        mixer = self.engine.mixer
+        if wanted and mixer.update_notify and mixer.notified_version != result.latest:
+            self._notify_pending = result
+            self._maybe_notify_update()
+
+    def obs_records(self) -> bool:
+        """Whether OBS records something from Sluice now (a desktop notification would pop up on the stream)."""
+        recorded = getattr(self.engine, "recorded", {}) or {}
+        return any("OBS" in apps for apps in recorded.values())
+
+    def _maybe_notify_update(self) -> None:
+        """0.15.0: one desktop notification per new version; held back while OBS records, and shown once it stops."""
+        result = getattr(self, "_notify_pending", None)
+        if result is None or self._closed:
+            return
+        if self.obs_records():
+            return  # (looked at again every engine tick)
+        self._notify_pending = None
+        self.engine.mixer.notified_version = result.latest
+        text = (
+            f"Sluice {result.latest} is available (you have {result.current}). Open Sluice and click Update to see what is new."
         )
+        if self._tray is not None and self._tray.isVisible():
+            self._tray.showMessage("Sluice update", text, icons.tray_icon("idle"), 8000)
+        elif shutil.which("notify-send"):
+            try:
+                subprocess.Popen(
+                    ["notify-send", "--app-name=Sluice", "--icon=sluice", "Sluice update", text],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            except OSError as exc:
+                log.info("could not show the update notification: %s", exc)
 
     def _show_update_pill(self, result) -> None:
         pill = getattr(self, "update_pill", None)

@@ -88,7 +88,8 @@ def test_missing_tools_are_listed_with_the_arch_command_and_exit_3(tmp_path):
     assert out.returncode == 3, out.stdout + out.stderr
     assert "nothing was checked" in out.stdout
     assert "sudo pacman -S --needed pyside6 python-cryptography python-numpy python-pytest" in out.stdout
-    assert "paru -S --needed python-pulsectl" in out.stdout and "== " not in out.stdout
+    # 0.15.0: nothing from the AUR any more (pulsectl went with the PulseAudio connection)
+    assert "paru" not in out.stdout and "== " not in out.stdout
 
 
 def test_tool_versions_are_pinned_once_and_used_by_ci():

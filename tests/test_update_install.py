@@ -488,21 +488,6 @@ def test_this_python_can_run_the_try_out_snippet_syntax():
 
 
 # ---------------------------------------------------------------- the Rust engine after an update (0.11.6)
-def test_a_newer_shipped_engine_is_offered_for_rebuilding(tmp_path):
-    from sluice import update_install
-
-    (tmp_path / "rust" / "sluice_dsp").mkdir(parents=True)
-    have_cargo = lambda name: "/usr/bin/cargo"  # noqa: E731
-    offer = update_install.engine_rebuild_offer(tmp_path, "0.10.0", "0.10.1", True, which=have_cargo)
-    assert "0.10.1" in offer and "0.10.0" in offer and "restart" in offer.lower()
-    assert update_install.engine_rebuild_offer(tmp_path, "0.10.1", "0.10.1", False, which=have_cargo) == ""  # up to date
-    assert (
-        update_install.engine_rebuild_offer(tmp_path, "", "0.10.1", False, which=have_cargo) == ""
-    )  # the Python engine by choice
-    assert update_install.engine_rebuild_offer(tmp_path, "0.10.0", "0.10.1", True, which=lambda name: None) == ""  # no Rust
-    assert update_install.engine_rebuild_offer(None, "0.10.0", "0.10.1", True, which=have_cargo) == ""  # not a Sluice folder
-
-
 def test_rebuilding_the_engine_runs_maturin_in_the_engine_folder(tmp_path):
     import subprocess
     from sluice import update_install

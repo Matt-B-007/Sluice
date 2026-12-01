@@ -150,6 +150,16 @@ def mono_font(pixels: float, weight: int = 600) -> QFont:
     return font
 
 
+def text_font(pixels: float, weight: int = 500) -> QFont:
+    """0.15.0's one text rule: capitals (Chakra Petch, ``hud_font``) for headings and numbers, and sentence case in Inter,
+    this font, for everything else."""
+    font = QFont("Inter")
+    font.setPixelSize(max(1, round(pixels)))
+    font.setWeight(QFont.Weight(weight))
+    font.setStyleHint(QFont.StyleHint.SansSerif)
+    return font
+
+
 def chamfer(rect: QRectF, cut: float) -> QPainterPath:
     """The console's shape: a rectangle with its top-left and bottom-right corners cut off."""
     path = QPainterPath()

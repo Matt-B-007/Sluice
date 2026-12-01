@@ -3,28 +3,7 @@
 
 from __future__ import annotations
 
-import os
 import sys
-
-
-def _pulse() -> tuple:
-    try:
-        from .backend import connect_pulse
-
-        pulse = connect_pulse("sluice-diagnose")  # behind the same liveness check as the program's own connection
-        try:
-            info = pulse.server_info()
-            return True, f"{info.server_name} {info.server_version}, default output: {info.default_sink_name}"
-        finally:
-            pulse.close()
-    except Exception as exc:
-        from .distro import install_hint
-
-        return False, (
-            f"{type(exc).__name__}: {exc}. Is pipewire-pulse running? "
-            f"(systemctl --user enable --now pipewire pipewire-pulse wireplumber; "
-            f"to install: {install_hint(['pipewire', 'pulse', 'session', 'libpulse'])})"
-        )
 
 
 def inputs_left_unused(cards) -> list:
@@ -46,17 +25,44 @@ def inputs_left_unused(cards) -> list:
     return found
 
 
-def _cards() -> tuple:
-    try:
-        from .backend import connect_pulse
+def cards_from_json(text: str) -> list:
+    """0.15.0: the sound cards from ``pactl -f json list cards``, shaped as ``inputs_left_unused`` reads them."""
+    import json
+    from types import SimpleNamespace as NS
 
-        pulse = connect_pulse("sluice-diagnose")
-        try:
-            found = inputs_left_unused(pulse.card_list())
-        finally:
-            pulse.close()
-    except Exception as exc:
-        return False, f"{type(exc).__name__}: {exc}"
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return []
+    cards = []
+    for card in data if isinstance(data, list) else []:
+        profiles = []
+        for name, p in (card.get("profiles") or {}).items():
+            profiles.append(
+                NS(
+                    name=name,
+                    n_sinks=int(p.get("sinks", 0)),
+                    n_sources=int(p.get("sources", 0)),
+                    priority=int(p.get("priority", 0)),
+                    available=1 if p.get("available", True) else 0,
+                )
+            )
+        active = next((p for p in profiles if p.name == card.get("active_profile")), None)
+        cards.append(NS(name=card.get("name", ""), profile_active=active, profile_list=profiles))
+    return cards
+
+
+def _cards() -> tuple:
+    import shutil
+    import subprocess
+
+    if not shutil.which("pactl"):
+        return True, "not checked (pactl is not installed)"
+    try:
+        out = subprocess.run(["pactl", "-f", "json", "list", "cards"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError) as exc:
+        return True, f"not checked ({type(exc).__name__})"
+    found = inputs_left_unused(cards_from_json(out))
     if not found:
         return True, "no sound card has an unused input"
     lines = [
@@ -65,42 +71,6 @@ def _cards() -> tuple:
         for name, active, best in found
     ]
     return True, "\n     ".join(lines)
-
-
-def _jack() -> tuple:
-    try:
-        os.environ.setdefault("PIPEWIRE_PROPS", "{ node.autoconnect=false }")
-        import jack
-
-        client = jack.Client("sluice-diagnose", no_start_server=True)
-        detail = f"{client.samplerate} Hz, {client.blocksize} frames per block"
-        client.close()
-        return True, detail
-    except Exception as exc:
-        from .distro import install_hint
-        from .jackfix import pipewire_jack_dirs
-
-        extra = (
-            ""
-            if not pipewire_jack_dirs()
-            else " PipeWire's JACK library is installed; Sluice retries with it "
-            "automatically when it starts (or run it as: pw-jack sluice)."
-        )
-        return False, (
-            f"{type(exc).__name__}: {exc}. Install pipewire-jack ({install_hint(['jack'])}) and 'pip install JACK-Client'.{extra}"
-        )
-
-
-def _vst3() -> tuple:
-    from .effects import scan_vst3, vst3_search_paths
-    from .model import Mixer
-
-    folders = Mixer.load().vst3_folders  # the folders added in the app count too
-    found = scan_vst3(vst3_search_paths(folders))
-    searched = ", ".join(str(p) for p in vst3_search_paths(folders))
-    if found:
-        return True, f"{len(found)} plugin(s): " + ", ".join(name for name, _ in found[:8])
-    return True, f"none found (searched {searched}); you can still browse to a .vst3 folder"
 
 
 def _engine() -> tuple:
@@ -116,10 +86,9 @@ def _engine() -> tuple:
     try:
         import sluice_dsp
 
-        off = os.environ.get("SLUICE_NO_RUST") or os.environ.get("SLUICE_NO_RUST_IO")
-        parts["audio client"] = "rust" if hasattr(sluice_dsp, "JackEngine") and not off else "python"
+        parts["audio client"] = "PipeWire (rust)" if hasattr(sluice_dsp, "PwEngine") else "missing (an older engine)"
     except Exception as exc:
-        parts["audio client"] = f"python ({type(exc).__name__}: {exc})"  # the Rust module is missing or broken: say why
+        parts["audio client"] = f"missing ({type(exc).__name__}: {exc})"
     # 0.12.0: which parts run where, only. Whether the Rust engine is here, its version and whether it is older than this Sluice's
     # are said once: by the setup check's Rust line (and, in the bug report, its "Audio engine" line at the top).
     return True, ", ".join(f"{k}: {v}" for k, v in parts.items())
@@ -141,9 +110,8 @@ def run_checks() -> list:
     A missing optional part is not a failure: its detail starts with "optional, missing"."""
     checks = [
         ("Python", lambda: (sys.version_info >= (3, 10), sys.version.split()[0])),
-        ("Audio parts (Rust or Python)", _engine),
+        ("Audio parts", _engine),
         ("Sound card inputs", _cards),
-        ("VST3 plugins", _vst3),
         ("Applications-menu launcher", _launcher),
     ]
     results = []

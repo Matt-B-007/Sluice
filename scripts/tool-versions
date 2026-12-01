@@ -6,3 +6,4 @@
 SHELLCHECK_VERSION=0.11.0
 SHELLCHECK_PY=0.11.0.1
 RUFF_VERSION=0.16.9  # 0.13.1: the Python formatter (ruff format --check); settings in pyproject.toml
+MATURIN_VERSION=1.16.0  # 0.15.0: builds the audio engine for the release zip

@@ -710,6 +710,20 @@ def build_report(log_lines: int = LOG_LINES, include_settings: bool = True) -> s
             "PipeWire clock and buffer size (pw-metadata -n settings)", _grep(_run(["pw-metadata", "-n", "settings"]), "clock")
         )
     )
+    # 0.15.0: the default devices and where Sluice sent each app (target.object), and WirePlumber's memory setting
+    parts.append(_section("Default devices and app targets (pw-metadata -n default)", _run(["pw-metadata", "-n", "default"])))
+    parts.append(
+        _section(
+            "WirePlumber's memory of app devices (wpctl settings node.stream.restore-target)",
+            _run(["wpctl", "settings", "node.stream.restore-target"]),
+        )
+    )
+    try:
+        from .pipewire import read_state
+
+        parts.append(_section("What Sluice will put back when it quits", json.dumps(read_state(), indent=1) or "{}"))
+    except Exception as exc:  # the report never fails over one section
+        parts.append(_section("What Sluice will put back when it quits", f"(could not read: {exc})"))
     top = _run(["pw-top", "-b", "-n", "2"], timeout=10.0)
     if top.startswith("("):
         parts.append(_section("Who is busy or erring right now (pw-top; ERR is dropouts per program)", top))

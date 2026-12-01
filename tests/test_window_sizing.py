@@ -43,28 +43,6 @@ def settle(qapp):
 
 # ---------------------------------------------------------------- the plan (pure)
 # ---------------------------------------------------------------- the flow layout
-def test_a_flow_layout_wraps_and_grows_taller_as_it_narrows(qapp):
-    box = QWidget()
-    flow = FlowLayout(box, 10)
-    for _ in range(6):
-        card = QLabel("card")
-        card.setFixedSize(100, 50)
-        flow.addWidget(card)
-    flow.addStretch(1)
-    assert flow.count() == 6
-    assert flow.heightForWidth(1000) == 50  # one line
-    assert flow.heightForWidth(340) == 2 * 50 + 10  # three a line
-    assert flow.heightForWidth(100) == 6 * 50 + 5 * 10  # one a line
-    box.resize(340, 200)
-    box.show()
-    settle(qapp)
-    tops = sorted({flow.itemAt(i).geometry().y() for i in range(6)})
-    assert tops == [0, 60]
-    taken = flow.takeAt(0)
-    assert taken is not None and flow.count() == 5
-
-
-# ---------------------------------------------------------------- the window
 def test_resizing_rearranges_the_cards_without_rebuilding_them(qapp, tmp_path):
     """0.14.0-beta.2: the console moves its cards into more or fewer columns; it does not build them again."""
     win, _ = make(qapp, tmp_path, size=(1700, 900))
@@ -416,3 +394,24 @@ def test_the_default_window_shows_several_channels_in_one_row(qapp, tmp_path):
         win.shutdown()
     assert default_size((1366, 728)) == (1326, 688)  # a smaller screen: it fits the screen instead
     assert default_size(None) == DEFAULT_SIZE
+
+
+def test_a_flow_layout_wraps_and_grows_taller_as_it_narrows(qapp):
+    box = QWidget()
+    flow = FlowLayout(box, 10)
+    for _ in range(6):
+        card = QLabel("card")
+        card.setFixedSize(100, 50)
+        flow.addWidget(card)
+    flow.addStretch(1)
+    assert flow.count() == 6
+    assert flow.heightForWidth(1000) == 50  # one line
+    assert flow.heightForWidth(340) == 2 * 50 + 10  # three a line
+    assert flow.heightForWidth(100) == 6 * 50 + 5 * 10  # one a line
+    box.resize(340, 200)
+    box.show()
+    settle(qapp)
+    tops = sorted({flow.itemAt(i).geometry().y() for i in range(6)})
+    assert tops == [0, 60]
+    taken = flow.takeAt(0)
+    assert taken is not None and flow.count() == 5

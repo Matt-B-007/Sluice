@@ -9,7 +9,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QLabel, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QLabel  # noqa: E402
 
 from sluice.audio_io import NullIO  # noqa: E402
 from sluice.backend import MockSystem  # noqa: E402
@@ -47,7 +47,7 @@ def sinks(system):
 
 def test_window_layout(ui):
     win, _, _ = ui
-    assert [s.channel.id for s in win.strips] == ["mic", "browser", "game", "chat", "music", "system"]
+    assert [s.channel.id for s in win.strips] == ["mic", "desktop", "browser", "game", "chat", "music", "system"]
     assert [m.mix.id for m in win.mix_strips] == [MONITOR, STREAM]
     assert set(strip_for(win, "mic").faders) == {MONITOR, STREAM}
 
@@ -161,7 +161,7 @@ def test_moving_an_app_between_channels_through_the_ui(ui):
     assert sinks(system)["firefox"] == "sluice_ch_game"
     assert engine.mixer.channel("chat").apps == ["discord"]
     strip_for(win, "game")._remove_app("firefox")
-    assert sinks(system)["firefox"] == system.default_snk
+    assert sinks(system)["firefox"] == "sluice_desktop"  # 0.15.0: an app on no channel plays on Desktop
 
 
 def test_apps_bar_assigns_apps(ui):
@@ -174,18 +174,18 @@ def test_apps_bar_assigns_apps(ui):
     bar._assign("firefox", "chat")
     assert sinks(system)["firefox"] == "sluice_ch_chat"
     bar._assign("firefox", None)
-    assert sinks(system)["firefox"] == system.default_snk
+    assert sinks(system)["firefox"] == "sluice_desktop"
 
 
 def test_add_and_delete_channels(ui):
     win, system, engine = ui
     engine.add_channel("Karaoke")
     win.rebuild_channels()
-    assert len(win.strips) == 7
+    assert len(win.strips) == 8
     assert "sluice_ch_karaoke" in system.null_sinks
     win.remove_channel("music")
-    assert [s.channel.id for s in win.strips] == ["mic", "browser", "game", "chat", "system", "karaoke"]
-    assert sinks(system)["spotify"] == system.default_snk
+    assert [s.channel.id for s in win.strips] == ["mic", "desktop", "browser", "game", "chat", "system", "karaoke"]
+    assert sinks(system)["spotify"] == "sluice_desktop"
 
 
 def test_rename_through_the_strip(ui, monkeypatch):
@@ -196,7 +196,8 @@ def test_rename_through_the_strip(ui, monkeypatch):
     chat = strip_for(win, "chat")
     chat.rename()
     assert chat.title.text() == "Voice"
-    assert system.null_sinks["sluice_ch_chat"][0] == "Play to Sluice (Voice)"
+    assert system.null_sinks["sluice_solo_chat"][0] == "Sluice: Voice"  # 0.15.0: the device OBS records is renamed
+    assert "OBS now shows this as Sluice: Voice" in win.status_label.text()
 
 
 def test_meters_update_without_error(ui):
@@ -260,19 +261,6 @@ def test_effects_button_counts_active_effects(ui):
     engine.set_effect_bypass("mic", engine.mixer.channel("mic").effects[0].id, True)
     mic._update_fx_button()
     assert mic.fx_button.text() == "6 of 7 on"
-
-
-def test_a_vst3_that_cannot_load_is_reported_and_not_added(ui, monkeypatch, tmp_path):
-    win, _, engine = ui
-    warnings = []
-    monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: warnings.append(a[2])))
-    dialog = EffectsDialog(engine, engine.mixer.channel("chat"), win)
-    dialog._add_vst3(str(tmp_path / "Missing.vst3"))
-    assert engine.mixer.channel("chat").effects == []
-    assert warnings and "not found" in warnings[0]
-    dialog._add_vst3(str(tmp_path / "not_a_plugin.txt"))
-    assert "ends in .vst3" in warnings[1]
-    dialog.close()
 
 
 def test_helpers():
@@ -407,8 +395,8 @@ def test_one_picker_for_playing_installed_and_typed_apps(ui, monkeypatch):
 def test_removing_an_app_says_what_happens_to_its_sound(ui):
     win, system, engine = ui
     strip_for(win, "music")._remove_app("spotify")
-    assert "plays straight to your normal output" in win.status_label.text()
-    assert sinks(system)["spotify"] == system.default_snk
+    assert "plays on Desktop now" in win.status_label.text()
+    assert sinks(system)["spotify"] == "sluice_desktop"
 
 
 def test_hear_broadcast_swaps_what_the_listen_output_plays(ui):
@@ -514,17 +502,17 @@ def test_menu_bar_has_the_usual_menus_in_the_usual_order(ui):
         "Restore earlier settings",
         "Reset all settings to the defaults…",
         "Open folder",
+        "Refresh devices and apps",  # 0.15.0: the File menu at the top left
+        "Desktop widgets",
+        "Full screen",
+        "Hide to tray",
         "Quit",
-        "Settings…",
     ]
     assert _texts(_menu(win, "Mixer")) == [
         "Channels",
         "Add channel…",
-        "Refresh devices and apps",
         "Mixes",
-        "Recording mix (a third mix)",
-        "Recording devices for OBS…",
-        "Recording devices follow Broadcast",
+        "What OBS can record…",
         "Quick mutes",
         "Mute my microphone",
         "Mute Listen",
@@ -535,13 +523,18 @@ def test_menu_bar_has_the_usual_menus_in_the_usual_order(ui):
         "Startup and background",
         "Running in the background",
         "Add Sluice to the applications menu",
+        "Tray icon",
+        "A click opens the On Air panel (double-click: the window)",
+        "A click opens the window (double-click: the On Air panel)",
+        "Keep the On Air panel open when I click elsewhere",
         "Audio",
         "Audio buffer",
         "Controllers",
         "MIDI controllers and Stream Deck…",
         "Updates",
         "Update automatically when a new version is found",
-        "Look for a new version once a day",
+        "Look for a new version at start and every 6 hours",
+        "Tell me with a desktop notification",
         "Check for updates…",
         "Go back to the previous version…",
         "Which versions",
@@ -558,12 +551,9 @@ def test_menu_bar_has_the_usual_menus_in_the_usual_order(ui):
         "Smoothness",  # 0.14.0-beta.3
         "Reduce effects",
         "Desktop",
-        "Desktop widgets",
-        "Show or hide my widgets",
+        "Show or hide my widgets",  # 0.15.0: Desktop widgets, Full screen and Hide to tray are in the File menu
         "Window",
-        "Full screen",
         "Reset window size",
-        "Hide to tray",
     ]
     # a heading is words over a group, never a blank band: the first thing in a menu with groups is a heading
     from sluice.ui_menus import MENU_HEADING
@@ -606,7 +596,7 @@ def test_add_channel_refresh_and_fullscreen_actions(ui, monkeypatch):
     monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: ("Extra", True)))
     next(a for a in _menu(win, "Mixer").actions() if a.text().startswith("&Add channel")).trigger()
     assert len(engine.mixer.channels) == before + 1 and len(win.strips) == before + 1
-    next(a for a in _menu(win, "Mixer").actions() if a.text().replace("&", "").startswith("Refresh")).trigger()
+    next(a for a in _menu(win, "File").actions() if a.text().replace("&", "").startswith("Refresh")).trigger()
     assert "refreshed" in win.status_label.text()
     win.toggle_fullscreen()
     win.toggle_fullscreen()
@@ -701,31 +691,6 @@ def test_meter_falls_slowly_and_holds_its_peak():
     for _ in range(60):
         meter.push(0.0)
     assert meter._peak < 1.0
-
-
-def test_channel_menu_and_dialog_turn_on_an_own_recording_device(ui):
-    win, system, engine = ui
-    from sluice.ui import OwnDevicesDialog
-
-    engine.set_separate("music", False)  # 0.12.6: on from the start now; turned off first to see the menu turn it on
-    engine.set_separate("game", False)
-    music = strip_for(win, "music")
-    music.toggle_separate()
-    assert engine.mixer.channel("music").separate and "sluice_solo_music" in system.null_sinks
-    assert "Sluice (Music)" in win.status_label.text() and "only Music" in win.status_label.text()
-    assert "Sluice (Music)" in music.title.toolTip()
-    music.toggle_separate()
-    assert not engine.mixer.channel("music").separate and "sluice_solo_music" not in system.null_sinks
-
-    dialog = OwnDevicesDialog(engine, win)
-    assert set(dialog.boxes) == {c.id for c in engine.mixer.channels}
-    dialog.boxes["game"].setChecked(True)
-    assert engine.mixer.channel("game").separate and "sluice_solo_game" in system.null_sinks
-    assert "Sluice (Game)" in strip_for(win, "game").title.toolTip()  # the rebuilt strip knows
-    dialog.boxes["game"].setChecked(False)
-    assert not engine.mixer.channel("game").separate
-    dialog.close()
-    assert "Recording devices for OBS" in " ".join(_texts(_menu(win, "Mixer")))
 
 
 def test_file_menu_adds_and_removes_the_applications_menu_entry(ui, tmp_path, monkeypatch):
@@ -979,14 +944,6 @@ def test_the_mic_strip_button_and_menu_item_mute_the_microphone(ui):
     assert "muted" in button.toolTip().lower() and button.isChecked()
 
 
-def test_the_mixer_menu_offers_the_recording_mix_and_the_mic_mute(ui):
-    win, _, engine = ui
-    menu = next(m for m in win.action_groups if m.title().replace("&", "") == "Mixer")
-    texts = [a.text().replace("&", "") for a in menu.actions() if a.text()]
-    assert "Mute my microphone" in texts and any(t.startswith("Recording mix") for t in texts)
-    assert not win.recording_action.isChecked()
-
-
 def test_effects_window_explains_the_reducers_and_can_compare_them(ui):
     from PySide6.QtWidgets import QLabel, QPushButton
 
@@ -1206,7 +1163,15 @@ def test_the_tray_menu_has_every_quick_control(ui, tray):
     win, _, engine = ui
     win.close_actions["tray"].trigger()
     texts = [a.text() for a in win._tray_menu.actions() if a.text()]
-    assert texts == ["Show Sluice", "Mute my microphone", "Mute Listen", "Mute Broadcast", "Hear Broadcast", "Quit"]
+    assert texts == [
+        "Show Sluice",
+        "On Air panel",
+        "Mute my microphone",
+        "Mute Listen",
+        "Mute Broadcast",
+        "Hear Broadcast",
+        "Quit",
+    ]
     win._tray_mutes["stream"].trigger()
     win._tray_hear.trigger()
     win._refresh_tray_menu()

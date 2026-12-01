@@ -9,6 +9,8 @@ here as they are."""
 
 from __future__ import annotations
 
+import time
+
 from functools import partial
 from typing import Optional
 
@@ -357,7 +359,7 @@ class ChainSummary(QPushButton):
         p.fillPath(path, QColor("#0f141c" if hover else hud.PANEL))
         p.setPen(QPen(QColor(hud.accent() if hover or self.hasFocus() else hud.EDGE), 1))
         p.drawPath(path)
-        p.setFont(hud.mono_font(9.5, 500))
+        p.setFont(hud.text_font(11.5))  # 0.15.0: sentence case in Inter (the one text rule)
         p.setPen(QColor(hud.TEXT2))
         p.drawText(r.adjusted(10, 8, -10, -8), int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignVCenter), self.words)
         p.end()
@@ -641,6 +643,9 @@ class YouBand(QWidget):
         self.copy_button.clicked.connect(self._copy_name)
         grid.addWidget(self.copy_button, 1, 1)
         out.addLayout(grid)
+        # 0.15.0: what recording apps take from Sluice ("OBS records: Broadcast, Game")
+        self.obs_line = _label("", font=hud.text_font(11.5), color=hud.DIM, shrink=True)
+        out.addWidget(self.obs_line)
         self.hear_button = hud.HudButton("Hear what OBS hears", "cast", checkable=True, height=32)
         self.hear_button.setToolTip("Play the Broadcast mix on your output, so you hear what your audience hears (Ctrl+H)")
         self.hear_button.clicked.connect(lambda _c=False: self.window_.toggle_hear_broadcast())
@@ -822,11 +827,23 @@ class YouBand(QWidget):
         self.ring.muted = muted
         self.ring.setAccessibleName("Unmute microphone (Ctrl+M)" if muted else "Mute microphone (Ctrl+M)")
         self.ring.update()
-        self.mic_title.setText("MUTED" if muted else "YOU’RE LIVE")
-        _recolor(self.mic_title, hud.MUTE_TEXT if muted else hud.TEXT)
-        self.mic_sub.setText(
-            "Nobody hears you · Ctrl+M to unmute" if muted else mic_where(engine.mixer, strip) + " · Ctrl+M to mute"
+        # 0.15.0: the microphone is unplugged (none of the Mic channel's devices is there): Sluice: Mic stays, quiet
+        unplugged = (
+            strip is not None
+            and bool(strip.channel.devices)
+            and not any(engine.resolve_source(d) for d in strip.channel.devices)
+            and not getattr(engine.io, "demo", False)
         )
+        if unplugged:
+            self.mic_title.setText("MIC UNPLUGGED")
+            _recolor(self.mic_title, hud.WARN)
+            self.mic_sub.setText("Sluice: Mic stays and is quiet. Plug it back in, or pick another microphone")
+        else:
+            self.mic_title.setText("MUTED" if muted else "YOU’RE LIVE")
+            _recolor(self.mic_title, hud.MUTE_TEXT if muted else hud.TEXT)
+            self.mic_sub.setText(
+                "Nobody hears you · Ctrl+M to unmute" if muted else mic_where(engine.mixer, strip) + " · Ctrl+M to mute"
+            )
         if strip is not None:
             names = [strip._device_text(d)[0] for d in strip.channel.devices]
             self.device_button.setText((names[0] if names else "Microphone") + " ▾")
@@ -853,15 +870,37 @@ class YouBand(QWidget):
         for module in self.modules:
             module.update()
 
-    def update_warning(self) -> None:
-        """The OUTPUT panel's ON AIR strip becomes a warning while an app records your headphones (doubled audio)."""
-        from . import rawmic
+    def update_recorders(self) -> None:
+        """The Output panel's "OBS records: …" line, from what the doubled-audio check saw."""
+        engine = self.window_.engine
+        names = {"sluice_stream_mic": "Broadcast", "sluice_desktop": "Desktop"}
+        for channel in engine.mixer.channels:
+            names[f"{channel.solo_sink_name}_mic"] = channel.label
+        by_app: dict = {}
+        for node, apps in (getattr(engine, "recorded", {}) or {}).items():
+            if node in names:
+                for app in apps:
+                    by_app.setdefault(app, []).append(names[node])
+        if not by_app:
+            text = "Nothing records Sluice right now"
+        else:
+            text = " · ".join(
+                f"{app} records: {', '.join(sorted(set(parts), key=list(names.values()).index))}"
+                for app, parts in sorted(by_app.items())
+            )
+        if text != self.obs_line.text():
+            self.obs_line.setText(text)
+            self.obs_line.setToolTip(text)
 
-        doubled = [k for k in getattr(self.window_.engine, "raw_mic", {}) if k.endswith(rawmic.HEADPHONES)]
+    def update_warning(self) -> None:
+        """The OUTPUT panel's ON AIR strip becomes a warning while a recording has some audio twice (0.15.0: any doubled audio)."""
+        from . import doubled as check
+
+        warnings = getattr(self.window_.engine, "raw_mic", {})
+        doubled = list(warnings)
         if doubled:
-            app = doubled[0][: -len(rawmic.HEADPHONES)]
-            self.doubled.setText(f"⚠ Audio doubled: {app} records your headphones")
-            self.doubled.setToolTip(self.window_.engine.raw_mic[doubled[0]])
+            self.doubled.setText(check.short_for(doubled[0]))
+            self.doubled.setToolTip(warnings[doubled[0]])
         self.doubled.setVisible(bool(doubled))
         self.air.setVisible(not doubled)
 
@@ -929,6 +968,11 @@ class ChannelCard(hud.Panel):
         top.setSpacing(8)
         self.name = _label(self.channel.label.upper(), font=hud.hud_font(15, 600, 10), shrink=True)  # a long name ends in "…"
         top.addWidget(self.name)
+        # 0.15.0: OBS records this channel's own device (Sluice: Game)
+        self.obs_badge = Tag("OBS", hud.CAST)
+        self.obs_badge.setToolTip("")
+        self.obs_badge.hide()
+        top.addWidget(self.obs_badge)
         top.addStretch(1)
         names.addLayout(top)
         self.tags_row = QHBoxLayout()
@@ -944,7 +988,7 @@ class ChannelCard(hud.Panel):
         more.icon_painter = hud.paint_icon("dots")
         more.setFixedWidth(30)
         more.setAccessibleName(f"{self.channel.label}: add or remove apps, rename, delete")
-        more.setToolTip("Add or remove an app or device, rename, offer as its own input, delete")
+        more.setToolTip("Add or remove an app or device, rename, delete")
         more.clicked.connect(lambda _c=False: self._menu(more))
         head.addWidget(more)
         outer.addLayout(head)
@@ -1024,14 +1068,17 @@ class ChannelCard(hud.Panel):
             if item.widget():
                 item.widget().hide()
                 item.widget().deleteLater()
-        names = [self.strip._device_text(d)[0] for d in self.channel.devices] + [
-            self.engine.app_label(a) for a in self.channel.apps
-        ]
+        names = [self.strip._device_text(d)[0] for d in self.channel.devices] + self._app_names()
         self.tags = [Tag(n) for n in names[:2]] or []
         for tag in self.tags:
             self.tags_row.addWidget(tag)
         if not names:
-            hint = _label("Nothing here yet · ⋯ to add an app", font=hud.mono_font(9.5, 500), color=hud.DIM, shrink=True)
+            words = (
+                "Every app on no other channel"
+                if getattr(self.channel, "is_desktop", False)
+                else "Nothing here yet · ⋯ to add an app"
+            )
+            hint = _label(words, font=hud.text_font(11.5), color=hud.DIM, shrink=True)
             self.tags_row.addWidget(hint, 1)
         else:
             if len(names) > 2:
@@ -1039,6 +1086,7 @@ class ChannelCard(hud.Panel):
                 more.setToolTip(", ".join(names[2:]))
                 self.tags_row.addWidget(more)
             self.tags_row.addStretch(1)
+        self.refresh_badge()
         active = [e for e in self.channel.effects if not e.bypass]
         count = len(self.channel.effects)
         self.fx.setText(f"FX {len(active)}" if count else "FX")
@@ -1047,6 +1095,38 @@ class ChannelCard(hud.Panel):
             if not count
             else f"Open this channel's effects: {len(active)} of {count} {'is' if count == 1 else 'are'} on"
         )
+
+    def _app_names(self) -> list:
+        """0.15.0: the channel's apps, the ones making sound now first (the card stays where it is; its list changes). The
+        Desktop channel lists the apps playing on it: every app on no other channel."""
+        engine = self.engine
+        playing = []
+        for stream in getattr(engine, "streams", []) or []:
+            channel = engine.channel_for_stream(stream)
+            if channel is self.channel or (channel is None and getattr(self.channel, "is_desktop", False)):
+                if stream.assign_key not in playing:
+                    playing.append(stream.assign_key)
+        if getattr(self.channel, "is_desktop", False):
+            return [engine.app_label(k) for k in playing]
+        apps = list(self.channel.apps)
+        ordered = [a for a in apps if a in playing or engine.catalog.expand(a) & set(playing)] + apps
+        seen, names = set(), []
+        for key in ordered:
+            if key not in seen:
+                seen.add(key)
+                names.append(engine.app_label(key))
+        return names
+
+    def refresh_badge(self) -> None:
+        """The OBS badge: shown while a recording app records this channel's own device."""
+        channel = self.channel
+        nodes = ["sluice_desktop"] if getattr(channel, "is_desktop", False) else [f"{channel.solo_sink_name}_mic"]
+        recorded = getattr(self.engine, "recorded", {}) or {}
+        apps = sorted({a for n in nodes for a in recorded.get(n, [])})
+        self.obs_badge.setVisible(bool(apps))
+        if apps:
+            device = "Sluice: Desktop" if getattr(channel, "is_desktop", False) else channel.solo_description
+            self.obs_badge.setToolTip(f"{' and '.join(apps)} records {device}")
 
     # ---------------------------------------------------------------- doing
     def _on_level(self, mix_id: str, db: float) -> None:
@@ -1087,13 +1167,21 @@ class ChannelCard(hud.Panel):
             level = levels.get(f"ch:{self.channel.id}:{mix_id}", 0.0)
             loudest = max(loudest, level)
             dial.push(level)
-        light = hud.LIVE if loudest > 0.02 else hud.SEG_OFF
+        now = time.monotonic()
+        if loudest > 0.02:
+            self._sound_at = now
+        sounding = now - getattr(self, "_sound_at", -10.0) < LIT_HOLD
+        light = hud.LIVE if sounding else hud.SEG_OFF
         if light != getattr(self, "_light", None):
             self._light = light
             for tag in getattr(self, "tags", []):
                 tag.set_light(light)
+            # 0.15.0: the card lights up (its edge in the channel's colour) while it makes sound; cards never move
+            self.edge = self._tint() if sounding else hud.EDGE
+            self.update()
 
 
+LIT_HOLD = 0.6  # seconds a card stays lit after its sound stops (so speech does not flicker it)
 MASTER_W = 236  # Master out's width: a large dial and its two buttons
 
 
@@ -1143,18 +1231,13 @@ class MasterCard(hud.Panel):
             limiter.clicked.connect(lambda _c=False, mix_id=mix.id, b=limiter: self._on_limiter(mix_id, b.isChecked()))
             line.addWidget(limiter)  # 0.14.0-beta.2: back (beta.1 had it only on the hidden old card)
             box.addLayout(line)
-            dest = _label("", font=hud.mono_font(9.5, 500), color=hud.DIM, shrink=True)
+            dest = _label("", font=hud.text_font(11.5), color=hud.DIM, shrink=True)
             box.addWidget(dest)
             outer.addLayout(box)
             self.dials[mix.id] = dial
             self.mutes[mix.id] = mute
             self.limiters[mix.id] = limiter
             self.dests[mix.id] = dest
-        if not self.engine.mixer.has_recording_mix and self.window_.add_mix_button is not None:
-            add = hud.HudButton("+ Recording mix", height=28)
-            add.setToolTip("A third mix just for your recorder, set apart from Broadcast")
-            add.clicked.connect(lambda _c=False: self.window_.toggle_recording_mix())
-            outer.addWidget(add)
         outer.addStretch(1)
         self.sync()
 

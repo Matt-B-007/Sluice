@@ -11,11 +11,11 @@ import pytest
 import json
 
 from sluice import presets, report, room
-from sluice.audio_io import SLOW_BLOCK, AudioIO, JackIO, NullIO
+from sluice.audio_io import AudioIO, NullIO
 from sluice.backend import MockSystem
 from sluice.engine import XRUN_LOG_SECONDS, Engine
 from sluice.linker import NullLinker
-from sluice.model import STREAM, Effect, Mixer, new_effect_id
+from sluice.model import Effect, Mixer, new_effect_id
 
 SR = 48000
 
@@ -132,73 +132,6 @@ def test_the_log_line_says_who_was_slow(rig, caplog):
 
 
 # ------------------------------------------------------------------- telling our dropouts from others'
-class FakeGraph:
-    live = True
-
-    def __init__(self, spend=0.0):
-        self.spend = spend
-
-    def process(self, inputs, frames):
-        end = time.perf_counter() + self.spend
-        while time.perf_counter() < end:
-            pass
-        return {}
-
-
-def make_jack(spend, blocksize=512):
-    io = JackIO.__new__(JackIO)  # no JACK server needed: only the timing is under test
-    io.blocksize, io.sample_rate = blocksize, SR
-    io.xruns = io.xruns_ours = 0
-    io.error = ""
-    io._in, io._out = {}, {}
-    io._graph = FakeGraph(spend)
-    io._init_timing()
-    return io
-
-
-def test_a_dropout_after_a_slow_block_is_ours_and_after_a_quick_one_is_somebody_elses():
-    period = 512 / SR
-    slow = make_jack(period * 0.9)
-    slow._process(512)
-    slow._on_xrun(0.0)
-    assert (slow.xruns, slow.xruns_ours) == (1, 1)
-    quick = make_jack(0.0)
-    quick._process(512)
-    quick._on_xrun(0.0)
-    assert (quick.xruns, quick.xruns_ours) == (1, 0)
-    assert SLOW_BLOCK < 1
-
-
-def test_a_dropout_during_a_block_that_has_run_long_is_ours_too():
-    io = make_jack(0.0)
-    io._process(512)  # a quick block just finished...
-    io._in_block, io._block_start = True, time.perf_counter() - 2 * (512 / SR)  # ...and this one is still running, long overdue
-    io._on_xrun(0.0)
-    assert io.xruns_ours == 1
-
-
-def test_the_load_is_the_share_of_a_block_sluice_uses_and_resets_when_read():
-    period = 512 / SR
-    io = make_jack(period * 0.5)
-    for _ in range(5):
-        io._process(512)
-    average, worst = io.take_load()
-    assert 0.45 < average < 0.9 and worst >= average
-    assert io.take_load() == (0.0, 0.0)  # read and reset: the next reading is about the next stretch of time
-
-
-def test_a_failing_block_still_counts_as_a_block_and_never_raises():
-    io = make_jack(0.0)
-
-    class Broken(FakeGraph):
-        def process(self, inputs, frames):
-            raise RuntimeError("boom")
-
-    io._graph = Broken()
-    io._process(512)
-    assert "boom" in io.error and not io._in_block and io._blocks == 1
-
-
 def test_backends_without_timing_report_nothing():
     assert NullIO().take_load() == (0.0, 0.0) and AudioIO.xruns_ours == 0
 
@@ -394,6 +327,8 @@ def test_the_report_has_the_buffer_size_and_who_is_erring(monkeypatch):
 
     def fake_run(command, timeout=6.0):
         seen.append(command[0])
+        if command[:3] == ["pw-metadata", "-n", "default"]:  # 0.15.0: the report shows the defaults too
+            return "update: id:0 key:'default.configured.audio.sink' value:'{\"name\":\"sluice_desktop\"}'"
         if command[0] == "pw-metadata":
             return (
                 "update: id:0 key:'clock.rate' value:'48000'\nupdate: id:0 key:'log.level' value:'2'\n"
@@ -408,6 +343,7 @@ def test_the_report_has_the_buffer_size_and_who_is_erring(monkeypatch):
     assert "pw-top" in seen and "pw-metadata" in seen
     assert "clock.force-quantum" in text and "log.level" not in text
     assert "ERR is dropouts per program" in text and "435  sluice" in text
+    assert "sluice_desktop" in text and "What Sluice will put back when it quits" in text
 
 
 def test_the_report_still_works_without_pipewire_tools(monkeypatch):
@@ -428,14 +364,3 @@ def test_the_crash_log_says_when_each_session_started(tmp_path, monkeypatch):
     assert re.fullmatch(r"--- sluice session started \d{4}-\d\d-\d\d \d\d:\d\d:\d\d \(pid \d+, Sluice [\w.-]+\) ---", header), (
         header
     )
-
-
-def test_a_third_mix_adds_no_surprises_to_the_status_text():
-    mixer = Mixer.demo()
-    mixer.set_recording_mix(True)
-    engine = Engine(mixer, MockSystem(), NullIO(realtime=False), NullLinker())
-    engine.start()
-    try:
-        assert engine.status_text().endswith("0 dropouts") and STREAM in [m.kind for m in mixer.mixes]
-    finally:
-        engine.shutdown()
