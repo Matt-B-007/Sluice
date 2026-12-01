@@ -28,13 +28,27 @@ wireplumber >"$runtime/wireplumber.log" 2>&1 &
 echo $! >>"$runtime/pids"
 pipewire-pulse >"$runtime/pipewire-pulse.log" 2>&1 &
 echo $! >>"$runtime/pids"
-for _ in $(seq 1 50); do
-    pactl info >/dev/null 2>&1 && break
-    sleep 0.2
-done
-pactl load-module module-null-sink sink_name=fake_headphones sink_properties=device.description=Headphones >/dev/null
-pactl load-module module-null-sink sink_name=fake_mic media.class=Audio/Source/Virtual \
-    sink_properties=device.description=Microphone >/dev/null
+# pipewire-pulse can take a while to take connections on a busy CI machine (a fixed wait once gave "pa_context_connect()
+# failed: Connection refused"): each step is tried again for up to 30 seconds, and its log is shown if it never works
+retry() {
+    local tries=0
+    until "$@" >/dev/null 2>&1; do
+        tries=$((tries + 1))
+        if [ "$tries" -ge 150 ]; then
+            echo "start-test-pipewire: this kept failing for 30 seconds: $*" >&2
+            for log in pipewire wireplumber pipewire-pulse; do
+                echo "--- $log.log" >&2
+                tail -n 20 "$runtime/$log.log" >&2 || true
+            done
+            return 1
+        fi
+        sleep 0.2
+    done
+}
+retry pactl info
+retry pactl load-module module-null-sink sink_name=fake_headphones sink_properties=device.description=Headphones
+retry pactl load-module module-null-sink sink_name=fake_mic media.class=Audio/Source/Virtual \
+    sink_properties=device.description=Microphone
 # ready once WirePlumber has picked those two as the defaults (it owns the "default" metadata the tests read)
 for _ in $(seq 1 100); do
     found="$(pw-metadata -n default 0 2>/dev/null || true)"

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.15.0-beta.2
+A fix for the first report on 0.15.
+
+- **No sound at all on a setup with a loopback device** (the Elgato Wave XLR's "Stereo" output, EasyEffects, pw-loopback and
+  the like). 0.15.0-beta.1 took the loopback's own output for an app and moved it onto Sluice: Desktop, so the sound that
+  should have gone to your speakers or headphones went round into Sluice instead, and YouTube, a Discord mic test and
+  everything else was silent. Streams that belong to a loopback, a filter chain, echo cancelling or a module are left
+  where they were set up to play again (0.14 left them alone too), and are not counted as recorders. A loopback beta.1
+  had moved is given back its own output when Sluice starts.
+- Tests: a real-PipeWire test checks that a loopback is left where it plays (it fails on beta.1's code), and a pretend one
+  checks the same for loopback, module and filter streams.
+
 ## 0.15.0-beta.1
 The big rework, as a test version (the Beta channel only). **Sluice now talks to PipeWire itself**, through its own audio
 engine: no JACK library, no PulseAudio modules and no pw-link. Your channels, effects, levels and controllers come along;
@@ -106,7 +118,8 @@ your settings as 0.14 left them are kept first (*File › Restore earlier settin
   connection and, in CI, a real PipeWire). Two tests were fixed for timing, not loosened: the real-PipeWire test now waits for the
   defaults and buffer to come back through WirePlumber after start, as it already did after quitting, and the private
   PipeWire it uses now has its own state folder (WirePlumber had been handing it the last run's "Sluice: Desktop" as the
-  default before Sluice started) and is waited for until it is ready; and the automatic-update window test writes this
+  default before Sluice started) and is waited for until it is ready (each step tried again for up to 30 seconds, with the daemons' logs shown if one never
+  works: on GitHub, pipewire-pulse once took longer than the fixed 10 seconds and refused the connection); and the automatic-update window test writes this
   version's marker, so the "What's new" notes cannot open while it waits for a background download on a busy machine. The real-PipeWire test's pretend app (pw-play) now plays a
   WAV file of silence instead of an empty pipe: whether pw-play opens a stream for an empty pipe depends on the machine, and
   on GitHub's it did not, the doubled-audio check, the On Air panel, the tray click, the Before Sluice can start

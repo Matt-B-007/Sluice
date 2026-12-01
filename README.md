@@ -55,7 +55,13 @@ The On Air panel (a click on the tray icon), and Settings › Appearance (the ac
 ![On Air panel](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.15.0-beta.1
+## What's new in 0.15.0-beta.2
+
+A fix on top of beta.1: on a setup with a loopback device (such as the Elgato Wave XLR's "Stereo" output), beta.1 moved
+the loopback itself onto Sluice: Desktop and nothing was heard. Loopbacks and filters are now left alone.
+
+What beta.1 brought:
+
 
 The big rework, as a test version (the Beta channel only). **Sluice now talks to PipeWire itself**, with its own engine:
 no JACK library, no PulseAudio modules and no pw-link any more.

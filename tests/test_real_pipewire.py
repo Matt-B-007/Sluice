@@ -163,3 +163,32 @@ def test_an_app_starts_on_desktop_and_an_assigned_one_is_moved_to_its_channel(tm
             p.wait()
         said.close()
         engine.shutdown()
+
+
+@pytest.mark.skipif(shutil.which("pw-loopback") is None, reason="pw-loopback is not installed")
+def test_a_loopback_someone_set_up_is_left_where_it_plays(tmp_path):
+    """0.15.0-beta.1 moved a loopback's output (the Elgato "Stereo" device) onto Sluice: Desktop, and nothing was heard."""
+    loop = subprocess.Popen(
+        [
+            "pw-loopback",
+            "--capture-props=media.class=Audio/Sink node.name=test_stereo",
+            "--playback-props=node.name=test_stereo_out",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    system = PipeWireSystem(state_path=tmp_path / "state.json")
+    engine = Engine(Mixer.default(), system, PipeWireIO("sluice", 48000, 1024), NativeLinker(system))
+    try:
+        assert wait_for(lambda: any(n.get("node.name") == "test_stereo_out" for n in system.graph(fresh=True).nodes.values()))
+        engine.start()
+        for _ in range(10):
+            engine.tick()
+            time.sleep(0.1)
+        assert "test_stereo_out" not in {s.name for s in system.list_streams()}
+        targets = [v for s, k, _t, v in system.control.metadata("default") if k == "target.object"]
+        assert "sluice_desktop" not in targets
+    finally:
+        engine.shutdown()
+        loop.kill()
+        loop.wait()

@@ -308,3 +308,23 @@ def test_wireplumber_is_started_again_even_when_a_file_cannot_be_written(tmp_pat
     monkeypatch.setattr(type(folder), "write_text", broken)
     problem = pipewire.clear_old_memories(folder, run=lambda a: (calls.append(a), (0, ""))[1])
     assert "could not be changed" in problem and calls[-1][-2:] == ["start", "wireplumber"]
+
+
+def test_loopbacks_and_filters_are_never_moved_or_counted_as_recorders(system):
+    """0.15.0-beta.1 moved the Elgato "Stereo" loopback's output onto Sluice: Desktop, so nothing reached the real device."""
+    c = system.control
+    stereo = c.add_node(
+        "stereo_elgato_out",
+        "Stream/Output/Audio",
+        "Stereo (Elgato) output",
+        **{"node.link-group": "loopback-1-2", "node.virtual": "true"},
+    )
+    c.add_node("output.loopback-3", "Stream/Output/Audio", "", **{"pulse.module.id": "536870913"})
+    c.add_node("input.loopback-3", "Stream/Input/Audio", "", **{"node.link-group": "loopback-3"})
+    c.add_node("Firefox", "Stream/Output/Audio", "", **{"application.name": "Firefox"})
+    assert [s.name for s in system.list_streams()] == ["Firefox"]
+    assert system.recordings() == []
+    c.set_metadata("default", stereo, "target.object", "", "sluice_desktop")  # what beta.1 left behind
+    assert system.free_filters() == 1
+    assert (stereo, "target.object") not in c.meta["default"]
+    assert pipewire.part_of_a_filter({"node.virtual": True}) and not pipewire.part_of_a_filter({"node.name": "mpv"})

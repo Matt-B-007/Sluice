@@ -197,6 +197,9 @@ class Engine:
         """0.15.0: switch off WirePlumber's memory of where apps played (with it, an app started straight on a device Sluice had
         moved it to, where nothing linked it: Chrome and Discord went silent), set PipeWire's buffer to your choice, and make
         "Sluice: Desktop" and "Sluice: Mic" the default output and microphone (yours come back when Sluice quits)."""
+        free = getattr(self.system, "free_filters", None)
+        if free is not None:
+            self._guard(free)
         forget = getattr(self.system, "forget_device_memory", None)
         if forget is not None:
             self._guard(forget)

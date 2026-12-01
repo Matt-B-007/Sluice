@@ -408,7 +408,7 @@ class PipeWireSystem(AudioSystem):
             if node.get("media.class") != APP_STREAM:
                 continue
             name = node.get("node.name", "")
-            if ours(name) or node.get("application.name") == "Sluice":
+            if ours(name) or node.get("application.name") == "Sluice" or part_of_a_filter(node):
                 continue
             index = node["id"]
             live.add(index)
@@ -452,7 +452,7 @@ class PipeWireSystem(AudioSystem):
         graph = self.graph()
         out = []
         for node in graph.nodes.values():
-            if node.get("media.class") != RECORDING_STREAM or node.get("application.name") == "Sluice":
+            if node.get("media.class") != RECORDING_STREAM or node.get("application.name") == "Sluice" or part_of_a_filter(node):
                 continue
             app = (node.get("application.name") or node.get("node.name") or "").strip()
             sources = sorted({graph.name_of(l["out_node"]) for l in graph.links if l["in_node"] == node["id"]})
@@ -477,6 +477,19 @@ class PipeWireSystem(AudioSystem):
         if not self.control.set_metadata("default", index, "target.object", None, sink_name):
             raise RuntimeError("PipeWire's default metadata is not there (is WirePlumber running?)")
         self._routes[index] = sink_name
+
+    def free_filters(self) -> int:
+        """Clear a target that points a loopback or filter stream at a Sluice device (0.15.0-beta.1 set those: see
+        ``part_of_a_filter``), so it plays where it was set up to again. Run as Sluice takes over. Returns how many."""
+        graph = self.graph(fresh=True)
+        freed = 0
+        for subject, key, _type, value in self.control.metadata("default"):
+            node = graph.nodes.get(subject)
+            if key == "target.object" and ours(str(value)) and node is not None and part_of_a_filter(node):
+                if self.control.set_metadata("default", subject, "target.object"):
+                    freed += 1
+                    log.info("gave %s back its own output (it is a loopback or filter, not an app)", node.get("node.name"))
+        return freed
 
     def forget_routes(self) -> None:
         """Take back every target Sluice set, so the apps follow the default output again (when Sluice quits)."""
@@ -508,6 +521,16 @@ class PipeWireSystem(AudioSystem):
                 self.control.close()  # Sluice's devices and links go with the connection
             except Exception as exc:
                 log.debug("closing the PipeWire connection: %s", exc)
+
+
+def part_of_a_filter(node: dict) -> bool:
+    """A stream that belongs to a loopback, a filter chain, echo cancelling or a virtual device someone set up (the Elgato
+    "Stereo" output, EasyEffects, pw-loopback...), not to an app: Sluice never moves it or counts it as a recorder.
+    0.15.0-beta.1 moved every stream onto Sluice: Desktop, these too, and a loopback that carried the sound to the real
+    device then played into Sluice instead: nothing was heard (0.14 left module streams alone)."""
+    if node.get("node.link-group") or node.get("pulse.module.id"):
+        return True
+    return str(node.get("node.virtual", "")).lower() in ("true", "1")
 
 
 def _int(value) -> int:
