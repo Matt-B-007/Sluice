@@ -197,8 +197,14 @@ class Channel:
     @property
     def solo_description(self) -> str:
         """What OBS, Discord and other recorders show as an input device for this channel alone: "Sluice: Game" (0.15.0;
-        "Sluice (Game)" before). The microphone channel's is "Sluice: Mic", the system's default microphone."""
-        return f"Sluice: {self.label}"
+        "Sluice (Game)" before). The microphone channel's is "Sluice: Mic", the system's default microphone.
+
+        0.15.0-beta.3: a channel without a microphone is "Sluice: Game for OBS": every app lists these as microphones (Linux
+        cannot show a device to OBS and hide it from Discord), and a beta report asked why Discord offered Game and Chat as a
+        mic. A channel with a microphone keeps the plain name ("Sluice: Mic"): that one is meant for Discord and the rest."""
+        if self.devices or self.label.strip().lower().endswith("obs"):  # (not "Sluice: OBS for OBS")
+            return f"Sluice: {self.label}"
+        return f"Sluice: {self.label} for OBS"
 
     @property
     def solo_sink_description(self) -> str:
@@ -290,7 +296,17 @@ class Mixer:
         # 0.15.0: what a click on the tray icon opens ("panel": the On Air panel, "window": the main window; a double-click
         # opens the other), whether the On Air panel stays open (pinned), where it was dragged to (per screen), and the
         # version whose "What's new" screen has been seen
-        self.tray_click = "panel"
+        # 0.15.0-beta.3: a click opens the window by default (a beta report: clicking the icon "did not open the main window")
+        self.tray_click = "window"
+        # 0.15.0-beta.3: what minimizing does. False: the window goes to the taskbar as in any app; True: it hides in the tray
+        # (0.15.0-beta.2 always hid it, and a click on the tray icon then opened the On Air panel, not the window)
+        self.minimize_to_tray = False
+        # 0.15.0-beta.3: apps set up by Sluice itself, so they can be left on Default. OBS's Desktop Audio gets every channel
+        # but the microphone when OBS records nothing else from Sluice; voice apps (Discord, Zoom...) that record your
+        # microphone directly are moved to Sluice: Mic. ``mic_auto_skip``: the apps someone pressed Undo for (left alone).
+        self.obs_desktop_auto = True
+        self.voice_mic_auto = True
+        self.mic_auto_skip: list = []
         self.panel_pinned = False
         self.panel_places: dict = {}
         self.update_notify = True  # 0.15.0: a desktop notification when a new version is found (held back while OBS records)
@@ -497,7 +513,11 @@ class Mixer:
             "close_action": self.close_action,
             "auto_update": self.auto_update,
             "check_daily": self.check_daily,
-            "tray_click": self.tray_click,
+            "tray_click_v2": self.tray_click,  # 0.15.0-beta.3: a new key, so the old default ("panel") is not kept
+            "minimize_to_tray": self.minimize_to_tray,
+            "obs_desktop_auto": self.obs_desktop_auto,
+            "voice_mic_auto": self.voice_mic_auto,
+            "mic_auto_skip": list(self.mic_auto_skip),
             "panel_pinned": self.panel_pinned,
             "panel_places": dict(self.panel_places),
             "update_notify": self.update_notify,
@@ -563,8 +583,14 @@ class Mixer:
             mixer.close_action = data["close_action"]
         mixer.auto_update = data.get("auto_update") is True
         mixer.check_daily = data.get("check_daily") is not False
-        if data.get("tray_click") in ("panel", "window"):
-            mixer.tray_click = data["tray_click"]
+        if data.get("tray_click_v2") in ("panel", "window"):  # (beta.1 and beta.2 wrote "tray_click", always "panel" then)
+            mixer.tray_click = data["tray_click_v2"]
+        mixer.minimize_to_tray = data.get("minimize_to_tray") is True
+        mixer.obs_desktop_auto = data.get("obs_desktop_auto") is not False
+        mixer.voice_mic_auto = data.get("voice_mic_auto") is not False
+        skip = data.get("mic_auto_skip")
+        if isinstance(skip, list):
+            mixer.mic_auto_skip = [str(k)[:80] for k in skip if isinstance(k, str) and k][:50]
         mixer.panel_pinned = data.get("panel_pinned") is True
         places = data.get("panel_places")
         if isinstance(places, dict):

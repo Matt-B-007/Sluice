@@ -158,13 +158,18 @@ def test_settings_window_can_be_used_from_the_keyboard(qapp, tmp_path):
 
 def test_a_suspended_window_hides_into_the_tray_on_wayland(qapp, tmp_path):
     """0.11.7: Wayland never says a window was minimized, so Sluice stayed in the taskbar. KWin marks a minimized window suspended
-    (Qt: not exposed); when that comes right after the window was in use and the tray is on, Sluice hides into the tray."""
+    (Qt: not exposed); when that comes right after the window was in use and the tray is on, Sluice hides into the tray.
+    0.15.0-beta.3: only when "When I minimize the window" is "Hide it in the tray" (the taskbar is the default now)."""
     from sluice.ui_tray import SuspendWatcher
 
     win, engine = make(qapp, tmp_path, "calm")
     try:
         watcher = SuspendWatcher(win)
         win._tray = type("Tray", (), {"isVisible": lambda self: True, "hide": lambda self: None})()
+        watcher.note_active()
+        now = watcher.last_active + 0.3
+        assert not watcher.check(now=now, exposed=False) and win.isVisible()  # the default: minimizing keeps the taskbar
+        win.set_minimize_to_tray(True)
         watcher.note_active()
         now = watcher.last_active + 0.3
         assert not watcher.check(now=now, exposed=True) and win.isVisible()  # still shown: nothing to do

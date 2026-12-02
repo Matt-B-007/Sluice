@@ -229,7 +229,8 @@ def top_errors(text: str, limit: int = 6) -> str:
         listed = ", ".join(f"{name} ({count})" for count, name in found["audio"][:limit])
         lines.append(
             "Dropouts counted per audio program or device, most first: " + listed + ". The device that drives the audio "
-            "is usually the one to look at; programs behind it show errors when it is late."
+            "is usually the one to look at; programs behind it show errors when it is late. PipeWire counts these from when "
+            "each device started, which can be before Sluice did (so they can be more than the dropouts in Sluice's log)."
         )
     else:
         lines.append("No audio program or device shows dropouts in this snapshot.")
@@ -419,6 +420,65 @@ def stream_routes(streams_text: str, devices_text: str, header: str, target: str
             )
         rows.append(f"{index:>5}  {who} → {shown}")
     return "\n".join(rows) if rows else f"No app is {verb} right now."
+
+
+LISTEN_SECONDS = 0.8  # how long the report listens to each microphone device
+
+
+def input_levels(device: str, channels: int, seconds: float = LISTEN_SECONDS, popen=None) -> str:
+    """0.15.0-beta.3: the loudest level on each input of a microphone device over a moment, by pairs, so a report shows which
+    pair of a multi-input interface (the Elgato Wave XLR has 18) has the voice. Sluice takes a microphone from the first two."""
+    import subprocess
+
+    import numpy as np
+
+    channels = max(1, min(int(channels or 2), 64))
+    command = [
+        "pw-record",
+        "--target",
+        device,
+        "--format",
+        "f32",
+        "--rate",
+        "48000",
+        "--channels",
+        str(channels),
+        "-P",
+        "{ application.name=Sluice node.name=sluice_report_listen }",
+        "-",
+    ]
+    try:
+        process = (popen or subprocess.Popen)(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError as exc:
+        return f"(could not listen: {exc})"
+    try:
+        data, _ = process.communicate(timeout=seconds)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        data, _ = process.communicate()
+    usable = len(data) // (4 * channels) * 4 * channels
+    if not usable:
+        return "(no sound came from it while the report was made)"
+    samples = np.frombuffer(data[:usable], dtype=np.float32).reshape(-1, channels)
+    peaks = np.abs(samples).max(axis=0)
+
+    def db(value: float) -> str:
+        return "silent" if value < 1e-5 else f"{20 * np.log10(value):.0f} dB"
+
+    names = [f"AUX{i}" for i in range(channels)] if channels > 2 else ["FL", "FR"][:channels]
+    lines = []
+    for start in range(0, channels, 2):
+        pair = names[start : start + 2]
+        levels = " / ".join(db(float(v)) for v in peaks[start : start + 2])
+        note = "   <- Sluice uses this pair" if start == 0 else ""
+        lines.append(f"  {'/'.join(pair):<12} {levels}{note}")
+    loudest = int(np.argmax(peaks))
+    if channels > 2 and peaks[loudest] >= 1e-3 and loudest >= 2:
+        lines.append(
+            f"  The loudest input is {names[loudest]}, not one Sluice uses: the microphone may be on another pair "
+            "(the meter on its card would stay still)."
+        )
+    return "\n".join(lines)
 
 
 def busy_programs(limit: int = 6) -> str:
@@ -696,6 +756,19 @@ def build_report(log_lines: int = LOG_LINES, include_settings: bool = True) -> s
     parts.append(_section("sluice", f"version {__version__}\nPython {platform.python_version()}\n{platform.platform()}"))
     if window_layout():
         parts.append(_section("Window layout (position and size in pixels of the main parts)", window_layout()))
+    info = _window_info()
+    if info.get("channels"):  # 0.15.0-beta.3: there even when the settings are left out (names and levels only)
+        parts.append(_section("Channels (apps and devices on each, dials, and the meter now)", info["channels"]))
+    if info.get("mic_inputs"):
+        listened = []
+        for device, count in info["mic_inputs"]:
+            listened.append(f"{device} ({count} inputs):\n" + _safe(lambda d=device, c=count: input_levels(d, c)))
+        parts.append(
+            _section(
+                "Microphone inputs (the loudest level on each input over a moment; talk while making the report)",
+                "\n".join(listened),
+            )
+        )
 
     try:
         parts.append(_section("Self-check (sluice --diagnose)", diagnose_report(engine_line=False)[0]))
@@ -759,7 +832,7 @@ def build_report(log_lines: int = LOG_LINES, include_settings: bool = True) -> s
             ),
         )
     )
-    parts.append(_section("sluice modules loaded", _grep(_run(["pactl", "list", "short", "modules"]), "sluice")))
+    # (0.15.0-beta.3: the "sluice modules loaded" section is gone: 0.15 loads no PulseAudio module)
     parts.append(_section("sluice ports and links (pw-link -l)", sluice_blocks(_run(["pw-link", "-l"]))))
 
     try:

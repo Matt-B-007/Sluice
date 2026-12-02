@@ -84,7 +84,10 @@ HIGHLIGHTS_015 = """Sluice now talks to PipeWire itself. Your apps, devices and 
 
 **Your devices have new names.** Everything Sluice makes starts with "Sluice:". Sluice: Desktop is your default output and
 Sluice: Mic your default microphone, so every app goes through Sluice. In OBS, Sluice: Broadcast is your stream mix, and
-each channel has its own device (Sluice: Game, Sluice: Chat). OBS scenes made with 0.14 keep working.
+each channel has its own device (Sluice: Game for OBS, Sluice: Chat for OBS). OBS scenes made with 0.14 keep working.
+
+**Leave your apps on Default.** Sluice puts each app on its channel, gives voice apps Sluice: Mic, and gives OBS's Desktop
+Audio all your channels. Settings › Set up your apps shows how each app is set up.
 
 **Apps no longer go silent.** Chrome, Discord and others could start on a hidden device and play into nothing. Sluice now
 keeps WirePlumber from remembering those devices while it runs, and puts its memory back when it quits.
@@ -92,8 +95,8 @@ keeps WirePlumber from remembering those devices while it runs, and puts its mem
 **Simpler.** The Recording mix, the recording-device switches and the old warnings are gone: one check tells you if OBS
 records some audio twice. The audio buffer changes at once, no restart. File, Settings and Help are at the top left.
 
-**The tray icon opens the On Air panel** (or the window: your choice in Settings › General), and you can drag the panel
-where you want it.
+**A click on the tray icon opens the window**, a double-click the On Air panel (your choice in Settings › General), and you
+can drag the panel where you want it.
 
 If something is wrong, File › Restore earlier settings has the copy made just before this update, and Settings › Updates
 can take you back to 0.14."""

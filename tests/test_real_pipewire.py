@@ -105,7 +105,7 @@ def test_the_engine_makes_its_devices_takes_the_defaults_and_gives_them_back(tmp
         engine.rename_channel("game", "Games")
         system.settle()
         assert wait_for(
-            lambda: any(n.get("node.description") == "Sluice: Games" for n in system.graph(fresh=True).nodes.values())
+            lambda: any(n.get("node.description") == "Sluice: Games for OBS" for n in system.graph(fresh=True).nodes.values())
         )
     finally:
         engine.shutdown()
@@ -192,3 +192,58 @@ def test_a_loopback_someone_set_up_is_left_where_it_plays(tmp_path):
         engine.shutdown()
         loop.kill()
         loop.wait()
+
+
+def _record(target, *props):
+    """pw-record into nowhere, recording ``target``, with stream properties (an app name), as OBS or Discord would."""
+    extra = "{ " + " ".join(props) + " }"
+    return subprocess.Popen(
+        ["pw-record", "--target", target, "-P", extra, "/dev/null"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+
+
+@pytest.mark.skipif(shutil.which("pw-record") is None, reason="pw-record is not installed")
+def test_obs_desktop_audio_gets_the_feed_and_a_voice_app_gets_sluice_mic(tmp_path):
+    """0.15.0-beta.3: the two things Sluice sets up in other apps, against a real WirePlumber: a recording of Sluice: Desktop
+    by OBS is pointed at the feed (a hidden device: WirePlumber must still link its monitor), and a voice app recording the
+    microphone the Mic channel uses is pointed at Sluice: Mic. Both come back when Sluice quits."""
+    from sluice import autoroute
+
+    system = PipeWireSystem(state_path=tmp_path / "state.json")
+    engine = Engine(Mixer.default(), system, PipeWireIO("sluice", 48000, 1024), NativeLinker(system))
+    recorders = []
+    try:
+        engine.start()
+        mic = engine.resolve_source("")
+        if not mic:
+            pytest.skip("this PipeWire has no microphone to record")
+        recorders.append(_record("sluice_desktop", "application.name=OBS", "stream.capture.sink=true"))
+        recorders.append(_record(mic, 'application.name="WEBRTC VoiceEngine"'))
+
+        def records():
+            engine.tick()
+            engine.check_raw_mic(time.monotonic())
+            found = {r.app: r.source for r in system.list_recordings()}
+            return found.get("OBS") == autoroute.FEED_SINK and found.get("WEBRTC VoiceEngine") == "sluice_solo_mic_mic"
+
+        assert wait_for(records, 12.0), (system.list_recordings(), [p.poll() for p in recorders])
+        graph = system.graph(fresh=True)
+        feed = next(n["id"] for n in graph.nodes.values() if n.get("node.name") == autoroute.FEED_SINK)
+        sluice = next(n["id"] for n in graph.nodes.values() if n.get("node.name") == "sluice")
+        assert any(link["out_node"] == sluice and link["in_node"] == feed for link in graph.links)  # the feed is fed
+    finally:
+        engine.shutdown()
+        for p in recorders:
+            p.kill()
+            p.wait()
+    check = rust.PwControl("SluiceTestCheck")
+    try:
+        assert wait_for(
+            lambda: (
+                not {autoroute.FEED_SINK, "sluice_solo_mic_mic"}
+                & {v for _s, k, _t, v in check.metadata("default") if k == "target.object"}
+            ),
+            3.0,
+        )
+    finally:
+        check.close()

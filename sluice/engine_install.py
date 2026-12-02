@@ -138,6 +138,13 @@ def ensure(restart: Callable = os.execv, python: str = sys.executable) -> str:
     if problem:
         return problem
     os.environ["SLUICE_ENGINE_TRIED"] = "1"
+    import time
+
+    from .reconnect import RESTARTED_AT
+
+    # 0.15.0-beta.3: the same process goes on, so the start-up times must count from here (a beta report said "Python and
+    # imports 5267 s": the kernel's start time was the one before the update)
+    os.environ[RESTARTED_AT] = repr(time.time())
     restart(python, [python, "-m", "sluice", *sys.argv[1:]])
     return ""  # (only reached when restart is replaced in a test)
 

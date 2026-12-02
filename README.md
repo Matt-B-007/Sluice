@@ -34,8 +34,11 @@ An open-source virtual audio mixer for Linux (PipeWire). Put your mic, games, mu
   Pick it as the audio source in OBS, Zoom, a browser, anything.
 - **Sluice is your default output and microphone while it runs**: **Sluice: Desktop** and **Sluice: Mic** (your microphone
   after its effects), so every app goes through Sluice and Discord and games get your cleaned-up voice by themselves. Your own
-  devices are the defaults again when Sluice quits. Every other channel has its own device too ("Sluice: Game",
-  "Sluice: Music", ...), so a recorder can capture it on its own track. See *What the devices are called*.
+  devices are the defaults again when Sluice quits. Every other channel has its own device too ("Sluice: Game for OBS",
+  "Sluice: Music for OBS", ...), so a recorder can capture it on its own track. See *What the devices are called*.
+- **Apps set themselves up**: leave every app's speaker and microphone on *Default*. Sluice puts each app on its channel,
+  switches voice apps (Discord, Zoom, Teams, browser calls) that use your microphone directly to Sluice: Mic, and gives OBS's
+  Desktop Audio all your channels except your mic. *Settings › Set up your apps* shows how each app is set up right now.
 - **Effects on every channel**: gain, high-pass, echo reducer, noise reducer, noise gate, 3-band EQ, compressor and limiter.
   The built-in ones always run in the best order, and their starting values are chosen for a voice in an ordinary,
   noisy, echoing room (fan, air conditioner, TV, traffic), not a studio. A **Measure my room** button sets the noise
@@ -50,14 +53,33 @@ An open-source virtual audio mixer for Linux (PipeWire). Put your mic, games, mu
 
 ![Effects window: the Noise Gate's sliders and graph, with your voice live](docs/effects.png)
 
-The On Air panel (a click on the tray icon), and Settings › Appearance (the accent colour and the sixteen dial readouts):
+The On Air panel (a double-click on the tray icon, or a click if you choose it), and Settings › Appearance (the accent colour and the sixteen dial readouts):
 
 ![On Air panel](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.15.0-beta.2
+## What's new in 0.15.0-beta.3
 
-A fix on top of beta.1: on a setup with a loopback device (such as the Elgato Wave XLR's "Stereo" output), beta.1 moved
+From a beta tester's reports: setting up should be as simple as Elgato's, with no clicking from button to button.
+
+- **Apps set themselves up.** Leave your apps on *Default*. OBS's Desktop Audio now gets all your channels except your mic
+  (with Mic/Aux on Sluice: Mic, the stream has everything once), and a voice app that uses your microphone directly is
+  switched to Sluice: Mic, with **Undo** beside the note. Both can be turned off.
+- **Settings › Set up your apps** (it was Streaming) shows each app with a tick, or a warning and what to do, plus short steps
+  for OBS with a source per channel. Warnings have a **How to fix** button that opens it.
+- **New warnings**: OBS recording *Sluice: OBS* (its own monitoring: it hears itself), and OBS recording Desktop only.
+- **Channel devices end in "for OBS"** (Sluice: Game for OBS), so Discord's microphone list makes clear which one is yours:
+  Sluice: Mic.
+- **A click on the tray icon opens the window** (the On Air panel is a double-click, or a setting), and **minimizing goes to the
+  taskbar** like any app unless you choose the tray.
+- **The version is on screen**: beside the name in the top bar (click it for what's new) and at the top of Settings › Updates.
+- **File, Settings and ?** sit in boxes with icons, and the File and Help menus have the Settings window's look.
+- **Bug reports** list each channel's apps and levels even without your settings, and how loud each input of your
+  microphone's sound card is, so a mic on the wrong input pair shows at once.
+- Fixed: the report and What's new windows were kept in memory after closing (a few MB each time), and the start-up times
+  were wrong after the audio engine was put in.
+
+What beta.2 fixed: on a setup with a loopback device (such as the Elgato Wave XLR's "Stereo" output), beta.1 moved on a setup with a loopback device (such as the Elgato Wave XLR's "Stereo" output), beta.1 moved
 the loopback itself onto Sluice: Desktop and nothing was heard. Loopbacks and filters are now left alone.
 
 What beta.1 brought:
@@ -217,10 +239,14 @@ game's settings.
 | Your desktop's sound settings, every app | **Sluice: Desktop** | the default output while Sluice runs: every app on no other channel plays here |
 | Every *microphone* list (Discord, games, browsers) | **Sluice: Mic** | the default microphone while Sluice runs: your microphone after its effects |
 | OBS *Audio Input Capture* | **Sluice: Broadcast** | the stream mix: what your audience hears |
-| OBS *Audio Input Capture* | **Sluice: Game**, **Sluice: Music**, ... | just that one channel, after its effects, following its Broadcast dial and mute |
+| OBS *Audio Input Capture* | **Sluice: Game for OBS**, **Sluice: Music for OBS**, ... | just that one channel, after its effects, following its Broadcast dial and mute |
 | Nowhere (hidden) | Play to Sluice (Game), ... | where a channel's apps play in; Sluice puts each app there itself |
+| Nowhere (hidden) | Sluice: everything but your mic | what OBS's Desktop Audio records when it records nothing else from Sluice (see below) |
 
-*Settings › Streaming* lists them, with a **Copy name** button each and who records them right now. Record **either**
+Every app lists every recording device (Linux cannot show one to OBS and hide it from Discord), so the channels' own devices
+end in "for OBS": in Discord, pick Default or **Sluice: Mic**. A channel with a microphone keeps the plain name.
+
+*Settings › Set up your apps* lists them, with a **Copy name** button each and who records them right now. Record **either**
 Sluice: Broadcast **or** the channels' own devices in OBS, not both: what Broadcast carries would be in the recording
 twice (Sluice warns in the top bar if it is).
 
@@ -228,6 +254,29 @@ twice (Sluice warns in the top bar if it is).
 memory are put back as they were (also after a crash, the next time Sluice starts or quits, and when you uninstall).
 Renaming a channel renames its device at once, and OBS keeps it (the device underneath is the same). The node names OBS
 remembers are the same as in 0.14 (`sluice_stream_mic`, `sluice_solo_game_mic`), so OBS scenes set up with 0.14 keep working.
+
+## Setting up your apps
+
+**Leave every app's speaker and microphone on *Default*.** Sluice is the default output and microphone while it runs, so
+that is all most apps need. *Settings › Set up your apps* shows each app playing or recording with a tick, or a warning and
+what to do. Two things Sluice sets up by itself (both can be switched off on that page):
+
+- **OBS gets all your channels.** A fresh OBS records *Desktop Audio* and *Mic/Aux*. Desktop is Sluice: Desktop, which only
+  has the apps on no channel, so on its own the stream would miss your browser, games, chat and music. When OBS records
+  Sluice: Desktop and nothing else of Sluice's, Sluice points that recording at a hidden device with every channel except
+  your microphones, at your Broadcast levels; with Mic/Aux on Sluice: Mic the stream has everything, once. If you add a
+  channel's own device or Sluice: Broadcast in OBS, Desktop Audio goes back to Sluice: Desktop (you are setting up your
+  own sources).
+- **Voice apps use Sluice: Mic.** Discord, Zoom, Teams, Slack, Mumble, TeamSpeak, Steam and browser calls set to your
+  microphone *by name* would skip your effects and Sluice's mute; Sluice switches them to Sluice: Mic and says so, with
+  **Undo** (Sluice then leaves that app alone). OBS and recording software are never switched.
+
+Both work like moving an app's sound: a target in PipeWire's metadata, taken back when Sluice quits.
+
+**OBS with a source per channel** (to set each level in OBS, or record separate tracks): set Desktop Audio and Mic/Auxiliary
+Audio to *Disabled*, then add an *Audio Input Capture* per channel (Sluice: Mic, Sluice: Game for OBS, ...). Don't add
+Sluice: Broadcast as well (that would be twice) or *Sluice: OBS*, the channel OBS's own monitoring plays into: OBS would hear
+itself, and Sluice warns about both.
 
 ## Starting Sluice from the desktop
 
@@ -262,12 +311,15 @@ effect the next time Sluice starts. *File › Export settings* never makes backu
 **When I close the window:** **Quit Sluice** (the default; the virtual devices are removed and your own devices are the
 defaults again), **Keep running in the taskbar**, so the mixer keeps working while the window is out of the way (click it in the
 taskbar to bring it back), or **Keep running in the tray**. In tray mode Sluice puts an icon in the system tray; closing *or
-minimizing* the window hides it there. Starting Sluice a second time also brings the window back. *File › Quit* (Ctrl+Q)
+minimizing* (if you choose it) the window hides it there. Starting Sluice a second time also brings the window back. *File › Quit* (Ctrl+Q)
 always quits. If your desktop has no system tray (some GNOME setups need an
 extension for it), the menu says so and Sluice minimizes to the taskbar instead, so the window can never get lost.
 
-**A click on the tray icon** opens the **On Air panel** (your microphone, what OBS hears with a slider per channel, Hear and
-Mute Broadcast); a double-click opens the window. *Settings › General › Tray icon* swaps the two. Drag the panel anywhere: it
+**When I minimize the window:** **Keep it in the taskbar** (the default since 0.15.0-beta.3, as in any app) or **Hide it in
+the tray** (with the tray icon on).
+
+**A click on the tray icon** opens the window; a double-click opens the **On Air panel** (your microphone, what OBS hears
+with a slider per channel, Hear and Mute Broadcast). *Settings › General › Tray icon* swaps the two. Drag the panel anywhere: it
 opens there next time (on each screen). **Pin** keeps it open when you click elsewhere; × or Escape puts it back in the tray.
 If the panel cannot stay open on your desktop, the click opens the window instead, so the icon always opens something.
 
@@ -663,8 +715,8 @@ on the mix faders' readouts and on each channel's level readout.
 
 ## Recording one channel on its own
 
-Every channel has its own device for recorders: **Sluice: Mic**, **Sluice: Game** and so on (*Settings › Streaming* lists
-them). In OBS add one *Audio Input Capture* per channel and pick the matching device, then record them as separate tracks.
+Every channel has its own device for recorders: **Sluice: Mic**, **Sluice: Game for OBS** and so on (*Settings › Set up
+your apps* lists them). In OBS, set Desktop Audio and Mic/Auxiliary Audio to *Disabled* first. In OBS add one *Audio Input Capture* per channel and pick the matching device, then record them as separate tracks.
 Don't also record Sluice: Broadcast, or those channels are in the recording twice (Sluice warns in the top bar).
 
 Each one carries only that channel, after its effects, and follows the channel's Broadcast dial and mute (and the whole
@@ -690,7 +742,8 @@ engine learns to host plugins. A plugin already on a channel from 0.14 still loa
  capture devices ----------------\
                                   >-- sluice:in_<channel> -- effects --+-- Listen mix    --> headphones
  apps -> Sluice: Desktop, or a  /    (Sluice's own PipeWire node)        +-- Broadcast mix --> Sluice: Broadcast (OBS)
-         channel's hidden input                                          +-- each channel  --> Sluice: Game, Sluice: Mic, ...
+         channel's hidden input                                          +-- each channel  --> Sluice: Game for OBS, Sluice: Mic, ...
+                                                                         +-- all but mics  --> OBS's Desktop Audio (hidden)
 ```
 
 | Piece | Done with |

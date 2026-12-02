@@ -41,8 +41,12 @@ def test_start_creates_a_sink_per_channel_and_the_stream_mix(rig):
     ids = ["mic", "browser", "game", "chat", "music", "system"]  # every channel has its own recording device
     # 0.15.0: the Desktop channel's input is "Sluice: Desktop", the default output (it has no device of its own for OBS)
     assert set(system.null_sinks) == (
-        {f"sluice_ch_{i}" for i in ids} | {f"sluice_solo_{i}" for i in ids} | {"sluice_stream", "sluice_desktop"}
+        {f"sluice_ch_{i}" for i in ids}
+        | {f"sluice_solo_{i}" for i in ids}
+        | {"sluice_stream", "sluice_desktop"}
+        | {"sluice_obs_desktop"}  # 0.15.0-beta.3: the hidden feed for OBS's Desktop Audio
     )
+    assert "sluice_obs_desktop" in system.hidden_sinks
     assert system.null_sinks["sluice_stream"][1] is True  # also exposed as a microphone
     assert system.null_sinks["sluice_ch_game"][1] is False
 
@@ -51,7 +55,8 @@ def test_ports_match_channels_and_mixes(rig):
     _, io, _, _ = rig
     assert io.channel_ids == ["mic", "desktop", "browser", "game", "chat", "music", "system"]
     # every channel but Desktop has its own recording device from the start
-    assert io.mix_ids == [MONITOR, STREAM] + [f"solo_{i}" for i in io.channel_ids if i != "desktop"]
+    # 0.15.0-beta.3: and the feed for OBS's Desktop Audio (Broadcast without the microphone) after the mixes
+    assert io.mix_ids == [MONITOR, STREAM, "obsfeed"] + [f"solo_{i}" for i in io.channel_ids if i != "desktop"]
 
 
 # ------------------------------------------------------------------------ apps
@@ -128,7 +133,7 @@ def test_rename_renames_the_channels_own_device_and_leaves_its_input_alone(rig):
     """0.15.0: only "Sluice: Games" (what OBS records) carries the name; the hidden input the apps play into keeps going."""
     system, _, _, engine = rig
     engine.rename_channel("game", "Games")
-    assert system.null_sinks["sluice_solo_game"][0] == "Sluice: Games"
+    assert system.null_sinks["sluice_solo_game"][0] == "Sluice: Games for OBS"  # (beta.3: "for OBS")
     assert system.null_sinks["sluice_ch_game"][0] == "Play to Sluice (Game)"
     assert engine.mixer.channel("game").label == "Games"
     assert {s.key: s.sink for s in system.streams}["gamelauncher"] == "sluice_ch_game"

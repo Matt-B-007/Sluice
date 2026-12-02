@@ -568,7 +568,9 @@ def format_section(data: Optional[dict], source: str = "") -> str:
     cpu = cpu_percent(data)
     lines = [source] if source else []
     lines.append(
-        f"Measured over {_duration(data.get('seconds', 0.0))}. CPU is a percent of ONE core (the audio thread and the helper programs included)."
+        f"Measured over {_duration(data.get('seconds', 0.0))}. CPU is a percent of ONE core (the audio thread"
+        + (" and the helper programs" if data.get("helper_launches") else "")
+        + " included)."
     )
     lines.append("")
     lines.append("CPU")
@@ -591,7 +593,7 @@ def format_section(data: Optional[dict], source: str = "") -> str:
         )
     if cpu.get("all") is not None:
         lines.append(f"  {'all together':<20} {_duration(data.get('seconds', 0.0)):>8}   {cpu['all']:.2f}%")
-        if "helper_launches" in data:
+        if data.get("helper_launches"):  # (0.15.0-beta.3: left out when none ran: 0.15 starts no helper program)
             helper = _percent(data.get("helper_cpu_seconds", 0.0), data.get("seconds", 0.0)) or 0.0
             per_minute = data["helper_launches"] * 60.0 / data["seconds"] if data.get("seconds") else 0.0
             lines.append(
@@ -628,6 +630,8 @@ def format_section(data: Optional[dict], source: str = "") -> str:
             ("helpers", "helper programs (pw-link)"),
         )
         for key, text in names:
+            if key == "helpers" and not data.get("helper_launches"):
+                continue  # (0.15.0-beta.3: none ran)
             share = split.get(key, 0.0)
             pct = f"{100.0 * share / age:6.2f}%" if age else "     -"
             part = f"{100.0 * share / total:3.0f}%" if total else "  -"

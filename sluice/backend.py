@@ -48,6 +48,21 @@ class Stream:
         return next((a for a in sorted(self.aliases) if a.startswith("steam:")), self.key)
 
 
+@dataclass(frozen=True)
+class Recording:
+    """0.15.0-beta.3: an app's recording stream (OBS's Desktop Audio, Discord's microphone...)."""
+
+    index: int
+    app: str  # what the app calls itself (application.name): "OBS", "WEBRTC VoiceEngine"
+    key: str  # lower-case binary, else app name
+    source: str  # the node it records from now ("" while it is not linked yet); a sink's name means its monitor
+    aliases: frozenset = frozenset()  # other lower-case names (application.name, application.id, the portal app id)
+
+    @property
+    def names(self) -> frozenset:
+        return frozenset({self.key, self.app.lower()}) | self.aliases
+
+
 HIDDEN_CLASS = "Audio/Sink/Internal"  # 0.13.1: a sink that is not offered as an output device (a channel's input)
 
 
@@ -120,6 +135,9 @@ class MockSystem(AudioSystem):
         self.cleaned_up = False
         self.hidden_sinks: set = set()  # 0.13.1: the sinks made hidden (the "Play to" devices)
         self.created: list = []  # every sink made, in order (0.13.1: alphabetical at start)
+        self.recs: list = []  # 0.15.0-beta.3: apps recording (Recording), for the tests
+        self.rec_moves: list = []
+        self._rec_chosen: dict = {}  # recording index -> what it recorded before Sluice moved it
 
     def add_demo_streams(self) -> None:
         sink = self.sinks[0].name
@@ -173,6 +191,29 @@ class MockSystem(AudioSystem):
                 stream.sink = sink_name
                 self.moves.append((index, sink_name))
                 return
+
+    def list_recordings(self) -> list:
+        if self.recs:
+            return list(self.recs)
+        # (a test that sets ``recordings`` to a list of (app, node) pairs gets those as recordings)
+        return [Recording(1000 + i, app, app.lower(), node) for i, (app, node) in enumerate(self.recordings())]
+
+    def recordings(self) -> list:
+        return [(r.app, r.source) for r in self.recs if r.source]
+
+    def move_recording(self, index: int, node_name: Optional[str]) -> None:
+        from dataclasses import replace
+
+        if self.move_error is not None:
+            raise self.move_error
+        for at, rec in enumerate(self.recs):
+            if rec.index == index:
+                self._rec_chosen.setdefault(index, rec.source)
+                target = node_name if node_name is not None else self._rec_chosen.pop(index)
+                self.recs[at] = replace(rec, source=target)
+                self.rec_moves.append((index, node_name))
+                return
+        raise LookupError(f"recording {index} is gone")
 
     def cleanup(self) -> None:
         self.null_sinks.clear()

@@ -5,7 +5,8 @@
 
 - General: starting at login, what closing the window does, what a click on the tray icon opens, the applications menu
 - Audio: the audio buffer (used at once), which devices are the defaults, and what Sluice needs from your system
-- Streaming: what OBS can record from Sluice, and who records what now (read only: there is nothing to switch any more)
+- Set up your apps (0.15.0-beta.3, was Streaming): how each app playing or recording is set up right now, what Sluice sets up
+  by itself (OBS's Desktop Audio, voice apps' microphone), how to set up OBS, and what OBS can record from Sluice
 - Appearance: the accent colour, the dial readout, Smoothness, Reduce effects and how levels are shown
 - Controllers: MIDI controllers and Stream Deck, and a mute key that works anywhere
 - Updates: new versions, going back a version, the audio engine
@@ -40,8 +41,10 @@ from . import themes, ui_icons as icons
 from .ui_base import plain
 from .ui_panel import Switch
 
-SECTIONS = ("General", "Audio", "Streaming", "Appearance", "Controllers", "Updates", "Help & about")
-SECTION_ICONS = ("power", "wave", "broadcast", "palette", "sliders", "refresh", "info")
+SECTIONS = ("General", "Audio", "Set up your apps", "Appearance", "Controllers", "Updates", "Help & about")
+SECTION_ICONS = ("power", "wave", "checklist", "palette", "sliders", "refresh", "info")
+APPS = "Set up your apps"  # 0.15.0-beta.3: was "Streaming"
+APPS_REFRESH_MS = 2000  # how often "Your apps now" is looked at while that page is open (rebuilt only when it changed)
 OLD_SECTION_NAMES = {
     "Themes and skins": "Appearance",
     "Startup and background": "General",
@@ -50,8 +53,32 @@ OLD_SECTION_NAMES = {
     "Privacy": "Help & about",
     "About & uninstall": "Help & about",
     "Setup check": "Audio",
+    "Streaming": APPS,
 }
-SETUP = "Audio"  # the setup check is at the foot of Audio (it is looked at when Audio is first opened)
+SETUP = "Audio"
+GUIDE = (
+    (
+        "OBS: one source (simple)",
+        "In OBS › Settings › Audio, leave Desktop Audio and Mic/Auxiliary Audio on Default. Desktop Audio then gets all your "
+        "channels except your mic, Mic/Aux is Sluice: Mic, and the Broadcast dials in Sluice set the levels.",
+    ),
+    (
+        "OBS: a source per channel",
+        "Set Desktop Audio and Mic/Auxiliary Audio to Disabled, then add an Audio Input Capture for each channel: Sluice: Mic, "
+        "Sluice: Game for OBS, Sluice: Chat for OBS... Each follows its Broadcast dial and mute. Do not add Sluice: Broadcast "
+        "as well (that would be twice) or Sluice: OBS (OBS would hear itself). Separate recording tracks: Edit › Advanced "
+        "Audio Properties › Tracks.",
+    ),
+    (
+        "Discord, Zoom, Teams and other calls",
+        "Input and Output on Default. Their sound goes to the Chat channel (add the app to Chat once if it lands on Desktop) "
+        "and they hear Sluice: Mic, your microphone with its effects.",
+    ),
+    (
+        "Games, browsers and music",
+        "Nothing to set. Put an app on a channel once with + Add app or device on the channel's card; Sluice remembers it.",
+    ),
+)  # the setup check is at the foot of Audio (it is looked at when Audio is first opened)
 
 
 def _heading(text: str) -> QLabel:
@@ -176,6 +203,13 @@ class SettingsWindow(QDialog):
         outer.addLayout(body, 1)
         outer.addLayout(foot)
         self.resize(1000, 680)
+        # 0.15.0-beta.3: "Your apps now" follows what plays and records while Set up your apps is open
+        from PySide6.QtCore import QTimer
+
+        self.apps_timer = QTimer(self)
+        self.apps_timer.setInterval(APPS_REFRESH_MS)
+        self.apps_timer.timeout.connect(self._refresh_apps_if_shown)
+        self.apps_timer.start()
 
     # ------------------------------------------------------------------ building the pages
     def _group(self, column: QVBoxLayout, heading: str = "", note: str = "") -> QVBoxLayout:
@@ -344,6 +378,12 @@ class SettingsWindow(QDialog):
         group = QButtonGroup(self)
         for action in w.close_actions.values():
             self._bind(closing, action, group)
+        minimizing = self._group(
+            column, "When I minimize the window", "Hiding in the tray needs the tray icon (closing: Keep running in the tray)."
+        )
+        group = QButtonGroup(self)
+        for action in w.minimize_actions.values():
+            self._bind(minimizing, action, group)
         self.no_tray = _note(w.no_tray_note.text())
         column.addWidget(self.no_tray)
         tray = self._group(
@@ -381,6 +421,13 @@ class SettingsWindow(QDialog):
 
     def _updates(self, column: QVBoxLayout) -> None:
         w = self.window_
+        from . import __version__
+
+        # 0.15.0-beta.3: which version this is, first (a beta report: "the updates section does not tell you which version")
+        mine = self._group(column, "This version")
+        self.version_row, self.version_name = self._row(mine, f"You have Sluice {__version__}", None, " ")
+        self.version_hint = self.version_row.findChildren(QLabel)[-1]
+        self._action_button(mine, "Open", w.show_whats_new, name="What's new in this version")
         # 0.13.1-beta.2: one box: how Sluice looks for new versions, which ones it takes, and the buttons
         group = self._group(
             column,
@@ -550,20 +597,65 @@ class SettingsWindow(QDialog):
         QTimer.singleShot(1500, button, lambda: button.setText(words))
 
     def _streaming(self, column: QVBoxLayout) -> None:
-        """0.15.0: what OBS (or any recording app) can record from Sluice. Read only: every channel always has its own device,
-        and it always follows the channel's Broadcast dial and mute."""
+        """0.15.0-beta.3: Set up your apps. What each app does now (a tick or a warning), what Sluice sets up by itself, short
+        steps for what it cannot (OBS with separate tracks), and the devices OBS can record. A beta tester: "this is supposed
+        to be simple, people don't need to click button after button"."""
+        w = self.window_
         column.addWidget(
             _note(
-                "In OBS, add an Audio Input Capture and pick one of these. Sluice: Broadcast is your whole stream mix. Each "
-                "channel's own device carries just that channel, after its effects, and follows its Broadcast dial and mute. "
-                "Record either Broadcast or the channels, not both, or that audio is in the recording twice."
+                "Most apps need nothing: leave their speaker and microphone on Default. Sluice is the default, puts every "
+                "app on its channel, and sets up the rest below by itself."
             )
         )
+        column.addWidget(_heading("Your apps now"))
+        holder = QWidget()
+        self.apps_box = QVBoxLayout(holder)
+        self.apps_box.setContentsMargins(0, 0, 0, 0)
+        self.apps_box.setSpacing(0)
+        column.addWidget(holder)
+        auto = self._group(column, "Sluice sets these up for you")
+        self._bind(auto, w.obs_auto_action)
+        self._bind(auto, w.voice_mic_action)
+        guide = self._group(column, "How to set up each app")
+        for name, hint in GUIDE:
+            self._row(guide, name, None, hint)
         holder = QWidget()
         self.streaming_box = QVBoxLayout(holder)
         self.streaming_box.setContentsMargins(0, 0, 0, 0)
         self.streaming_box.setSpacing(10)
         column.addWidget(holder)
+
+    def _refresh_apps_if_shown(self) -> None:
+        if not self.isVisible() or self.sections.currentRow() != SECTIONS.index(APPS):
+            return
+        from . import app_status
+
+        if app_status.describe(self.window_.engine) != getattr(self, "app_lines", None):
+            self._fill_apps()
+            self._fill_streaming()
+
+    def _fill_apps(self) -> None:
+        """The "Your apps now" rows, from what plays and records now."""
+        from . import app_status
+
+        box = self.apps_box
+        while box.count():
+            item = box.takeAt(0)
+            if item.widget() is not None:
+                item.widget().hide()
+                item.widget().deleteLater()
+        frame = QFrame()
+        frame.setObjectName("settingsgroup")
+        group = QVBoxLayout(frame)
+        group.setContentsMargins(0, 0, 0, 0)
+        group.setSpacing(0)
+        lines = app_status.describe(self.window_.engine)
+        self.app_lines = lines
+        for line in lines:
+            row, label = self._row(group, ("\u2713  " if line.ok else "\u26a0  ") + line.title, None, line.detail)
+            row.setProperty("warn", not line.ok)
+            row.setAccessibleName(line.title)
+        box.addWidget(frame)
 
     def _fill_streaming(self) -> None:
         box = self.streaming_box
@@ -681,10 +773,12 @@ class SettingsWindow(QDialog):
         from . import __version__
 
         self.version_note.setText(f"Sluice {__version__}")
+        self.version_hint.setText(self.version_details())
         offer = w.engine_rebuild_state()
         self.rebuild_button.setEnabled(offer[0])
         self.rebuild_hint.setText(offer[1])
         self._fill_streaming()
+        self._fill_apps()
         system = w.engine.system
         out = system.default_sink() if hasattr(system, "default_sink") else None
         mic = system.default_source() if hasattr(system, "default_source") else None
@@ -709,3 +803,31 @@ class SettingsWindow(QDialog):
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
         self.refresh()
+        self._mark_button(True)
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        super().hideEvent(event)
+        self._mark_button(False)
+
+    def _mark_button(self, on: bool) -> None:
+        """0.15.0-beta.3: the Settings button keeps its accent outline while this window is open."""
+        button = getattr(self.window_, "settings_button", None)
+        mark = getattr(self.window_, "_mark_open", None)
+        if button is not None and mark is not None:
+            mark(button, on)
+
+    def version_details(self, now=None) -> str:
+        """ "Beta updates · last looked for a new version at 9:30 PM" (or "today at", "on Nov 28")."""
+        import time
+
+        mixer = self.window_.engine.mixer
+        channel = "Beta updates (test versions too)" if mixer.update_channel == "beta" else "Stable updates"
+        when = float(mixer.last_update_check or 0)
+        if when <= 0:
+            return f"{channel} · not looked for a new version yet"
+        now = time.time() if now is None else now
+        stamp = time.localtime(when)
+        clock = time.strftime("%I:%M %p", stamp).lstrip("0")
+        if time.strftime("%Y%m%d", stamp) == time.strftime("%Y%m%d", time.localtime(now)):
+            return f"{channel} · last looked for a new version at {clock}"
+        return f"{channel} · last looked for a new version on {time.strftime('%b %d', stamp)} at {clock}"

@@ -1,5 +1,78 @@
 # Changelog
 
+## 0.15.0-beta.3
+From a beta tester's reports, and one wish: setting up should be as simple as Elgato's Wave Link, "where people don't need
+to click button after button".
+
+**Apps set themselves up**
+- **OBS gets all your channels.** A fresh OBS records Desktop Audio (Sluice: Desktop) and Mic/Aux (Sluice: Mic). Sluice
+  moves the browser, games, chat and music off Desktop, so that stream had your voice and almost nothing else (the second
+  report showed exactly that). When OBS records Sluice: Desktop and nothing else of Sluice's, Sluice now points that recording
+  at a hidden device with every channel except your microphones (and except the channel OBS's own monitoring plays into), at
+  your Broadcast levels, through Broadcast's master fader, mute and limiter. With Mic/Aux on Sluice: Mic the stream has
+  everything once. Add a channel's own device or Sluice: Broadcast in OBS and Desktop Audio goes back to Sluice: Desktop. The
+  audio engine has one more output for it (no new engine build: the engine is still 0.15.0).
+- **Voice apps use Sluice: Mic.** Discord (its microphone calls itself "WEBRTC VoiceEngine"), its other clients, Zoom, Teams,
+  Skype, Slack, Mumble, TeamSpeak, Element, Signal, Telegram, Steam and browsers that record the microphone a Sluice
+  microphone channel uses are switched to Sluice: Mic, so your effects and Sluice's mute reach them. The status bar says so
+  once per app, with **Undo**: the app gets its own microphone back and Sluice leaves it alone from then on (remembered). OBS,
+  recording software and level meters are never switched.
+- Both work the way Sluice moves apps' sound (a target in PipeWire's "default" metadata, taken back when Sluice quits), wait
+  for WirePlumber to link a recording before asking again, and leave alone for a minute an app that keeps taking its
+  recording back. Both can be turned off in Settings › Set up your apps.
+- **Settings › Set up your apps** (it was Streaming) starts with "Your apps now": each app playing or recording, with a tick
+  ("Discord: sound goes to Chat", "Discord hears Sluice: Mic", "OBS records all your channels and Sluice: Mic") or a warning
+  and what to do. Then the two switches, short steps for OBS (one source, or a source per channel), Discord and the rest,
+  and the devices OBS can record. A warning's dialog has **How to fix**, which opens this page. The Mixer menu's item and the
+  tour's third step ("Leave your apps on Default", with a Set up your apps button) lead here too.
+
+**New warnings**
+- **OBS hears itself**: OBS recording *Sluice: OBS*, the channel its own audio monitoring plays into (or Broadcast while that
+  channel is in it). Anything set to "Monitor and Output" went out of OBS, through Sluice and back in: an echo that can build
+  into feedback. The second report had exactly this.
+- **OBS is missing your channels**: OBS recording Sluice: Desktop and nothing else, with the switch above off.
+
+**Clearer**
+- **Channel devices end in "for OBS"** ("Sluice: Game for OBS"). Every app lists every recording device (Linux cannot show
+  one to OBS and hide it from Discord), and Discord's microphone list offered Game, Chat and the rest as if they were
+  microphones. A channel with a microphone keeps the plain name (Sluice: Mic), and so does a channel whose name already ends
+  in OBS. The node names OBS remembers are unchanged, so OBS scenes keep working.
+- **A click on the tray icon opens the window** (a report: "it does not open the main window at all"). The On Air panel is a
+  double-click, or the click if you choose it in Settings › General › Tray icon. Everyone starts on the window: beta.1 and
+  beta.2 saved the old default for everybody, so that saved choice is not kept.
+- **Minimizing keeps the window in the taskbar**, as in any app, unless *Settings › General › When I minimize the window* is
+  *Hide it in the tray*. beta.2 always hid it in the tray, where a click then opened the panel: the window seemed gone.
+- **The version is on screen**: beside the name in the top bar (click it for what's new), and at the top of
+  Settings › Updates with the update channel and when Sluice last looked for a new version.
+- **File, Settings and ? sit in boxes** with an icon, light up with an accent outline while their menu or Settings is open, and
+  the menus have the Settings window's look: the same panel, corners, row highlight and headings, with an icon on each row of
+  File and Help.
+
+**Bug reports**
+- A **Channels** section: each channel's apps and devices, its dials, its meter now and what plays on it, there even when the
+  settings file is left out (a report could not say whether Discord was on Chat).
+- A **Microphone inputs** section: the report listens to each microphone device for a moment and shows the loudest level on
+  each input pair, so a microphone on another pair of a multi-input interface shows at once (Sluice uses the first pair).
+- Gone: "sluice modules loaded" and the "helper programs (pw-link)" lines (0.15 uses neither). The pw-top dropout line says
+  PipeWire counts from when each device started, which can be before Sluice did.
+
+**Fixed**
+- The Report and What's new windows were never freed after closing: each opening kept a few MB (the whole report text) for
+  the rest of the session. Part of the growth a report showed (177 MB to 237 MB in 25 minutes); a 5-minute run against a
+  real PipeWire with an app playing and OBS recording stays flat. Opening Report while it is open brings it forward.
+- The start-up times read "Python and imports 5267 s" after the audio engine was put in at the first start of 0.15: that
+  restart did not reset the clock.
+
+**Tests**
+- New: tests/test_015_beta3.py (the plan for OBS and voice apps, the engine making the moves, Undo, backing off, the feed's
+  gains, the warnings, the names, the page, the Undo button, the tour step, the version, the boxed buttons, minimizing, the
+  report's new sections and the restart clock), and a real-PipeWire test that a recording of Sluice: Desktop by "OBS" ends up
+  on the hidden feed with WirePlumber linking it, a "WEBRTC VoiceEngine" recording of the microphone ends up on Sluice: Mic,
+  and both targets are gone after Sluice quits.
+- Changed, because the behaviour changed on purpose: the tray tests (the window is the default; the panel tests choose the
+  panel), the minimize test (it chooses the tray first), the device-name tests ("for OBS"), the device and port lists (the
+  feed), the Settings section list (Set up your apps) and the Mixer menu item's name.
+
 ## 0.15.0-beta.2
 A fix for the first report on 0.15.
 

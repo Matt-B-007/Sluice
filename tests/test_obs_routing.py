@@ -181,7 +181,7 @@ def test_new_setups_and_new_channels_have_their_own_recording_device(engine):
     assert all(c.separate for c in Mixer.default().channels if c.id != "desktop")
     added = engine.add_channel("Podcast")
     assert added.separate and added.solo_sink_name in engine.system.null_sinks
-    assert added.solo_description == "Sluice: Podcast"  # 0.15.0: always, with no switch
+    assert added.solo_description == "Sluice: Podcast for OBS"  # 0.15.0: always, with no switch (beta.3: "for OBS")
 
 
 def test_device_names_say_which_one_is_for_obs():
@@ -191,7 +191,7 @@ def test_device_names_say_which_one_is_for_obs():
     mixer = Mixer.default()
     game, broadcast = mixer.channel("game"), mixer.mix(STREAM)
     assert game.description == "Play to Sluice (Game)"
-    assert game.solo_sink_description == game.solo_description == "Sluice: Game"
+    assert game.solo_sink_description == game.solo_description == "Sluice: Game for OBS"  # (beta.3: "for OBS")
     assert broadcast.source_description == broadcast.description == "Sluice: Broadcast"
     assert mixer.channel("desktop").description == "Sluice: Desktop"
     assert mixer.channel("mic").solo_description == "Sluice: Mic"

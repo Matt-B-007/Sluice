@@ -22,7 +22,7 @@ from typing import Callable, Optional
 
 from . import efficiency
 from .apps import steam_id_of_process
-from .backend import HIDDEN_CLASS, AudioSystem, Device, Stream
+from .backend import HIDDEN_CLASS, AudioSystem, Device, Recording, Stream
 from .linker import Linker, PortSnapshot
 from .model import LEGACY_PREFIX, PREFIX
 
@@ -127,6 +127,7 @@ class PipeWireSystem(AudioSystem):
         self._made: dict = {}  # node name -> (props) of the devices Sluice created
         self._aliases: dict = {}  # a name the engine links to -> the node that has the ports (a source behind a "sink" name)
         self._routes: dict = {}  # stream id -> the sink Sluice sent it to
+        self._rec_routes: dict = {}  # 0.15.0-beta.3: recording stream id -> the device Sluice pointed it at
         self._steam_cache: dict = {}
         self._wp_epoch: Optional[int] = None
         self._took_defaults = False
@@ -449,16 +450,45 @@ class PipeWireSystem(AudioSystem):
 
     def recordings(self) -> list:
         """Who records what: [(app name, the node it records from)] (OBS, Discord, ...). For the doubled-audio check."""
+        return [(r.app, r.source) for r in self.list_recordings() if r.source]
+
+    def list_recordings(self) -> list:
+        """0.15.0-beta.3: every app's recording stream, with what it records now (one Recording per source it is linked to;
+        source "" while it is not linked yet)."""
         graph = self.graph()
         out = []
         for node in graph.nodes.values():
             if node.get("media.class") != RECORDING_STREAM or node.get("application.name") == "Sluice" or part_of_a_filter(node):
                 continue
+            if ours(node.get("node.name", "")):
+                continue
             app = (node.get("application.name") or node.get("node.name") or "").strip()
-            sources = sorted({graph.name_of(l["out_node"]) for l in graph.links if l["in_node"] == node["id"]})
+            key = ((node.get("application.process.binary") or "").strip() or app).lower()
+            aliases = {
+                (node.get(prop) or "").strip().lower()
+                for prop in ("application.name", "application.id", "pipewire.access.portal.app_id", "application.process.binary")
+            }
+            aliases.discard("")
+            sources = sorted({graph.name_of(l["out_node"]) for l in graph.links if l["in_node"] == node["id"]}) or [""]
             for source in sources:
-                out.append((app, source))
+                out.append(Recording(node["id"], app, key, source, frozenset(aliases)))
+        live = {r.index for r in out}
+        for index in [i for i in self._rec_routes if i not in live]:
+            del self._rec_routes[index]
         return out
+
+    def move_recording(self, index: int, node_name: Optional[str]) -> None:
+        """0.15.0-beta.3: point an app's recording at another device (Sluice: Mic, or OBS's Desktop Audio at the feed of every
+        channel but the microphone), the same way apps' sound is moved: its target in the "default" metadata. None takes
+        Sluice's target away again (the app records what it chose itself)."""
+        if index not in self.graph().nodes:
+            raise LookupError(f"recording {index} is gone")
+        if not self.control.set_metadata("default", index, "target.object", None, node_name):
+            raise RuntimeError("PipeWire's default metadata is not there (is WirePlumber running?)")
+        if node_name is None:
+            self._rec_routes.pop(index, None)
+        else:
+            self._rec_routes[index] = node_name
 
     def _steam_id(self, pid) -> Optional[str]:
         if not pid or not str(pid).isdigit():
@@ -493,12 +523,13 @@ class PipeWireSystem(AudioSystem):
 
     def forget_routes(self) -> None:
         """Take back every target Sluice set, so the apps follow the default output again (when Sluice quits)."""
-        for index in list(self._routes):
+        for index in list(self._routes) + list(self._rec_routes):
             try:
                 self.control.set_metadata("default", index, "target.object")
             except Exception as exc:
                 log.debug("could not clear the target of %s: %s", index, exc)
         self._routes.clear()
+        self._rec_routes.clear()
 
     # ----------------------------------------------------------------- cleanup
     def begin_shutdown(self) -> None:

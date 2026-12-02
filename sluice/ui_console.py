@@ -873,7 +873,7 @@ class YouBand(QWidget):
     def update_recorders(self) -> None:
         """The Output panel's "OBS records: …" line, from what the doubled-audio check saw."""
         engine = self.window_.engine
-        names = {"sluice_stream_mic": "Broadcast", "sluice_desktop": "Desktop"}
+        names = {"sluice_stream_mic": "Broadcast", "sluice_desktop": "Desktop", "sluice_obs_desktop": "all but the mic"}
         for channel in engine.mixer.channels:
             names[f"{channel.solo_sink_name}_mic"] = channel.label
         by_app: dict = {}

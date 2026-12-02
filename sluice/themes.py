@@ -703,10 +703,15 @@ QFrame#accent { border: none; border-radius: 2px; }
 QPushButton#danger { color: #ffffff; background: $alarm; border: 1px solid $alarm; font-weight: 600; }
 QPushButton#updatepill { color: $on_color; background: $accent; border: none; border-radius: 16px; padding: 0 14px;
     min-height: 32px; max-height: 32px; font-weight: 600; }
-QPushButton#topmenu { font-size: 13px; font-weight: 600; color: $text; background: transparent; border: 1px solid transparent;
+/* 0.15.0-beta.3: File, Settings and ? sit in boxes (a beta report: "just text, they can get lost") */
+QPushButton#topmenu { font-size: 13px; font-weight: 600; color: $text; background: $surface2; border: 1px solid $border2;
     border-radius: 8px; padding: 0 12px; min-height: 36px; max-height: 36px; }
-QPushButton#topmenu:hover { background: $row_hover; border-color: $border; }
-QPushButton#topmenu:pressed, QPushButton#topmenu:focus { border-color: $accent; }
+QPushButton#topmenu:hover { background: $row_hover; border-color: $hover; }
+QPushButton#topmenu:pressed, QPushButton#topmenu:focus, QPushButton#topmenu[open="true"] { border-color: $accent;
+    background: $accent_bg; }
+QPushButton#versionchip { font-size: 12px; font-weight: 600; color: $text_dim; background: transparent; border: 1px solid $border;
+    border-radius: 10px; padding: 0 8px; min-height: 20px; max-height: 20px; }
+QPushButton#versionchip:hover { color: $text; border-color: $hover; }
 QPushButton#warnpill { color: $warn; background: transparent; border: 1px solid $warn; border-radius: 16px; padding: 0 14px;
     min-height: 32px; max-height: 32px; font-weight: 600; }
 QPushButton#danger:hover { background: $mute; }
@@ -829,14 +834,19 @@ QComboBox QAbstractItemView {
     background: $popup; border: 1px solid $button_border; selection-background-color: $select;
     selection-color: $select_text; font-size: 14px; padding: 8px; outline: 0;
 }
-QMenu { background: $popup; border: 1px solid $button_border; padding: 8px; border-radius: 12px; font-size: 14px; }
-QMenu::item { padding: 8px 24px; border-radius: 8px; }
-QMenu::item:selected { background: $select; color: $select_text; }
+/* 0.15.0-beta.3: menus in the Settings window's look (a beta report: the File menu "looks very different than the settings"):
+   the same panel, outline and corners as the Settings sections list, the same row highlight, an icon on each row, and
+   headings in the Settings headings' style. */
+QMenu { background: $panel; border: 1px solid $border; padding: 8px; border-radius: 12px; font-size: 14px; }
+QMenu::item { padding: 10px 28px 10px 12px; border-radius: 8px; color: $text; }
+QMenu::item:selected { background: $accent_bg; color: $accent_text; }
 QMenu::item:disabled { color: $menu_off; }
-QLabel#menuheading { font-size: 12px; font-weight: 600; letter-spacing: 0.6px; color: $text_dim; background: transparent;
-    padding: 12px 24px 4px 24px; border-top: 1px solid $border; margin-top: 4px; }
+QMenu::icon { padding-left: 10px; }
+QMenu::right-arrow { width: 12px; height: 12px; right: 10px; }
+QLabel#menuheading { font-size: 13px; font-weight: 600; color: $title; background: transparent;
+    padding: 12px 12px 4px 12px; border-top: 1px solid $border_soft; margin-top: 4px; }
 QLabel#menuheading[first="true"] { padding-top: 4px; border-top: none; margin-top: 0; }
-QMenu::separator { height: 1px; background: $border; margin: 8px 8px; }
+QMenu::separator { height: 1px; background: $border_soft; margin: 6px 8px; }
 QFrame#menupanel { background: $popup; border: 1px solid $button_border; border-radius: 20px; }
 QFrame#menupanel QLabel { background: transparent; }
 QFrame#menupanel QLabel#panelsection { font-size: 12px; font-weight: 600; letter-spacing: 0.8px; color: $text_dim; padding: 10px 10px 4px 10px; }

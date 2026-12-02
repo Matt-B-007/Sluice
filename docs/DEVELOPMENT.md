@@ -26,7 +26,9 @@ QT_QPA_PLATFORM=offscreen sluice --demo --screenshot out.png
 | `sluice/pipewire.py` | 0.15.0: Sluice's PipeWire system: its devices, the defaults, the buffer, WirePlumber's memory, apps, recorders, the links |
 | `sluice/linker.py`, `sluice/backend.py` | what a linker and an audio system offer the engine, and the pretend ones for the demo and the tests |
 | `sluice/engine_install.py`, `sluice/requirements.py` | 0.15.0: putting the ready-built engine in (and back on going back a version); what must be there to start |
-| `sluice/doubled.py` | 0.15.0: the doubled-audio check (OBS recording Broadcast and a part of it again) |
+| `sluice/doubled.py` | 0.15.0: the doubled-audio check (OBS recording Broadcast and a part of it again; 0.15.0-beta.3: OBS hearing itself, OBS recording Desktop only) |
+| `sluice/autoroute.py` | 0.15.0-beta.3: what Sluice sets up in other apps' recordings (OBS's Desktop Audio to the feed, voice apps to Sluice: Mic) |
+| `sluice/app_status.py` | 0.15.0-beta.3: "Your apps now" in Settings › Set up your apps: each app's setup in words |
 | `sluice/ui_before.py` | 0.15.0: the "Before Sluice can start" screen |
 | `sluice/engine.py` | keeps everything above in sync with the model |
 | `sluice/__main__.py`, `sluice/__init__.py` | start-up, the command-line flags, the version |

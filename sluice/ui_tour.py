@@ -22,11 +22,11 @@ STEPS = (
         None,
     ),
     (
-        "Sluice in OBS",
-        "In OBS, add an Audio Input Capture with “Sluice: Broadcast” for the whole mix, or one channel at a time "
-        "(“Sluice: Game”). Sluice: Mic is your default microphone, with its effects, for Discord and games. "
-        "Settings › Streaming lists them all.",
-        None,
+        "Leave your apps on Default",
+        "Sluice is your default speaker and microphone, so in Discord, games, browsers and OBS leave both on Default: "
+        "Sluice puts each app on its channel, gives voice apps Sluice: Mic, and gives OBS's Desktop Audio all your "
+        "channels. Settings › Set up your apps shows how each app is set up, and how to give OBS separate tracks.",
+        "setup",
     ),
     (
         "Effects",
@@ -86,13 +86,17 @@ class Tour(QDialog):
         self.title.setText(title)
         self.body.setText(text)
         self.action.setVisible(action is not None)
-        self.action.setText({"apps": "Add apps to channels", "microphone": "Choose my microphone"}.get(action or "", ""))
+        self.action.setText(
+            {"apps": "Add apps to channels", "microphone": "Choose my microphone", "setup": "Set up your apps"}.get(
+                action or "", ""
+            )
+        )
         self.back.setEnabled(self.index > 0)
         self.next.setText("Done" if self.index == len(STEPS) - 1 else "Next")
 
     def _do_action(self) -> None:
         action = STEPS[self.index][2]
-        handler = {"apps": "first_run_apps", "microphone": "first_run_microphone"}.get(action or "")
+        handler = {"apps": "first_run_apps", "microphone": "first_run_microphone", "setup": "open_app_setup"}.get(action or "")
         if handler and hasattr(self.window_, handler):
             getattr(self.window_, handler)()
 

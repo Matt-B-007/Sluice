@@ -61,7 +61,8 @@ def test_the_settings_window_has_seven_sections_and_opens_from_its_button(qapp, 
         window = win.settings_window
         assert window.isVisible()
         assert [window.sections.item(i).text() for i in range(window.sections.count())] == list(SECTIONS)
-        assert SECTIONS == ("General", "Audio", "Streaming", "Appearance", "Controllers", "Updates", "Help & about")  # 0.15.0
+        # 0.15.0 (beta.3: Streaming became Set up your apps)
+        assert SECTIONS == ("General", "Audio", "Set up your apps", "Appearance", "Controllers", "Updates", "Help & about")
         win.open_settings("Updates")
         assert window.pages.currentIndex() == SECTIONS.index("Updates")
         assert window is win.settings_window  # one window, kept

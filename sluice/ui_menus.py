@@ -30,7 +30,7 @@ MENU_HEADING = "menuheading"
 def heading(menu: QMenu, text: str) -> QAction:
     """A small heading over a group of menu items (0.11.6). Qt's own section headings show only as a line with this style sheet,
     which left a blank band at the top of a menu; this one shows its words. It cannot be chosen."""
-    label = QLabel(text.upper())
+    label = QLabel(text)  # (0.15.0-beta.3: in the Settings headings' style, not capitals)
     label.setObjectName(MENU_HEADING)
     action = QWidgetAction(menu)
     action.setDefaultWidget(label)
@@ -111,7 +111,7 @@ class MenusMixin:
         self.export_action = self._action(file_menu, "&Export settings\u2026", self.export_settings)
         self.restore_menu = file_menu.addMenu("&Restore earlier settings")
         self.restore_menu.aboutToShow.connect(self._fill_restore_menu)
-        self._action(file_menu, "Reset all se&ttings to the defaults\u2026", self.reset_settings)
+        self.reset_action = self._action(file_menu, "Reset all se&ttings to the defaults\u2026", self.reset_settings)
         self.folders_menu = folders = file_menu.addMenu("Open &folder")
         folders.addAction("&Settings", self.open_settings_folder)
         folders.addAction("&Logs", self.open_log_folder)
@@ -126,8 +126,23 @@ class MenusMixin:
         self.add_channel_action = self._action(mixer_menu, "&Add channel\u2026", self.add_channel, "Ctrl+N")
         self.refresh_action = self._action(mixer_menu, "Refresh &devices and apps", self.refresh_now, "F5")
         heading(mixer_menu, "Mixes")
-        # 0.15.0: what OBS can record is listed in Settings › Streaming (the Recording mix and the device switches are gone)
-        self.own_devices_action = self._action(mixer_menu, "What &OBS can record\u2026", lambda: self.open_settings("Streaming"))
+        # 0.15.0: what OBS can record is listed in Settings (0.15.0-beta.3: Set up your apps, which also says how each app is set up)
+        self.own_devices_action = self._action(mixer_menu, "Set up your &apps and OBS\u2026", self.open_app_setup)
+        # 0.15.0-beta.3: what Sluice sets up in other apps by itself (Settings › Set up your apps)
+        self.obs_auto_action = QAction("OBS gets all your channels", self)
+        self.obs_auto_action.setCheckable(True)
+        self.obs_auto_action.setToolTip(
+            "When OBS records Desktop Audio and nothing else from Sluice, its Desktop Audio gets every channel except your "
+            "mic, at your Broadcast levels. With Mic/Aux on Default (Sluice: Mic) the stream has everything, once."
+        )
+        self.obs_auto_action.triggered.connect(lambda on: self.engine.set_obs_desktop_auto(on))
+        self.voice_mic_action = QAction("Voice apps use Sluice: Mic", self)
+        self.voice_mic_action.setCheckable(True)
+        self.voice_mic_action.setToolTip(
+            "Discord, Zoom, Teams and browser calls set to your microphone by name are switched to Sluice: Mic, so your "
+            "effects and Sluice's mute reach them. Undo leaves one app alone."
+        )
+        self.voice_mic_action.triggered.connect(lambda on: self.engine.set_voice_mic_auto(on))
         heading(mixer_menu, "Quick mutes")
         self.mic_action = self._action(mixer_menu, "Mute my &microphone", self.toggle_mic_mute, "Ctrl+M", checkable=True)
         self.mute_actions = {}
@@ -250,6 +265,16 @@ class MenusMixin:
             action.setActionGroup(close_group)
             action.triggered.connect(lambda _c=False, key=key: self.set_close_action(key))
             self.close_actions[key] = action
+        # 0.15.0-beta.3: what minimizing does (the taskbar, as in any app, unless the person picks the tray)
+        heading(background, "When I minimize the window")
+        minimize_group = QActionGroup(self)
+        self.minimize_actions = {}
+        for key, text in ((False, "Keep it in the taskbar"), (True, "Hide it in the tray")):
+            action = background.addAction(text)
+            action.setCheckable(True)
+            action.setActionGroup(minimize_group)
+            action.triggered.connect(lambda _c=False, key=key: self.set_minimize_to_tray(key))
+            self.minimize_actions[key] = action
         background.addSeparator()
         self.no_tray_note = background.addAction(
             "This desktop has no system tray, so \u201ctray\u201d falls back to the taskbar."
@@ -360,6 +385,31 @@ class MenusMixin:
         file_menu.addAction(self.hide_action)
         file_menu.addSeparator()
         self.quit_action = self._action(file_menu, "&Quit", self.quit_app, "Ctrl+Q")
+        # 0.15.0-beta.3: an icon on each row of File and Help, as each section in Settings has one
+        from . import ui_icons
+
+        for action, icon in (
+            (self.save_settings_action, "save"),
+            (self.import_action, "folder"),
+            (self.export_action, "save"),
+            (self.restore_menu.menuAction(), "refresh"),
+            (self.reset_action, "power"),
+            (self.folders_menu.menuAction(), "folder"),
+            (self.refresh_action, "refresh"),
+            (self.widgets_menu.menuAction(), "widgets"),
+            (self.fullscreen_action, "fullscreen"),
+            (self.hide_action, "tray"),
+            (self.quit_action, "quit"),
+            (self.report_action, "bug"),
+            (self.whats_new_action, "star"),
+            (self.shortcuts_action, "keyboard"),
+            (self.tour_action, "checklist"),
+            (self.about_action, "info"),
+            (self.glitch_action, "pulse"),
+            (self.discord_action, "chat"),
+            (self.github_action, "globe"),
+        ):
+            action.setIcon(ui_icons.themed_icon(icon, "text2"))
         for menu in self.action_groups:
             watch_shortcut_gaps(menu)
         from . import ui_command
@@ -370,6 +420,13 @@ class MenusMixin:
         """Help > Report a problem (0.13.1)."""
         from .ui_report import ReportDialog
 
+        old = getattr(self, "report_dialog", None)
+        if old is not None:
+            if old.isVisible():  # already open: bring it forward rather than open a second one
+                old.raise_()
+                old.activateWindow()
+                return
+            old.deleteLater()  # 0.15.0-beta.3: let the last one go (each kept its whole report text, ~3 MB, for the session)
         self.report_dialog = ReportDialog(self)
         self.report_dialog.show()
 
@@ -399,6 +456,10 @@ class MenusMixin:
     def show_panel(self) -> None:
         """0.15.0: the File menu (the ☰ panel is gone); kept for the shortcuts and controllers that opened the panel."""
         self._pop_menu(self.file_menu, self.file_button)
+
+    def open_app_setup(self) -> None:
+        """0.15.0-beta.3: Settings › Set up your apps (the tour's step, a warning's How to fix, the Mixer menu)."""
+        self.open_settings("Set up your apps")
 
     def open_settings(self, section: str = "") -> None:
         """The Settings window (one, kept): Appearance, Audio, Startup and background, Controllers and Updates."""
@@ -541,7 +602,11 @@ class MenusMixin:
         self._refresh_settings_menu()
 
     def set_tray_click(self, key: str) -> None:
-        self.engine.mixer.tray_click = key if key in ("panel", "window") else "panel"
+        self.engine.mixer.tray_click = key if key in ("panel", "window") else "window"
+        self._refresh_settings_menu()
+
+    def set_minimize_to_tray(self, on: bool) -> None:
+        self.engine.mixer.minimize_to_tray = bool(on)
         self._refresh_settings_menu()
 
     def toggle_panel_pin(self) -> None:
@@ -556,6 +621,12 @@ class MenusMixin:
     def _refresh_settings_menu(self) -> None:
         for key, action in getattr(self, "tray_click_actions", {}).items():
             action.setChecked(self.engine.mixer.tray_click == key)
+        for key, action in getattr(self, "minimize_actions", {}).items():
+            action.setChecked(bool(self.engine.mixer.minimize_to_tray) == key)
+            action.setEnabled(key is False or self.engine.mixer.close_action == "tray")
+        if hasattr(self, "obs_auto_action"):
+            self.obs_auto_action.setChecked(bool(self.engine.mixer.obs_desktop_auto))
+            self.voice_mic_action.setChecked(bool(self.engine.mixer.voice_mic_auto))
         if hasattr(self, "pin_action"):
             self.pin_action.setChecked(bool(self.engine.mixer.panel_pinned))
         if hasattr(self, "notify_action"):

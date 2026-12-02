@@ -196,8 +196,8 @@ def test_rename_through_the_strip(ui, monkeypatch):
     chat = strip_for(win, "chat")
     chat.rename()
     assert chat.title.text() == "Voice"
-    assert system.null_sinks["sluice_solo_chat"][0] == "Sluice: Voice"  # 0.15.0: the device OBS records is renamed
-    assert "OBS now shows this as Sluice: Voice" in win.status_label.text()
+    assert system.null_sinks["sluice_solo_chat"][0] == "Sluice: Voice for OBS"  # 0.15.0: renamed (beta.3: "for OBS")
+    assert "OBS now shows this as Sluice: Voice for OBS" in win.status_label.text()
 
 
 def test_meters_update_without_error(ui):
@@ -512,7 +512,7 @@ def test_menu_bar_has_the_usual_menus_in_the_usual_order(ui):
         "Channels",
         "Add channel…",
         "Mixes",
-        "What OBS can record…",
+        "Set up your apps and OBS…",
         "Quick mutes",
         "Mute my microphone",
         "Mute Listen",
@@ -1085,6 +1085,8 @@ def test_the_tray_menu_shows_mutes_and_quits(ui, tray):
 
     win.isActiveWindow = lambda: True
     # 0.14.0: a click opens the tray popover (and a second click closes it); a double-click shows or hides the window
+    # (0.15.0-beta.3: that is the "panel" choice; a click opens the window by default)
+    engine.mixer.tray_click = "panel"
     win._on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger)
     popover = win._popover
     assert popover.isVisible() and win.isVisible()

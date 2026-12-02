@@ -788,6 +788,7 @@ def test_the_tray_popover_takes_the_window_shortcuts_and_stays_shut_after_the_cl
     win._popover = pop
     from PySide6.QtWidgets import QSystemTrayIcon
 
+    win.engine.mixer.tray_click = "panel"  # (0.15.0-beta.3: the window is the default; this is about the panel)
     win._on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger)
     assert not pop.isVisible()  # the click that closed it does not open it again
     pop.hidden_at = 0.0

@@ -13,7 +13,7 @@ from functools import partial
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QApplication,
@@ -268,6 +268,18 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self.buffer_offer.clicked.connect(self.accept_buffer_offer)
         self.buffer_offer.hide()
         self.statusBar().addPermanentWidget(self.buffer_offer)
+        # 0.15.0-beta.3: Undo beside a change Sluice made in another app (OBS's Desktop Audio, a voice app's microphone)
+        self.undo_button = QPushButton("Undo")
+        self.undo_button.setObjectName("undo")
+        self.undo_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.undo_button.setAccessibleName("Undo what Sluice changed in the app")
+        self.undo_button.clicked.connect(self.undo_auto)
+        self.undo_button.hide()
+        self._undo_token = ""
+        self._undo_timer = QTimer(self)
+        self._undo_timer.setSingleShot(True)
+        self._undo_timer.timeout.connect(self.undo_button.hide)
+        self.statusBar().addPermanentWidget(self.undo_button)
         self._apply_chrome()
         self.repopulate_devices()
         self._show_layout_choice()
@@ -321,13 +333,15 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         # 0.15.0: File, Settings and Help together at the top left (the ☰ panel and the ⚙ at the top right are gone)
         menus = QHBoxLayout()
         menus.setSpacing(4)
-        self.file_button = self._top_menu_button("File", "Save, import and export settings, desktop widgets, full screen, quit")
+        self.file_button = self._top_menu_button(
+            "File", "Save, import and export settings, desktop widgets, full screen, quit", "folder"
+        )
         self.file_button.clicked.connect(lambda _c=False: self._pop_menu(self.file_menu, self.file_button))
-        self.settings_button = self._top_menu_button("Settings", "Settings (Ctrl+,)")
+        self.settings_button = self._top_menu_button("Settings", "Settings (Ctrl+,)", "gear")
         self.settings_button.clicked.connect(lambda _c=False: self.open_settings())
         self.help_button = self._top_menu_button("?", "Help: report a problem, what's new, keyboard shortcuts (F1), about")
         self.help_button.setAccessibleName("Help")
-        self.help_button.setFixedWidth(36)
+        self.help_button.setFixedWidth(40)
         self.help_button.clicked.connect(lambda _c=False: self._pop_menu(self.help_menu, self.help_button))
         self.menu_button = self.file_button  # (the Ctrl+K search and the tour point at the first button)
         for button in (self.file_button, self.settings_button, self.help_button):
@@ -340,6 +354,15 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         name.setStyleSheet("font-family: 'Chakra Petch'; font-size: 17px; font-weight: 700; letter-spacing: 4px;")
         self.app_name = name
         row.addWidget(name)
+        # 0.15.0-beta.3: the version, beside the name (a beta report: "on the main window it does not say which version")
+        self.version_chip = QPushButton(__version__)
+        self.version_chip.setObjectName("versionchip")
+        self.version_chip.setFlat(True)
+        self.version_chip.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.version_chip.setAccessibleName(f"Sluice {__version__}: what's new")
+        self.version_chip.setToolTip(f"Sluice {__version__} ({self.engine.mixer.update_channel} updates). Click for what's new.")
+        self.version_chip.clicked.connect(lambda _c=False: self.show_whats_new())
+        row.addWidget(self.version_chip)
         demo = "Demo" in self.engine.io.label
         self.live_chip = QLabel("Demo mode" if demo else "\u25cf  Live")
         self.live_chip.setObjectName("demo" if demo else "livechip")
@@ -415,10 +438,13 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         row.addWidget(self.update_pill)
         return bar
 
-    def _top_menu_button(self, text: str, tip: str) -> QPushButton:
+    def _top_menu_button(self, text: str, tip: str, icon: str = "") -> QPushButton:
         button = QPushButton(text)
         button.setObjectName("topmenu")
         button.setFixedHeight(36)
+        if icon:  # 0.15.0-beta.3: an icon beside the word, in a box (see the style sheet)
+            button.setIcon(icons.themed_icon(icon, "text2"))
+            button.setIconSize(QSize(16, 16))
         button.setToolTip(tip)
         button.setAccessibleName(text)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -426,10 +452,19 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
 
     def _pop_menu(self, menu, button) -> None:
         button.setDown(True)
+        self._mark_open(button, True)
         try:
-            menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+            menu.exec(button.mapToGlobal(button.rect().bottomLeft() + QPoint(0, 4)))
         finally:
             button.setDown(False)
+            self._mark_open(button, False)
+
+    @staticmethod
+    def _mark_open(button, on: bool) -> None:
+        """The accent outline while the button's menu (or Settings) is open."""
+        button.setProperty("open", "true" if on else "false")
+        button.style().unpolish(button)
+        button.style().polish(button)
 
     # ------------------------------------------------------------------ 0.15.0: "Before Sluice can start"
     def show_before_start(self, results: list) -> None:
@@ -588,7 +623,61 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             "widgets": self._widgets_summary(),
             "minimize": self.minimize_detection(),
             "layout": "\n".join(parts),
+            "channels": self._channels_summary(),
+            "mic_inputs": self._mic_inputs(),
         }
+
+    def _channels_summary(self) -> str:
+        """0.15.0-beta.3: each channel's apps and devices, its mutes and levels, and its meter now, for the bug report (it is
+        there even when the settings file is left out: a beta report could not say whether Discord was on Chat)."""
+        from .model import linear_to_db
+
+        engine = self.engine
+        peaks = getattr(engine, "last_levels", {}) or {}
+        lines = []
+        for channel in engine.mixer.channels:
+            apps = ", ".join(engine.app_label(a) for a in channel.apps) or "none"
+            devices = ", ".join(self._device_label(d) for d in channel.devices)
+            dials = []
+            for mix in engine.mixer.mixes:
+                state = "muted" if channel.mutes.get(mix.id) else f"{channel.levels.get(mix.id, 0.0):+.1f} dB"
+                dials.append(f"{mix.label} {state}")
+            peak = peaks.get(f"in:{channel.id}") if isinstance(peaks, dict) else None  # coming in, before effects and faders
+            meter = f"{linear_to_db(peak):.0f} dB" if isinstance(peak, (int, float)) and peak > 1e-5 else "silent"
+            playing = sorted(
+                {s.name for s in engine.streams if (c := engine.channel_for_stream(s)) is not None and c.id == channel.id}
+            )
+            lines.append(
+                f"{channel.label:<10} apps: {apps}"
+                + (f"; devices: {devices}" if devices else "")
+                + f"; {', '.join(dials)}; meter now {meter}"
+                + (f"; playing now: {', '.join(playing)}" if playing else "")
+            )
+        mutes = [f"{m.label} muted" for m in engine.mixer.mixes if m.mute]
+        if engine.mic_muted:
+            mutes.append("microphones muted")
+        if mutes:
+            lines.append("Also: " + ", ".join(mutes))
+        return "\n".join(lines)
+
+    def _device_label(self, device: str) -> str:
+        if not device:
+            return "the default microphone"
+        found = next((d.description for d in self.engine.sources if d.name == device), "")
+        return found or device
+
+    def _mic_inputs(self) -> list:
+        """[(device node name, its channel count)] of the real devices the microphone channels use (the report listens to
+        each for a moment, to show which of a multi-input interface's pairs has sound)."""
+        out = []
+        for channel in self.engine.mixer.channels:
+            for device in channel.devices:
+                name = self.engine.resolve_source(device)
+                if name and not name.endswith(".monitor"):
+                    count = next((d.channels for d in self.engine.sources if d.name == name), 2) or 2
+                    if (name, count) not in out:
+                        out.append((name, count))
+        return out[:4]
 
     def _console_summary(self) -> str:
         """0.14.0: how the console is arranged and dressed, for the bug report."""
@@ -1120,6 +1209,8 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             self.status_label.setText(errors[-1])
         for notice in self.engine.take_notices():
             self.status_label.setText(notice)
+        for text, token in self.engine.take_auto_notices():
+            self.offer_undo(text, token)
         text = self.engine.dropout_text()
         if text != self.perf_label.text():  # the tooltip explains the number, so it only changes when the number does
             self._show_perf()
@@ -1153,15 +1244,20 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             return
         box = ui_dialog.Message(self)
         box.setIcon(QMessageBox.Icon.Warning)
-        box.setWindowTitle("Audio doubled in a recording")
+        kinds = {doubled.short_for(k).lstrip("⚠ ") for k in warnings}
+        box.setWindowTitle(next(iter(kinds)) if len(kinds) == 1 else "Check your recording")
         box.setText("\n\n".join(warnings.values()))
         box.setInformativeText("Nothing is wrong with Sluice. If that is what you want, you can stop the reminder.")
-        only = next(iter(warnings)).split(" · ")[0]
+        only = doubled.friendly(doubled.app_of(next(iter(warnings))))
         dismiss = box.addButton(
             "Don't remind me about " + ("these" if len(warnings) > 1 else only), QMessageBox.ButtonRole.DestructiveRole
         )
+        fix = box.addButton("How to fix", QMessageBox.ButtonRole.HelpRole)  # 0.15.0-beta.3: Settings › Set up your apps
         box.addButton("OK", QMessageBox.ButtonRole.AcceptRole)
         box.exec()
+        if box.clickedButton() is fix:
+            self.open_app_setup()
+            return
         if box.clickedButton() is dismiss:
             for app in warnings:
                 self.engine.dismiss_raw_mic(app)
@@ -1177,6 +1273,33 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
                 f"{self.engine.io.blocksize}); it is used the next time Sluice starts. "
                 "More room for slow moments, a little more delay."
             )
+
+    UNDO_SECONDS = 30
+
+    def offer_undo(self, text: str, token: str) -> None:
+        """Say what Sluice set up in another app, with an Undo button for a while."""
+        self.status_label.setText(text)
+        self._undo_token = token
+        self.undo_button.setToolTip(
+            "Turn this off (Settings › Set up your apps)" if token.startswith("obs:") else "Give the app its own microphone back"
+        )
+        self.undo_button.show()
+        self._undo_timer.start(self.UNDO_SECONDS * 1000)
+
+    def undo_auto(self) -> None:
+        token, self._undo_token = self._undo_token, ""
+        self.undo_button.hide()
+        if token:
+            self.engine.undo_auto(token)
+            app = token.partition(":")[2]
+            self.say(
+                f"Done: {app}'s Desktop Audio is Sluice: Desktop again. Turn it back on in Settings › Set up your apps."
+                if token.startswith("obs:")
+                else f"Done: {app} records the microphone it chose again, and Sluice leaves it alone."
+            )
+            refresh = getattr(getattr(self, "settings_window", None), "refresh", None)
+            if refresh is not None and self.settings_window.isVisible():
+                refresh()
 
     def accept_buffer_offer(self) -> None:
         bigger = self.engine.larger_buffer_offer()
@@ -1244,6 +1367,9 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
     ) -> None:
         from .ui_whatsnew import NotesDialog
 
+        old = getattr(self, "_notes_dialog", None)
+        if old is not None and not old.isVisible():  # 0.15.0-beta.3: the last one is let go (each kept ~1 MB for the session)
+            old.deleteLater()
         self._notes_dialog = NotesDialog(
             title,
             heading,
@@ -1684,7 +1810,7 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         super().showEvent(event)
 
     def _minimize_to_tray(self) -> None:
-        if self.tray_active and self.isMinimized() and not self._closed:
+        if self.tray_active and self.isMinimized() and not self._closed and self.engine.mixer.minimize_to_tray:
             self.hide()
             self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)  # so showing it again is not minimized
 
@@ -1699,6 +1825,6 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
                 self.suspend_watcher.note_active()  # in use until now (a minimize takes the activation away as it happens)
         if event.type() == QEvent.Type.WindowStateChange:
             self._set_meters_running(self.isVisible() and not self.isMinimized())
-            if self.tray_active and self.isMinimized() and not self._closed:
+            if self.tray_active and self.isMinimized() and not self._closed and self.engine.mixer.minimize_to_tray:
                 QTimer.singleShot(0, self._minimize_to_tray)
         super().changeEvent(event)

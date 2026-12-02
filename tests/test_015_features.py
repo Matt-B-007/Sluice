@@ -88,7 +88,7 @@ def test_obs_badges_the_records_line_and_the_warning_in_the_top_bar(win, engine,
     qapp.processEvents()
     cards = {card.channel.id: card for card in win.console.cards}
     assert cards["game"].obs_badge.isVisibleTo(win) and not cards["chat"].obs_badge.isVisibleTo(win)
-    assert "OBS records Sluice: Game" in cards["game"].obs_badge.toolTip()
+    assert "OBS records Sluice: Game for OBS" in cards["game"].obs_badge.toolTip()  # (beta.3: "for OBS")
     assert win.console.you.obs_line.text() == "OBS records: Broadcast, Game"
     assert win.raw_mic_button.isVisibleTo(win) and "Audio doubled in OBS" in win.raw_mic_button.text()
     engine.recorded, engine.raw_mic = {}, {}
@@ -244,26 +244,36 @@ def test_a_tray_click_opens_what_settings_say_and_a_double_click_the_other(win, 
     monkeypatch.setattr(win, "toggle_on_air_panel", lambda: opened.append("panel"))
     monkeypatch.setattr(win, "bring_to_front", lambda: opened.append("window"))
     monkeypatch.setattr(win, "isActiveWindow", lambda: False)
-    win._on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger)
-    win._on_tray_activated(QSystemTrayIcon.ActivationReason.DoubleClick)
-    win.tray_click_actions["window"].trigger()
+    # 0.15.0-beta.3: the window is the default (a beta report: a click "does not open the main window at all")
     assert win.engine.mixer.tray_click == "window"
     win._on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger)
     win._on_tray_activated(QSystemTrayIcon.ActivationReason.DoubleClick)
-    assert opened == ["panel", "window", "window", "panel"]
+    win.tray_click_actions["panel"].trigger()
+    assert win.engine.mixer.tray_click == "panel"
+    win._on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger)
+    win._on_tray_activated(QSystemTrayIcon.ActivationReason.DoubleClick)
+    assert opened == ["window", "panel", "panel", "window"]
 
 
 def test_the_tray_settings_are_saved():
     mixer = Mixer.demo()
-    mixer.tray_click, mixer.panel_pinned, mixer.panel_places = "window", True, {"DP-1": [10, 20]}
-    mixer.update_notify, mixer.notified_version = False, "0.15.0"
+    mixer.tray_click, mixer.panel_pinned, mixer.panel_places = "panel", True, {"DP-1": [10, 20]}
+    mixer.update_notify, mixer.notified_version, mixer.minimize_to_tray = False, "0.15.0", True
     again = Mixer.from_dict(mixer.to_dict())
-    assert (again.tray_click, again.panel_pinned, again.panel_places) == ("window", True, {"DP-1": [10, 20]})
-    assert (again.update_notify, again.notified_version) == (False, "0.15.0")
+    assert (again.tray_click, again.panel_pinned, again.panel_places) == ("panel", True, {"DP-1": [10, 20]})
+    assert (again.update_notify, again.notified_version, again.minimize_to_tray) == (False, "0.15.0", True)
     junk = mixer.to_dict()
-    junk.update(tray_click="sideways", panel_pinned="yes", panel_places={"x": "nope"})
+    junk.update(tray_click_v2="sideways", panel_pinned="yes", panel_places={"x": "nope"}, minimize_to_tray="yes")
     bad = Mixer.from_dict(junk)
-    assert (bad.tray_click, bad.panel_pinned, bad.panel_places) == ("panel", False, {})
+    assert (bad.tray_click, bad.panel_pinned, bad.panel_places, bad.minimize_to_tray) == ("window", False, {}, False)
+
+
+def test_the_old_tray_click_key_from_beta_1_and_2_is_not_kept():
+    """beta.1 and beta.2 always wrote "tray_click": "panel" (the old default): beta.3 starts everyone on the window."""
+    data = Mixer.demo().to_dict()
+    data.pop("tray_click_v2")
+    data["tray_click"] = "panel"
+    assert Mixer.from_dict(data).tray_click == "window"
 
 
 # ----------------------------------------------------------------------------- updates

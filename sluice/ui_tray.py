@@ -88,6 +88,7 @@ class SuspendWatcher(QObject):
             or not w.isVisible()
             or w._closed
             or not w.tray_active
+            or not getattr(w.engine.mixer, "minimize_to_tray", False)  # 0.15.0-beta.3: only when the person chose the tray
             or now - self.last_active > ACTIVE_WITHIN + SUSPEND_GRACE_MS / 1000
         ):
             return False
@@ -228,13 +229,13 @@ class TrayMixin:
         self._tray_hear.setChecked(self.engine.hear_broadcast)
 
     def _on_tray_activated(self, reason) -> None:
-        """0.15.0: a click opens what Settings › General says (the On Air panel by default, or the window); a double-click opens
+        """0.15.0: a click opens what Settings › General says (the window by default since beta.3, or the On Air panel); a double-click opens
         the other. If the panel cannot stay open on this desktop, a click opens the window, so the icon always opens something."""
         from PySide6.QtWidgets import QSystemTrayIcon
 
         if reason not in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
             return
-        panel_first = getattr(self.engine.mixer, "tray_click", "panel") != "window"
+        panel_first = getattr(self.engine.mixer, "tray_click", "window") == "panel"
         want_panel = panel_first == (reason == QSystemTrayIcon.ActivationReason.Trigger)
         popover = getattr(self, "_popover", None)
         if want_panel and popover is not None and popover.failed:
@@ -275,13 +276,14 @@ class TrayMixin:
 
     def minimize_detection(self) -> str:
         """For the bug report: whether this desktop tells Sluice it was minimized, and what Sluice does then."""
+        where = "hides it in the tray" if self.engine.mixer.minimize_to_tray else "keeps it in the taskbar (the setting)"
         if not is_wayland():
-            return "the desktop says so (X11): minimizing hides Sluice into the tray when the tray is on"
+            return f"the desktop says so (X11): minimizing {where}"
         watcher = getattr(self, "suspend_watcher", None)
         seen = watcher.seen if watcher is not None else 0
         return (
-            f"Wayland says nothing; Sluice watches for KWin suspending the window ({seen} time{'s' if seen != 1 else ''} this "
-            "session). Ctrl+W always hides into the tray"
+            f"minimizing {where}. Wayland says nothing; Sluice watches for KWin suspending the window ({seen} "
+            f"time{'s' if seen != 1 else ''} hidden this session). Ctrl+W always hides into the tray"
         )
 
     def start_minimized(self) -> None:
@@ -319,6 +321,9 @@ class TrayMixin:
             "Start minimized to the tray" if in_tray else "Start minimized to the taskbar"
         )
         self.no_tray_note.setVisible(not self._tray_possible())
+        for key, action in getattr(self, "minimize_actions", {}).items():
+            action.setChecked(bool(self.engine.mixer.minimize_to_tray) == key)
+            action.setEnabled(key is False or in_tray)
 
     def set_autostart(self, mode: str) -> None:
         from . import launcher

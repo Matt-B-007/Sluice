@@ -30,7 +30,7 @@ from .backend import AudioSystem, Stream
 from .dsp import Graph
 from .effects import EffectInstance, runner_for
 from .linker import Linker
-from . import doubled, events, reconnect, room
+from . import autoroute, doubled, events, reconnect, room
 from .model import (
     BUFFER_CHOICES,
     MONITOR,
@@ -64,6 +64,7 @@ MOVE_RETRY_SECONDS = 5.0
 FIGHT_MOVES = 3  # this many moves of one app within FIGHT_WINDOW seconds means something moves it back
 FIGHT_WINDOW = 10.0
 FIGHT_PAUSE = 60.0
+REC_PENDING_SECONDS = 3.0  # 0.15.0-beta.3: a recording just pointed somewhere is not asked again this soon
 
 
 def _connect(outs: list, ins: list) -> set:
@@ -123,6 +124,15 @@ class Engine:
         self._raw_reported: set = set()  # apps already reported (once each, until they stop listening)
         self.recorded: dict = {}  # 0.15.0: {node: [apps recording it]}, from the doubled-audio check
         self.raw_mic: dict = {}  # app -> the sentence to show, for the ones reported now and not dismissed
+        # 0.15.0-beta.3: apps' recordings Sluice set up itself (see autoroute): what each recording was moved from (for Undo),
+        # how often (a recording that keeps being taken back is left alone for a while), and the notices with an Undo
+        self._rec_moved: dict = {}  # recording index -> (kind, what it recorded before, app, key names)
+        self._rec_history: dict = {}  # recording index -> [times moved]
+        self._rec_backoff: dict = {}  # recording index -> left alone until
+        self._rec_pending: dict = {}  # recording index -> (target asked for, when)
+        self._auto_notices: list = []  # (text, undo token)
+        self._auto_told: set = set()  # (kind, app) already told this session
+        self.recordings_now: list = []  # the last list of Recording, for the Set up your apps page
         self._last_failed: set = set()
         self._logged_xruns = 0
         self._xrun_base = 0
@@ -154,7 +164,8 @@ class Engine:
 
     # --------------------------------------------------------------- lifecycle
     def start(self) -> None:
-        self.graph = Graph(self.io.sample_rate, [m.id for m in self.mixer.mixes])
+        # 0.15.0-beta.3: one more output beside the mixes: Broadcast without the microphone, for OBS's Desktop Audio
+        self.graph = Graph(self.io.sample_rate, [m.id for m in self.mixer.mixes] + [autoroute.FEED])
         log.info(
             "starting: channels %s, mixes %s, %d Hz, %d frames per block",
             [c.id for c in self.mixer.channels],
@@ -175,6 +186,12 @@ class Engine:
                         partial(self.system.ensure_null_sink, mix.sink_name, mix.description, True, mix.source_description),
                     )
                 )
+        makers.append(
+            (
+                autoroute.FEED_DESCRIPTION,
+                partial(self.system.ensure_null_sink, autoroute.FEED_SINK, autoroute.FEED_DESCRIPTION, hidden=True),
+            )
+        )
         for channel in self.mixer.channels:
             makers.append((channel.description, partial(self._make_channel_sink, channel)))
             if channel.separate:
@@ -543,6 +560,9 @@ class Engine:
             else:
                 missing = True
 
+        feed_ins = snap.inputs(autoroute.FEED_SINK)  # 0.15.0-beta.3: the feed for OBS's Desktop Audio
+        if feed_ins:
+            links |= _connect(list(out_port_names(autoroute.FEED)), feed_ins)
         for channel in self.mixer.channels:  # a channel's own recording device carries just that channel
             if channel.separate:
                 ins = snap.inputs(channel.solo_sink_name)
@@ -608,6 +628,8 @@ class Engine:
         changed = signature != self._stream_signature
         self._stream_signature = signature
         self.streams = streams
+        if changed and self.graph is not None:
+            self._push_feed_gains()  # OBS may have started playing into a channel: the feed leaves that one out
         self._describe_stream_changes(streams)
         for (
             stream
@@ -828,16 +850,29 @@ class Engine:
         return self.resolve_source(channel.devices[0]) or ""
 
     def check_raw_mic(self, now: float) -> None:
-        """0.15.0: the doubled-audio check (one check in place of 0.14's raw-microphone, monitor, loop and headphones warnings):
+        """0.15.0: the recording check (one check in place of 0.14's raw-microphone, monitor, loop and headphones warnings):
         an app that records Sluice: Broadcast and also a part of it again. Also keeps ``recorded`` (who records what) for the
-        OBS badges and the Output panel."""
+        OBS badges and the Output panel.
+
+        0.15.0-beta.3: first sets up the apps it can (see autoroute: OBS's Desktop Audio, voice apps' microphone), then also
+        warns about an app that records its own sound back (OBS recording "Sluice: OBS") and about OBS recording Desktop only."""
         self._last_raw_check = now
-        recordings = getattr(self.system, "recordings", None)
-        if recordings is None:
-            return
-        found_list = self._guard(recordings)
-        if found_list is None:
-            return
+        listing = getattr(self.system, "list_recordings", None)
+        if listing is not None:
+            recs = self._guard(listing)
+            if recs is None:
+                return
+            if self._auto_route(recs, now):
+                recs = self._guard(listing) or recs  # what they record after the moves
+            self.recordings_now = list(recs)
+            found_list = [(r.app, r.source) for r in recs if r.source]
+        else:
+            recordings = getattr(self.system, "recordings", None)
+            if recordings is None:
+                return
+            found_list = self._guard(recordings)
+            if found_list is None:
+                return
         self.recorded = doubled.recorded_by(found_list)
         stream_mix = self.mixer.mix(STREAM)
 
@@ -850,6 +885,17 @@ class Engine:
             app + doubled.KEY: doubled.message(app, twice)
             for app, twice in doubled.find(found_list, self.mixer.channels, in_broadcast, self._mic_device, listen_sink).items()
         }
+        playing: dict = {}
+        for stream in self.streams:
+            channel = self.channel_for_stream(stream)
+            if channel is not None:
+                playing.setdefault(channel.id, set()).update({stream.name, *stream.names})
+        for app, back in doubled.loops(found_list, self.mixer.channels, playing, in_broadcast).items():
+            found[app + doubled.LOOP_KEY] = doubled.loop_message(app, back)
+        recorder = lambda app: doubled.friendly(app) == "OBS" or app.lower() in autoroute.RECORDERS  # noqa: E731
+        for app in doubled.missing(found_list, self._part_nodes(), self._desktop_sink(), recorder):
+            heard = [c.label for c in self.mixer.channels if not c.devices and not c.is_desktop and in_broadcast(c)]
+            found[app + doubled.MISSING_KEY] = doubled.missing_message(app, heard)
         for key in [k for k in self._raw_first_seen if k not in found]:
             self.raw_mic.pop(key, None)  # gone from the top bar at once
             if now - self._raw_last_seen.get(key, 0.0) >= doubled.FORGET_SECONDS:  # and forgotten only after a minute, so
@@ -870,6 +916,126 @@ class Engine:
                 continue  # "don't remind me" was chosen for this one
             self.raw_mic[key] = text
             self._note(text, logging.WARNING)
+
+    # ------------------------------------------------------- 0.15.0-beta.3: apps that set themselves up
+    def _desktop_sink(self) -> str:
+        desktop = self.mixer.desktop
+        return desktop.sink_name if desktop is not None else f"{PREFIX}desktop"
+
+    def _part_nodes(self) -> set:
+        """The parts of Broadcast an app can record, the microphones' devices left out: Sluice: Broadcast and every other
+        channel's own device."""
+        nodes = {m.sink_name + "_mic" for m in self.mixer.mixes if m.kind == STREAM and m.sink_name}
+        nodes |= {f"{c.solo_sink_name}_mic" for c in self.mixer.channels if c.separate and not c.devices}
+        return nodes
+
+    def mic_target(self) -> Optional[str]:
+        mic = self.mixer.default_mic()
+        return f"{mic.solo_sink_name}_mic" if mic is not None and mic.separate else None
+
+    def _auto_route(self, recs: list, now: float) -> bool:
+        """Make the moves autoroute plans. Returns whether any was made."""
+        raw = {self._mic_device(c) for c in self.mixer.channels if c.devices} - {""}
+        moves = autoroute.plan(
+            recs,
+            desktop_sink=self._desktop_sink(),
+            part_nodes=self._part_nodes(),
+            raw_mics=raw,
+            mic_target=self.mic_target(),
+            obs_auto=self.mixer.obs_desktop_auto,
+            voice_auto=self.mixer.voice_mic_auto,
+            skip=self.mixer.mic_auto_skip,
+        )
+        live = {r.index for r in recs}
+        for table in (self._rec_moved, self._rec_history, self._rec_backoff, self._rec_pending):
+            for index in [i for i in table if i not in live]:
+                del table[index]
+        mover = getattr(self.system, "move_recording", None)
+        if mover is None or not moves:
+            return False
+        names = {r.index: r.names for r in recs}
+        made = False
+        for move in moves:
+            if self._rec_backoff.get(move.index, 0.0) > now:
+                continue
+            pending = self._rec_pending.get(move.index)
+            if pending is not None and pending[0] == move.target and now - pending[1] < REC_PENDING_SECONDS:
+                continue  # just asked for: WirePlumber links it in a moment (asking again would look like a fight)
+            history = [t for t in self._rec_history.get(move.index, []) if now - t < FIGHT_WINDOW]
+            if move.kind != "obs-back" and len(history) >= FIGHT_MOVES:
+                self._rec_backoff[move.index] = now + FIGHT_PAUSE
+                self._rec_history[move.index] = []
+                log.info("%s keeps changing what it records back; Sluice leaves it alone for a minute", move.app)
+                continue
+            try:
+                mover(move.index, move.target)
+            except Exception as exc:
+                self._rec_backoff[move.index] = now + MOVE_RETRY_SECONDS
+                log.info("could not change what %s records: %s", move.app, exc)
+                continue
+            made = True
+            self._rec_pending[move.index] = (move.target, now)
+            history.append(now)
+            self._rec_history[move.index] = history
+            log.info(
+                "%s (recording %d) now records %s (it recorded %s)",
+                move.app,
+                move.index,
+                move.target or "its own choice",
+                move.was,
+            )
+            if move.kind == "obs-back":
+                self._rec_moved.pop(move.index, None)
+                continue
+            self._rec_moved[move.index] = (move.kind, move.was, move.app, names.get(move.index, frozenset()))
+            told = (move.kind, doubled.friendly(move.app))
+            if told not in self._auto_told:  # once per app a session (Discord opens a new recording for every call)
+                self._auto_told.add(told)
+                self._auto_notices.append((autoroute.notice(move), f"{move.kind}:{told[1]}"))
+        return made
+
+    def take_auto_notices(self) -> list:
+        """[(text, undo token)] since the last call: what Sluice set up in other apps (the window shows them with Undo)."""
+        notices, self._auto_notices = self._auto_notices, []
+        return notices
+
+    def undo_auto(self, token: str) -> None:
+        """Undo what autoroute did for one app: "mic:Discord" gives Discord its own microphone back and leaves it alone from now
+        on; "obs:OBS" turns "OBS gets all your channels" off (its Desktop Audio goes back to Sluice: Desktop)."""
+        kind, _, app = token.partition(":")
+        if kind == "obs":
+            self.set_obs_desktop_auto(False)
+            return
+        mover = getattr(self.system, "move_recording", None)
+        skip = {app.lower()}
+        for index, (moved_kind, was, moved_app, names) in list(self._rec_moved.items()):
+            if moved_kind != "mic" or doubled.friendly(moved_app) != app:
+                continue
+            skip |= {n for n in names if n in autoroute.VOICE_APPS}
+            if mover is not None:
+                self._guard(mover, index, None)
+            self._rec_moved.pop(index, None)
+            log.info("undo: %s records its own choice again (%s), and Sluice leaves it alone", moved_app, was)
+        for name in sorted(skip):
+            if name not in self.mixer.mic_auto_skip:
+                self.mixer.mic_auto_skip.append(name)
+        del self.mixer.mic_auto_skip[:-50]
+
+    def set_obs_desktop_auto(self, on: bool) -> None:
+        self.mixer.obs_desktop_auto = bool(on)
+        self.check_raw_mic(time.monotonic())  # at once: on, or back to Sluice: Desktop
+
+    def set_voice_mic_auto(self, on: bool) -> None:
+        self.mixer.voice_mic_auto = bool(on)
+        if not on:  # off: every voice app Sluice moved gets its own microphone back
+            mover = getattr(self.system, "move_recording", None)
+            for index, (kind, *_rest) in list(self._rec_moved.items()):
+                if kind == "mic" and mover is not None:
+                    self._guard(mover, index, None)
+                    self._rec_moved.pop(index, None)
+        else:
+            self.mixer.mic_auto_skip.clear()  # on again: the apps Undo was pressed for are set up too
+        self.check_raw_mic(time.monotonic())
 
     def dismiss_raw_mic(self, app: str) -> None:
         """ "Don't remind me about this app": remembered with the settings."""
@@ -936,7 +1102,7 @@ class Engine:
 
     def _output_ids(self) -> list:
         """Every stereo output the audio client has: one per mix, plus one per channel with its own output."""
-        return [m.id for m in self.mixer.mixes] + [f"solo_{c.id}" for c in self.mixer.channels if c.separate]
+        return [m.id for m in self.mixer.mixes] + [autoroute.FEED] + [f"solo_{c.id}" for c in self.mixer.channels if c.separate]
 
     def _push_gains(self, force: bool = False) -> None:
         if force:
@@ -960,6 +1126,43 @@ class Engine:
             if self._applied_gains.get(("mix", mix.id)) != value:
                 self._applied_gains[("mix", mix.id)] = value
                 self.graph.set_mix(mix.id, *value)
+        self._push_feed_gains()
+
+    def feed_left_out(self) -> set:
+        """0.15.0-beta.3: the channels the feed for OBS's Desktop Audio leaves out besides the microphones: the ones OBS itself
+        plays into (its audio monitoring), which it would otherwise record back."""
+        out = set()
+        for stream in self.streams:
+            if not stream.names.isdisjoint(autoroute.RECORDERS) or stream.name.lower() in autoroute.RECORDERS:
+                channel = self.channel_for_stream(stream)
+                if channel is not None:
+                    out.add(channel.id)
+        for channel in self.mixer.channels:
+            if not {a.lower() for a in channel.apps}.isdisjoint(autoroute.RECORDERS):
+                out.add(channel.id)
+        return out
+
+    def _push_feed_gains(self) -> None:
+        """The feed: every channel at its Broadcast level, but not the microphones (OBS's Mic/Aux records Sluice: Mic) and not
+        OBS's own sound; Broadcast's master fader, mute and limiter."""
+        if self.graph is None:
+            return
+        try:
+            stream = self.mixer.mix(STREAM)
+        except KeyError:
+            stream = None
+        left_out = self.feed_left_out()
+        for channel in self.mixer.channels:
+            gain = 0.0
+            if stream is not None and not channel.devices and channel.id not in left_out:
+                gain = self.mixer.route_gain(channel, stream)
+            if self._applied_gains.get((channel.id, autoroute.FEED)) != gain:
+                self._applied_gains[(channel.id, autoroute.FEED)] = gain
+                self.graph.set_gain(channel.id, autoroute.FEED, gain)
+        value = (self.mixer.master_gain(stream), stream.limiter) if stream is not None else (0.0, False)
+        if self._applied_gains.get(("mix", autoroute.FEED)) != value:
+            self._applied_gains[("mix", autoroute.FEED)] = value
+            self.graph.set_mix(autoroute.FEED, *value)
 
     # --------------------------------------------------------------- effects
     def _load_effects(self, channel: Channel) -> None:
