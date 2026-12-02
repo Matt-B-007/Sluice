@@ -54,12 +54,36 @@ def sluice_blocks(text: str) -> str:
     return "\n".join(kept) if kept else "(no sluice ports or links found)"
 
 
-def last_pw_top_round(text: str, limit: int = 40) -> str:
-    """From ``pw-top -b -n 2`` keep the last round: the first has no timings yet, the second shows who is busy or erring."""
+def last_pw_top_round(text: str, limit: int = 80) -> str:
+    """From ``pw-top -b -n 3`` keep the last round: the first has no timings yet, a later one shows who is busy or erring.
+
+    0.15.0-beta.3: a report showed only the first round, cut at 40 lines (Sluice has 20 devices now; the feed for OBS made it
+    41): every timing read 0.0us. The cut is at 80 lines, and a table with no timings at all says so."""
     lines = text.splitlines()
     starts = [i for i, line in enumerate(lines) if line.split()[:2] == ["S", "ID"]]
-    kept = lines[starts[-1] :] if starts else lines
-    return "\n".join(kept[:limit]) or "(no output)"
+    if not starts:
+        return "\n".join(lines[:limit]) or "(no output)"
+    rounds = [lines[a:b] for a, b in zip(starts, starts[1:] + [len(lines)])]
+    timed = [r for r in rounds if any(_timed(line) for line in r[1:])]
+    kept = (timed or rounds)[-1]
+    out = "\n".join(kept[:limit])
+    if len(kept) > limit:
+        out += f"\n({len(kept) - limit} more lines not shown)"
+    if not timed:
+        out = "(PipeWire had no timings yet when the report looked: this is its first round)\n" + out
+    return out
+
+
+_TIME = re.compile(r"^(\d+(?:\.\d+)?)(us|ms|s)$")
+
+
+def _timed(line: str) -> bool:
+    """Whether a pw-top row has a WAIT or BUSY time above zero."""
+    for word in line.split()[4:6]:
+        found = _TIME.match(word)
+        if found and float(found.group(1)) > 0:
+            return True
+    return False
 
 
 def _grep(text: str, needle: str) -> str:
@@ -456,11 +480,12 @@ def input_levels(device: str, channels: int, seconds: float = LISTEN_SECONDS, po
     except subprocess.TimeoutExpired:
         process.kill()
         data, _ = process.communicate()
+    data = _audio_bytes(data)
     usable = len(data) // (4 * channels) * 4 * channels
     if not usable:
         return "(no sound came from it while the report was made)"
     samples = np.frombuffer(data[:usable], dtype=np.float32).reshape(-1, channels)
-    peaks = np.abs(samples).max(axis=0)
+    peaks = np.nan_to_num(np.abs(samples), nan=0.0, posinf=0.0).max(axis=0)  # (one odd value must not hide the rest)
 
     def db(value: float) -> str:
         return "silent" if value < 1e-5 else f"{20 * np.log10(value):.0f} dB"
@@ -479,6 +504,20 @@ def input_levels(device: str, channels: int, seconds: float = LISTEN_SECONDS, po
             "(the meter on its card would stay still)."
         )
     return "\n".join(lines)
+
+
+def _audio_bytes(data: bytes) -> bytes:
+    """The samples in what pw-record wrote: newer PipeWire (a beta report: 1.6) writes a WAV file to stdout, older ones raw
+    samples. Read as raw, the WAV header shifted every channel and put "nan dB" in the report."""
+    if data[:4] not in (b"RIFF", b"RF64"):
+        return data
+    at = 12
+    while at + 8 <= len(data):
+        chunk, size = data[at : at + 4], int.from_bytes(data[at + 4 : at + 8], "little")
+        if chunk == b"data":
+            return data[at + 8 :]
+        at += 8 + size + (size & 1)
+    return b""
 
 
 def busy_programs(limit: int = 6) -> str:
@@ -797,7 +836,7 @@ def build_report(log_lines: int = LOG_LINES, include_settings: bool = True) -> s
         parts.append(_section("What Sluice will put back when it quits", json.dumps(read_state(), indent=1) or "{}"))
     except Exception as exc:  # the report never fails over one section
         parts.append(_section("What Sluice will put back when it quits", f"(could not read: {exc})"))
-    top = _run(["pw-top", "-b", "-n", "2"], timeout=10.0)
+    top = _run(["pw-top", "-b", "-n", "3"], timeout=10.0)
     if top.startswith("("):
         parts.append(_section("Who is busy or erring right now (pw-top; ERR is dropouts per program)", top))
     else:

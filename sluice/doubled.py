@@ -21,7 +21,8 @@ FORGET_SECONDS = 60.0  # one that stops is remembered this long, so a quick reco
 KEY = " · doubled"  # warning keys are "OBS · doubled"
 LOOP_KEY = " · loop"  # 0.15.0-beta.3: "OBS · loop": OBS records its own sound back
 MISSING_KEY = " · missing"  # 0.15.0-beta.3: "OBS · missing": OBS records Desktop only, and misses the channels
-KEYS = (KEY, LOOP_KEY, MISSING_KEY)
+UNRECORDED_KEY = " · unrecorded"  # 0.15.0-beta.4: OBS records channels one by one, and not one that plays now
+KEYS = (KEY, LOOP_KEY, MISSING_KEY, UNRECORDED_KEY)
 
 FRIENDLY = {"webrtc voiceengine": "Discord", "obs": "OBS", "obs-studio": "OBS", "com.obsproject.studio": "OBS"}
 
@@ -101,6 +102,8 @@ def short_for(key: str) -> str:
         return f"⚠ {name} hears itself"
     if key.endswith(MISSING_KEY):
         return f"⚠ {name} is missing your channels"
+    if key.endswith(UNRECORDED_KEY):
+        return f"⚠ {name} doesn't record a channel"
     return short(app_of(key))
 
 
@@ -173,3 +176,15 @@ def recorded_by(recordings: Iterable) -> dict:
             if friendly(app) not in found[node]:
                 found[node].append(friendly(app))
     return found
+
+
+def unrecorded_message(app: str, missing: list) -> str:
+    """0.15.0-beta.4: ``missing`` is [(device name, channel label)]: channels something plays on that OBS, recording a source
+    per channel, has no source for (a channel added after OBS was set up, say)."""
+    name = friendly(app)
+    labels = " and ".join(label for _device, label in missing)
+    devices = ", ".join(device for device, _label in missing)
+    return (
+        f"Something plays on {labels}, but {name} doesn't record it, so your stream won't have it. In {name}, add an Audio "
+        f"Input Capture with {devices} (Settings › Set up your apps has the steps and a Copy name button)."
+    )

@@ -28,6 +28,8 @@ QT_QPA_PLATFORM=offscreen sluice --demo --screenshot out.png
 | `sluice/engine_install.py`, `sluice/requirements.py` | 0.15.0: putting the ready-built engine in (and back on going back a version); what must be there to start |
 | `sluice/doubled.py` | 0.15.0: the doubled-audio check (OBS recording Broadcast and a part of it again; 0.15.0-beta.3: OBS hearing itself, OBS recording Desktop only) |
 | `sluice/autoroute.py` | 0.15.0-beta.3: what Sluice sets up in other apps' recordings (OBS's Desktop Audio to the feed, voice apps to Sluice: Mic) |
+| `sluice/app_setup.py` | 0.15.0-beta.4: what Settings › Set up your apps shows: the problems at the top and a card per app (steps, live checks) |
+| `sluice/ui_appsetup.py` | 0.15.0-beta.4: that page, drawn |
 | `sluice/app_status.py` | 0.15.0-beta.3: "Your apps now" in Settings › Set up your apps: each app's setup in words |
 | `sluice/ui_before.py` | 0.15.0: the "Before Sluice can start" screen |
 | `sluice/engine.py` | keeps everything above in sync with the model |

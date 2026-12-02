@@ -644,8 +644,12 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
                 dials.append(f"{mix.label} {state}")
             peak = peaks.get(f"in:{channel.id}") if isinstance(peaks, dict) else None  # coming in, before effects and faders
             meter = f"{linear_to_db(peak):.0f} dB" if isinstance(peak, (int, float)) and peak > 1e-5 else "silent"
-            playing = sorted(
-                {s.name for s in engine.streams if (c := engine.channel_for_stream(s)) is not None and c.id == channel.id}
+            playing = sorted(  # (by the name people know: "Discord", not its microphone's "WEBRTC VoiceEngine")
+                {
+                    doubled.friendly(s.name)
+                    for s in engine.streams
+                    if (c := engine.channel_for_stream(s)) is not None and c.id == channel.id
+                }
             )
             lines.append(
                 f"{channel.label:<10} apps: {apps}"
@@ -1153,7 +1157,7 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
 
     # ------------------------------------------------------------------ timers
     def _update_meters(self) -> None:
-        if "first meter" not in efficiency.STARTUP and efficiency.STARTUP:
+        if "first meter" not in efficiency.STARTUP and efficiency.STARTUP and "started in the tray" not in efficiency.STARTUP:
             efficiency.startup_mark("first meter")
             log.info("start-up (seconds after the process started): %s", efficiency.startup_line(efficiency.STARTUP))
         levels = self.engine.sample_levels(reader="window")

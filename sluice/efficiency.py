@@ -464,7 +464,10 @@ def process_age() -> Optional[float]:
 
 
 def startup_mark(name: str) -> None:
-    """Note that start-up reached ``name`` (only the first time)."""
+    """Note that start-up reached ``name`` (only the first time). After a start in the tray, the window being shown and its
+    first meter are not start-up any more (0.15.0-beta.3)."""
+    if "started in the tray" in STARTUP and name in ("window shown", "first meter"):
+        return
     if name not in STARTUP:
         age = process_age()
         if age is not None:

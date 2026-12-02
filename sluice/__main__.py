@@ -482,7 +482,11 @@ def _run_gui(args, log_file: Optional[Path]) -> int:
         Controls(engine, window, config_file.with_name("controls.json") if config_file else None, demo=is_demo)
     )
     if args.minimized and not setup_needed:
+        # 0.15.0-beta.3: started in the tray, the start-up ends here (a report read "window shown 846 s": the first time the
+        # person opened it, not part of starting)
+        efficiency.startup_mark("started in the tray")
         window.start_minimized()
+        log.info("start-up (seconds after the process started): %s", efficiency.startup_line(efficiency.STARTUP))
     else:
         window.show()
     if setup_needed:

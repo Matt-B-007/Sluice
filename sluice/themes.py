@@ -890,6 +890,23 @@ QDialog QFrame#settingsrow[first="true"] { border-top: none; }
 QDialog QFrame#settingsrow QLabel#rowname { font-size: 14px; font-weight: 500; color: $text; background: transparent; }
 QDialog QFrame#settingsrow QLabel#rowhint { font-size: 13px; color: $text_dim; background: transparent; }
 QDialog QLabel#settingstitle { font-size: 22px; font-weight: 700; color: $text; }
+/* 0.15.0-beta.4: Set up your apps: a card per app, numbered steps, a live checklist */
+QDialog QFrame#setupcard { background: $panel; border: 1px solid $border; border-radius: 16px; }
+QDialog QFrame#setupcard[warn="true"] { border: 1px solid $warn; }
+QDialog QFrame#setupcard QLabel#setuptitle { font-size: 15px; font-weight: 600; color: $title; background: transparent; }
+QDialog QFrame#setupcard QLabel#setupsub { font-size: 13px; font-weight: 600; color: $text; background: transparent;
+    border-top: 1px solid $border_soft; padding-top: 8px; }
+QDialog QFrame#setupcard QLabel#setupline, QDialog QFrame#setupcard QLabel#rowname { font-size: 14px; color: $text;
+    background: transparent; }
+QDialog QFrame#setupcard QLabel#rowname { font-weight: 500; }
+QDialog QFrame#setupcard QLabel#rowhint { font-size: 13px; color: $text_dim; background: transparent; }
+QDialog QFrame#setupcard QLabel#setupok { font-size: 13px; font-weight: 600; color: $ok; background: transparent; }
+QDialog QFrame#setupcard QLabel#setupwarn { font-size: 13px; font-weight: 600; color: $warn; background: transparent; }
+QDialog QFrame#setupcard QLabel#setuppending { font-size: 13px; color: $text_dim; background: transparent; }
+QDialog QFrame#setupcard QLabel#stepnum { font-size: 12px; font-weight: 600; color: $accent_text; background: $accent_bg;
+    border-radius: 12px; }
+QDialog QFrame#setupcard QPushButton#setupmode { min-height: 32px; padding: 0 10px; }
+QDialog QFrame#setupcard QPushButton#setupmode:checked { background: $accent_bg; color: $accent_text; border-color: $accent; }
 QDialog QFrame#settingsrow QLabel#setupok { font-size: 13px; font-weight: 600; color: $ok; background: transparent; }
 QDialog QFrame#settingsrow QLabel#setupmissing { font-size: 13px; font-weight: 600; color: $warn; background: transparent; }
 QDialog QFrame#settingsrow QLabel#setupneeded { font-size: 13px; font-weight: 600; color: $error; background: transparent; }

@@ -835,9 +835,9 @@ class YouBand(QWidget):
             and not getattr(engine.io, "demo", False)
         )
         if unplugged:
-            self.mic_title.setText("MIC UNPLUGGED")
+            self.mic_title.setText("UNPLUGGED")  # (0.15.0-beta.4: "MIC UNPLUGGED" was cut off in a small window)
             _recolor(self.mic_title, hud.WARN)
-            self.mic_sub.setText("Sluice: Mic stays and is quiet. Plug it back in, or pick another microphone")
+            self.mic_sub.setText("Your microphone is unplugged. Sluice: Mic stays, quiet: plug it back in, or pick another one")
         else:
             self.mic_title.setText("MUTED" if muted else "YOU’RE LIVE")
             _recolor(self.mic_title, hud.MUTE_TEXT if muted else hud.TEXT)

@@ -227,6 +227,7 @@ def test_minimizing_keeps_the_taskbar_unless_the_tray_is_chosen(win):
 
 
 def test_the_set_up_your_apps_page_says_how_each_app_is_set_up(win, qapp, engine):
+    # (0.15.0-beta.4: the page is a card per app now; this checks the same things on the cards)
     engine.system.recs = [rec(11, "OBS", "sluice_desktop", "obs"), rec(12, "OBS", SLUICE_MIC, "obs")]
     engine.check_raw_mic(100.0)
     engine.apply_rules(100.0)
@@ -234,10 +235,10 @@ def test_the_set_up_your_apps_page_says_how_each_app_is_set_up(win, qapp, engine
     qapp.processEvents()
     page = win.settings_window
     assert page.sections.currentItem().text() == "Set up your apps"
-    titles = [line.title for line in page.app_lines]
-    assert "OBS records all your channels and Sluice: Mic" in titles
-    assert "Discord: sound goes to Chat" in titles
-    assert all(line.ok for line in page.app_lines)
+    cards = page.apps_page.cards
+    assert cards["obs"].status.text == "Records all your channels and Sluice: Mic"
+    assert "Discord's sound goes to Chat" in [c.text for c in cards["discord"].checks]
+    assert not page.apps_page.problems
     win.obs_auto_action.trigger()  # the switch on the page is this action
     assert engine.mixer.obs_desktop_auto is False
     page.close()
@@ -340,9 +341,70 @@ def test_your_apps_now_follows_what_records_while_the_page_is_open(win, qapp, en
     win.open_settings("Set up your apps")
     qapp.processEvents()
     page = win.settings_window
-    assert not any("OBS" in line.title for line in page.app_lines)
+    assert page.apps_page.cards["obs"].status.text == "Not open now"
     engine.system.recs = [rec(11, "OBS", "sluice_desktop", "obs")]
     engine.check_raw_mic(100.0)
     page._refresh_apps_if_shown()
-    assert any(line.title.startswith("OBS records all your channels") for line in page.app_lines)
+    assert page.apps_page.cards["obs"].status.text.startswith("Records all your channels")
     page.close()
+
+
+def test_the_report_reads_the_wav_file_newer_pipewire_writes():
+    """A beta report (PipeWire 1.6) showed "nan dB": pw-record wrote a WAV header, read as samples it shifted the channels,
+    and one odd value made a whole channel "nan"."""
+    import io
+    import wave
+
+    import numpy as np
+
+    from sluice import report
+
+    frames = np.zeros((4800, 18), dtype=np.float32)
+    frames[:, 0] = 0.5
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as out:  # (the header is what matters: the samples after it are the float ones)
+        out.setnchannels(18)
+        out.setsampwidth(4)
+        out.setframerate(48000)
+        out.writeframes(frames.tobytes())
+    outputs = [buffer.getvalue()]
+
+    class Fake:
+        def __init__(self, command, **kw):
+            pass
+
+        def communicate(self, timeout=None):
+            return outputs[0], b""
+
+    text = report.input_levels("elgato", 18, popen=Fake)
+    assert "nan" not in text and text.splitlines()[0].split()[1] == "-6"  # AUX0 at 0.5 is -6 dB: nothing shifted
+    frames[0, 3] = np.nan  # raw samples with one odd value
+    outputs[0] = frames.tobytes()
+    assert "nan" not in report.input_levels("elgato", 18, popen=Fake)
+
+
+def test_a_start_in_the_tray_ends_start_up_there(monkeypatch):
+    """A report read "window shown 846 s": started in the tray, the first opening is not part of starting."""
+    from sluice import efficiency
+
+    monkeypatch.setattr(efficiency, "STARTUP", {})
+    monkeypatch.setattr(efficiency, "process_age", lambda: 0.4)
+    efficiency.startup_mark("window built")
+    efficiency.startup_mark("started in the tray")
+    monkeypatch.setattr(efficiency, "process_age", lambda: 846.0)
+    efficiency.startup_mark("window shown")
+    efficiency.startup_mark("first meter")
+    assert list(efficiency.STARTUP) == ["window built", "started in the tray"]
+
+
+def test_chrome_updated_while_it_runs_still_goes_to_browser():
+    """The beta report: "chrome (deleted)" stayed on Desktop, and OBS's Browser source was silent."""
+    from sluice.backend import Stream
+
+    mixer = Mixer.demo()
+    browser = mixer.channel("browser")
+    browser.apps = ["chrome"]
+    from sluice.pipewire import program_name
+
+    stream = Stream(5, program_name("chrome (deleted)").lower(), "Google Chrome", "sluice_desktop")
+    assert mixer.channel_for_stream(stream, lambda key: {key}) is browser

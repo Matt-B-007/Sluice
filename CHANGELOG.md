@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.15.0-beta.4
+From a beta tester's reports and two mockups they liked.
+
+**Set up your apps, rebuilt**
+- **What needs a look comes first**, each with a button that fixes it or shows how: "OBS doesn't record Music yet" with
+  Copy name, "Discord hears your microphone directly" with Use Sluice: Mic, a warning with Show me. When nothing does:
+  "Everything is set up".
+- **One card per app** in place of four lists: Discord; OBS; games, browsers and music; Zoom, Teams and other calls. Each
+  has its live status, numbered steps with the click paths in the app's own words (Discord: the gear by your name › Voice &
+  Video; OBS: File › Settings › Audio › Global Audio Devices), a checklist that ticks itself, and its switch. A card for an
+  app that is not open is folded to one line.
+- **OBS shows the steps for the way it is used**, read from what it records: one source (Desktop Audio and Mic/Aux on
+  Default) or a source per channel. The other way is one click away. A source per channel has a live list of the channels
+  in Broadcast, a tick for each OBS records and a **Copy name** button for the rest, the step people miss (a source added in
+  one scene is silent in the others: add it to them with Add Existing), and the two devices not to add.
+- Apps on Desktop have a **Choose a channel** button, and an app on no channel a **Put on Chat** button.
+
+**New warning**
+- **OBS doesn't record a channel**: OBS records a source per channel, and something plays on a channel in Broadcast that
+  it has no source for (a channel added after OBS was set up, say). A channel nothing plays on is not missed, and OBS
+  recording Broadcast or the feed has them all.
+
+**Fixed**
+- **An app updated while it runs stayed on Desktop.** Linux calls the running program "chrome (deleted)" after Chrome
+  updates itself, and that no longer matched the Browser channel's "chrome": a report had Chrome on Desktop and OBS's
+  Browser source silent. Sluice reads the name without " (deleted)".
+- **The report's Microphone inputs said "nan dB"**: newer PipeWire (1.6) writes a WAV header before the samples, which
+  shifted every channel. The header is skipped, and one odd value no longer hides a whole input.
+- **The report's pw-top table read 0.0us everywhere**: it kept the first round (which has no timings) and cut it at 40
+  lines, fewer than Sluice's devices now. It keeps the last round with timings, up to 80 lines, and says when there is none.
+- The report's Channels section says Discord, not "WEBRTC VoiceEngine".
+- With the microphone unplugged, "MIC UNPLUGGED" was cut off in a small window (found pressing through the window at
+  1000×680): it reads UNPLUGGED, and the line under it says it is the microphone.
+- On Set up your apps, a card's switch left a dead entry behind each time the page redrew (found pressing through
+  Settings): the next refresh of Settings stopped with an error.
+- **Started in the tray, the start-up time read "window shown 846 s"**: the first time you opened the window counted as
+  start-up. Start-up now ends when Sluice is in the tray.
+
+**Logo**
+- **No dark square behind the logo** in the taskbar, the window's corner and the applications menu: the launcher icon is the
+  symbol on a transparent background, a little larger. (Plasma may show the old one until you log in again.)
+
+**Tests**
+- New: tests/test_015_beta4.py (the cards, the problems and their buttons, the OBS ways and checklist, the new warning, the
+  page's buttons), the "chrome (deleted)" stream, the WAV header and the odd value in the report, the pw-top round with
+  timings, a start in the tray.
+- Changed, because the page changed on purpose: the beta.3 page tests and the Streaming list test read the cards now; the
+  logo test checks there is no square (it checked for the square); the pw-top test allows 80 lines (it allowed 40).
+
 ## 0.15.0-beta.3
 From a beta tester's reports, and one wish: setting up should be as simple as Elgato's Wave Link, "where people don't need
 to click button after button".

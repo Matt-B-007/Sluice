@@ -1,0 +1,297 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""What Settings › Set up your apps shows (0.15.0-beta.4): one card per app, with numbered steps in the app's own words, live
+checks, and the things that need a look at the top, each with a button that fixes it or shows how.
+
+A beta tester found the beta.3 page (four lists one after the other) hard to follow, and asked for every app to be set up
+like the OBS guide in a mockup: exact click paths, and a checklist that ticks itself as things come right. This module only
+reads what the engine already knows (what plays, what records, the warnings); the page in ui_appsetup draws it."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Optional
+
+from . import autoroute, doubled
+
+OBS_ONE, OBS_PER = "one", "per"
+
+
+@dataclass(frozen=True)
+class Check:
+    """One line of a checklist: ok True (a tick), False (needs a look) or None (not yet: the app is not open, or OBS does not
+    record that one). ``button`` is (label, token) for the page to act on, or None."""
+
+    ok: Optional[bool]
+    text: str
+    button: Optional[tuple] = None
+    avoid: bool = False  # a line about what not to do (marked with a no-entry sign; a warning when it is done)
+
+
+@dataclass(frozen=True)
+class Problem:
+    title: str
+    detail: str
+    button: tuple  # (label, token)
+
+
+@dataclass
+class Card:
+    key: str  # "discord", "obs", "apps", "calls"
+    title: str
+    icon: str
+    status: Check
+    running: bool
+    steps: list = field(default_factory=list)  # [(what to do, where: the click path)]
+    checks: list = field(default_factory=list)
+    switch: str = ""  # the window action for the card's switch ("voice_mic_action", "obs_auto_action")
+    modes: dict = field(default_factory=dict)  # OBS: {mode: (steps, checks)}
+    mode: str = ""
+
+
+DISCORD = ("discord", "webrtc voiceengine", "vesktop", "webcord", "armcord", "legcord", "com.discordapp.discord")
+CALLS = (
+    autoroute.VOICE_APPS
+    - set(DISCORD)
+    - {
+        "chrome",
+        "google-chrome",
+        "google chrome",
+        "google chrome input",
+        "chromium",
+        "chromium input",
+        "chromium-browser",
+        "firefox",
+        "firefox-esr",
+        "brave",
+        "brave-browser",
+        "microsoft-edge",
+        "msedge",
+        "vivaldi",
+        "vivaldi-bin",
+        "opera",
+        "librewolf",
+        "zen",
+        "steam",
+        "steamwebhelper",
+    }
+)
+
+
+def _is(names, group) -> bool:
+    return not {n.lower() for n in names}.isdisjoint(group)
+
+
+def _stream_names(stream) -> set:
+    return {stream.name.lower(), stream.key.lower(), *stream.names}
+
+
+def obs_wanted(engine) -> list:
+    """[(node, device name, channel label)] that OBS with a source per channel should record: every channel in Broadcast
+    with its own device (the microphone's is Sluice: Mic), except OBS's own."""
+    stream = engine.mixer.mix("stream")
+    left_out = engine.feed_left_out() if hasattr(engine, "feed_left_out") else set()
+    out = []
+    for channel in engine.mixer.channels:
+        if not channel.separate or channel.id in left_out:
+            continue
+        if stream is None or engine.mixer.route_gain(channel, stream) <= 0.0:
+            continue
+        out.append((f"{channel.solo_sink_name}_mic", channel.solo_description, channel.label))
+    return out
+
+
+def obs_missing(engine, recorded_nodes: set) -> list:
+    """The channels OBS with a source per channel does not record, that have an app playing on them now:
+    [(device name, channel label)]. (A channel nothing plays on is not missed: Music with VLC closed.)"""
+    if recorded_nodes & {"sluice_stream_mic", autoroute.FEED_SINK}:
+        return []  # (Broadcast, or the feed, has every channel already)
+    playing = set()
+    for stream in getattr(engine, "streams", []) or []:
+        channel = engine.channel_for_stream(stream)
+        if channel is not None:
+            playing.add(channel.label)
+    return [(name, label) for node, name, label in obs_wanted(engine) if node not in recorded_nodes and label in playing]
+
+
+def state(engine) -> tuple:
+    """(problems, cards) for the page."""
+    recs = [r for r in (getattr(engine, "recordings_now", []) or []) if r.source]
+    streams = list(getattr(engine, "streams", []) or [])
+    mic_target = engine.mic_target() if hasattr(engine, "mic_target") else None
+    raw = {engine._mic_device(c) for c in engine.mixer.channels if c.devices} - {""}
+    warnings = dict(getattr(engine, "raw_mic", {}) or {})
+    problems: list = []
+    for key, text in warnings.items():
+        if key.endswith(doubled.UNRECORDED_KEY):
+            continue  # (the OBS card lists each channel, with a Copy name button)
+        app = doubled.app_of(key)
+        problems.append(Problem(doubled.short_for(key).lstrip("⚠ ").strip(), text, ("Show me", f"show:{_card_for(app)}")))
+    cards = [
+        _voice_card(engine, "discord", "Discord", "chat", DISCORD, streams, recs, mic_target, raw, problems),
+        _obs_card(engine, recs, mic_target, problems),
+        _apps_card(engine, streams),
+        _voice_card(engine, "calls", "Zoom, Teams and other calls", "camera", CALLS, streams, recs, mic_target, raw, problems),
+    ]
+    return problems, cards
+
+
+def _card_for(app: str) -> str:
+    name = doubled.friendly(app).lower()
+    if name == "obs" or app.lower() in autoroute.RECORDERS:
+        return "obs"
+    return "discord" if name == "discord" else "calls"
+
+
+def _voice_card(engine, key, title, icon, group, streams, recs, mic_target, raw, problems) -> Card:
+    mine = [s for s in streams if _is(_stream_names(s), group)]
+    heard = [r for r in recs if _is(r.names, group)]
+    names = sorted({doubled.friendly(s.name) for s in mine} | {doubled.friendly(r.app) for r in heard})
+    running = bool(mine or heard)
+    chat = next((c for c in engine.mixer.channels if c.id == "chat"), None)
+    checks = []
+    if mine:
+        for stream in mine:
+            channel = engine.channel_for_stream(stream)
+            name = doubled.friendly(stream.name)
+            if channel is not None and not channel.is_desktop:
+                checks.append(Check(True, f"{name}'s sound goes to {channel.label}"))
+            else:
+                target = chat or next((c for c in engine.mixer.channels if not c.is_desktop and not c.devices), None)
+                button = ("Put on " + target.label, f"assign:{target.id}:{stream.key}") if target is not None else None
+                checks.append(Check(False, f"{name}'s sound goes to Desktop (no channel of its own)", button))
+    else:
+        checks.append(Check(None, "Sound goes to a channel (checked when it plays)"))
+    if heard:
+        for rec in heard:
+            name = doubled.friendly(rec.app)
+            if rec.source == mic_target:
+                checks.append(Check(True, f"{name} hears Sluice: Mic"))
+            elif rec.source in raw:
+                checks.append(Check(False, f"{name} hears your microphone directly", ("Use Sluice: Mic", f"mic:{name}")))
+                problems.append(
+                    Problem(
+                        f"{name} hears your microphone directly",
+                        "Your effects and Sluice's mute do not reach it.",
+                        ("Use Sluice: Mic", f"mic:{name}"),
+                    )
+                )
+            else:
+                checks.append(Check(True, f"{name} hears {rec.source}"))
+    else:
+        checks.append(Check(None, "Hears Sluice: Mic (checked in a call)"))
+    if key == "discord":
+        steps = [
+            ("Open Discord's settings", "The gear by your name › Voice & Video"),
+            ("Set both devices to Default", "Input Device: Default · Output Device: Default"),
+            ("That's all", "Sluice puts Discord's sound on Chat and gives it Sluice: Mic"),
+        ]
+    else:
+        steps = [
+            ("Open the app's audio settings", "Zoom: Settings › Audio · Teams: Settings › Devices · Slack: Preferences › Audio"),
+            ("Set the speaker and microphone to Default", "Or to Sluice: Desktop and Sluice: Mic if Default is not there"),
+            ("Put the app on a channel once", "On the Chat card: + Add app or device › the app"),
+        ]
+    status = _status(checks, running, ", ".join(names) + " is open" if names else "Not open now")
+    return Card(key, title, icon, status, running, steps, checks, "voice_mic_action")
+
+
+def _status(checks, running, idle) -> Check:
+    if any(c.ok is False for c in checks):
+        bad = next(c for c in checks if c.ok is False)
+        return Check(False, bad.text)
+    if not running:
+        return Check(None, idle)
+    good = [c.text for c in checks if c.ok]
+    return Check(True, " · ".join(good[:2]) if good else idle)
+
+
+def _obs_card(engine, recs, mic_target, problems) -> Card:
+    obs = [r for r in recs if autoroute.is_recorder(r)]
+    nodes = {r.source for r in obs}
+    running = bool(obs) or any(not s.names.isdisjoint(autoroute.RECORDERS) for s in getattr(engine, "streams", []) or [])
+    wanted = obs_wanted(engine)
+    per_nodes = {node for node, _n, _l in wanted} | {f"{c.solo_sink_name}_mic" for c in engine.mixer.channels}
+    mode = OBS_PER if nodes & per_nodes - {mic_target} else OBS_ONE
+    # one source
+    one_checks = [
+        Check(
+            True if autoroute.FEED_SINK in nodes else (False if engine.mixer.obs_desktop_auto is False else None),
+            "Desktop Audio gets all your channels except your mic",
+        ),
+        Check(True if mic_target in nodes else None, "Mic/Aux is Sluice: Mic"),
+    ]
+    one_steps = [
+        ("Open OBS's audio settings", "File › Settings › Audio › Global Audio Devices"),
+        ("Set Desktop Audio and Mic/Auxiliary Audio to Default", "Sluice is the default, so that is all"),
+        ("Set the levels in Sluice", "The Broadcast dial on each channel's card"),
+    ]
+    # a source per channel
+    per_checks = []
+    for node, name, label in wanted:
+        if node in nodes:
+            per_checks.append(Check(True, name))
+        else:
+            per_checks.append(Check(None, name, ("Copy name", f"copy:{name}")))
+    own = {f"{c.solo_sink_name}_mic" for c in engine.mixer.channels if c.id in engine.feed_left_out()}
+    per_checks.append(
+        Check(False if nodes & ({"sluice_stream_mic"} | own) else None, "Don't add Sluice: Broadcast or Sluice: OBS", avoid=True)
+    )
+    per_steps = [
+        (
+            "Turn off OBS's own audio",
+            "File › Settings › Audio › Global Audio Devices: Desktop Audio and Mic/Auxiliary Audio to Disabled",
+        ),
+        ("Add a source for each channel", "Sources › + › Audio Input Capture (PipeWire) › name it › pick its device below"),
+        ("Using more than one scene?", "In each other scene: + › Audio Input Capture › Add Existing"),
+        ("Separate recording tracks (optional)", "Edit › Advanced Audio Properties › Tracks"),
+    ]
+    if mode == OBS_PER and obs:
+        for name, label in obs_missing(engine, nodes):
+            problems.append(
+                Problem(
+                    f"OBS doesn't record {label} yet",
+                    f"Something plays on {label}, but your stream won't have it. In OBS, add an Audio Input Capture with {name}.",
+                    ("Copy name", f"copy:{name}"),
+                )
+            )
+    modes = {OBS_ONE: (one_steps, one_checks), OBS_PER: (per_steps, per_checks)}
+    steps, checks = modes[mode]
+    if not obs:
+        status = Check(None, "OBS is open, not recording from Sluice yet" if running else "Not open now")
+    elif mode == OBS_ONE:
+        status = _status(one_checks, True, "Records from Sluice")
+        if autoroute.FEED_SINK in nodes:
+            status = Check(True, "Records all your channels" + (" and Sluice: Mic" if mic_target in nodes else ""))
+    else:
+        got = [n for c, (_node, n, _l) in zip(per_checks, wanted) if c.ok]
+        status = Check(True, "Records " + ", ".join(n.replace("Sluice: ", "").replace(" for OBS", "") for n in got))
+    if any(doubled.app_of(k).lower() in ("obs",) or doubled.friendly(doubled.app_of(k)) == "OBS" for k in engine.raw_mic):
+        status = Check(
+            False, next(doubled.short_for(k) for k in engine.raw_mic if doubled.friendly(doubled.app_of(k)) == "OBS").lstrip("⚠ ")
+        )
+    return Card("obs", "OBS", "broadcast", status, running, steps, checks, "obs_auto_action", modes, mode)
+
+
+def _apps_card(engine, streams) -> Card:
+    voice = set(DISCORD) | CALLS | autoroute.RECORDERS
+    checks = []
+    for stream in streams:
+        if _is(_stream_names(stream), voice):
+            continue  # (Discord, calls and OBS have their own cards)
+        name = doubled.friendly(stream.name)
+        channel = engine.channel_for_stream(stream)
+        if channel is not None and not channel.is_desktop:
+            checks.append(Check(True, f"{name} is on {channel.label}"))
+        else:
+            checks.append(
+                Check(None, f"{name} is on Desktop (no channel of its own)", ("Choose a channel", f"pick:{stream.key}"))
+            )
+    running = bool(checks)
+    steps = [
+        ("Leave the app's sound on Default", "Most games and browsers have no setting at all: nothing to do"),
+        ("Put the app on a channel once", "On a channel's card: + Add app or device › the app"),
+        ("That's all", "Sluice remembers it and moves it there every time it plays"),
+    ]
+    good = sum(1 for c in checks if c.ok)
+    status = Check(True, f"{good} playing on their channels") if good else Check(None, "Nothing to set")
+    return Card("apps", "Games, browsers and music", "gamepad", status, running, steps, checks)

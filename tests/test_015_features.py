@@ -130,7 +130,7 @@ def test_an_unplugged_microphone_is_said(win, engine):
     mic.devices[:] = ["alsa_input.gone"]
     engine.io.demo = False
     win.console.you.sync()
-    assert win.console.you.mic_title.text() == "MIC UNPLUGGED"
+    assert win.console.you.mic_title.text() == "UNPLUGGED"  # (0.15.0-beta.4: shorter, it was cut off in a small window)
     assert "Sluice: Mic stays" in win.console.you.mic_sub.text()
 
 
@@ -165,17 +165,21 @@ def test_the_whats_new_highlights_show_once_coming_from_014():
 
 
 def test_the_settings_streaming_page_lists_what_obs_can_record(win, engine, qapp):
-    engine.recorded = {"sluice_solo_game_mic": ["OBS"]}
+    # (0.15.0-beta.4: the devices are listed in the OBS card's "a source per channel" checklist, with a tick for each OBS
+    # records and a Copy name button for the rest)
+    from sluice.backend import Recording
+
+    engine.system.recs = [Recording(11, "OBS", "obs", "sluice_solo_game_mic")]
+    engine.check_raw_mic(100.0)
     win.open_settings("Streaming")
     qapp.processEvents()
-    window = win.settings_window
-    assert "sluice_stream_mic" in window.streaming_rows and "sluice_solo_game_mic" in window.streaming_rows
-    assert "sluice_desktop_mic" not in window.streaming_rows
-    from PySide6.QtWidgets import QLabel
-
-    hints = " ".join(lbl.text() for lbl in window.streaming_rows["sluice_solo_game_mic"].findChildren(QLabel))
-    assert "Recorded now by OBS" in hints
-    window.close()
+    card = win.settings_window.apps_page.cards["obs"]
+    assert card.mode == "per"
+    lines = {c.text: c for c in card.checks}
+    assert lines["Sluice: Game for OBS"].ok is True
+    assert lines["Sluice: Music for OBS"].ok is None and lines["Sluice: Music for OBS"].button[0] == "Copy name"
+    assert "Sluice: Desktop" not in lines
+    win.settings_window.close()
 
 
 # ----------------------------------------------------------------------------- the On Air panel and the tray

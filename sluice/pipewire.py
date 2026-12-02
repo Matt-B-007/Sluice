@@ -413,7 +413,7 @@ class PipeWireSystem(AudioSystem):
                 continue
             index = node["id"]
             live.add(index)
-            binary = (node.get("application.process.binary") or "").strip()
+            binary = program_name(node.get("application.process.binary"))
             app_name = (node.get("application.name") or "").strip()
             key = (binary or app_name or name).lower()
             if not key:
@@ -422,12 +422,12 @@ class PipeWireSystem(AudioSystem):
                 (node.get(prop) or "").strip().lower()
                 for prop in (
                     "application.name",
-                    "application.process.binary",
                     "application.id",
                     "pipewire.access.portal.app_id",
                     "application.icon_name",
                 )
             }
+            aliases.add(binary.lower())
             steam = self._steam_id(node.get("application.process.id"))
             if steam:
                 aliases.add(steam)
@@ -463,11 +463,12 @@ class PipeWireSystem(AudioSystem):
             if ours(node.get("node.name", "")):
                 continue
             app = (node.get("application.name") or node.get("node.name") or "").strip()
-            key = ((node.get("application.process.binary") or "").strip() or app).lower()
+            key = (program_name(node.get("application.process.binary")) or app).lower()
             aliases = {
                 (node.get(prop) or "").strip().lower()
-                for prop in ("application.name", "application.id", "pipewire.access.portal.app_id", "application.process.binary")
+                for prop in ("application.name", "application.id", "pipewire.access.portal.app_id")
             }
+            aliases.add(key)
             aliases.discard("")
             sources = sorted({graph.name_of(l["out_node"]) for l in graph.links if l["in_node"] == node["id"]}) or [""]
             for source in sources:
@@ -552,6 +553,16 @@ class PipeWireSystem(AudioSystem):
                 self.control.close()  # Sluice's devices and links go with the connection
             except Exception as exc:
                 log.debug("closing the PipeWire connection: %s", exc)
+
+
+def program_name(binary) -> str:
+    """The program's file name as PipeWire gives it, without the " (deleted)" Linux adds once the program was updated while it
+    runs (0.15.0-beta.3: a beta report had Chrome as "chrome (deleted)" after a Chrome update, so it no longer matched the
+    Browser channel's "chrome" and stayed on Desktop)."""
+    text = (binary or "").strip()
+    if text.endswith(" (deleted)"):
+        text = text[: -len(" (deleted)")].strip()
+    return text
 
 
 def part_of_a_filter(node: dict) -> bool:

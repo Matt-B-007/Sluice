@@ -893,6 +893,13 @@ class Engine:
         for app, back in doubled.loops(found_list, self.mixer.channels, playing, in_broadcast).items():
             found[app + doubled.LOOP_KEY] = doubled.loop_message(app, back)
         recorder = lambda app: doubled.friendly(app) == "OBS" or app.lower() in autoroute.RECORDERS  # noqa: E731
+        from . import app_setup
+
+        for app, nodes in doubled.by_app(found_list).items():  # 0.15.0-beta.4: a channel OBS has no source for
+            if recorder(app) and nodes & (self._part_nodes() - {m.sink_name + "_mic" for m in self.mixer.mixes if m.sink_name}):
+                unrecorded = app_setup.obs_missing(self, nodes)
+                if unrecorded:
+                    found[app + doubled.UNRECORDED_KEY] = doubled.unrecorded_message(app, unrecorded)
         for app in doubled.missing(found_list, self._part_nodes(), self._desktop_sink(), recorder):
             heard = [c.label for c in self.mixer.channels if not c.devices and not c.is_desktop and in_broadcast(c)]
             found[app + doubled.MISSING_KEY] = doubled.missing_message(app, heard)
@@ -1020,6 +1027,20 @@ class Engine:
             if name not in self.mixer.mic_auto_skip:
                 self.mixer.mic_auto_skip.append(name)
         del self.mixer.mic_auto_skip[:-50]
+
+    def use_sluice_mic(self, app: str) -> None:
+        """Give one voice app Sluice: Mic now (Set up your apps' "Use Sluice: Mic"), and take it off the Undo list."""
+        target = self.mic_target()
+        raw = {self._mic_device(c) for c in self.mixer.channels if c.devices} - {""}
+        mover = getattr(self.system, "move_recording", None)
+        for rec in self.recordings_now:
+            if doubled.friendly(rec.app) != app or rec.source not in raw or target is None or mover is None:
+                continue
+            self.mixer.mic_auto_skip = [n for n in self.mixer.mic_auto_skip if n not in rec.names and n != app.lower()]
+            if self._guard(mover, rec.index, target) is not False:
+                self._rec_moved[rec.index] = ("mic", rec.source, rec.app, rec.names)
+                log.info("%s now records %s (Set up your apps)", rec.app, target)
+        self.check_raw_mic(time.monotonic())
 
     def set_obs_desktop_auto(self, on: bool) -> None:
         self.mixer.obs_desktop_auto = bool(on)

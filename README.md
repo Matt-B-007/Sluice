@@ -58,7 +58,18 @@ The On Air panel (a double-click on the tray icon, or a click if you choose it),
 ![On Air panel](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.15.0-beta.3
+## What's new in 0.15.0-beta.4
+
+- **Set up your apps is a card per app**: what needs a look first (each with a button that fixes it or shows how), then
+  Discord, OBS, games and browsers, and other calls, each with numbered steps in the app's own words, a checklist that ticks
+  itself, and its switch. OBS shows the steps for the way you use it, with a live list of your channels for a source per
+  channel.
+- **A warning when OBS doesn't record a channel** that something plays on (a channel added after OBS was set up).
+- **Fixed**: Chrome updated while running stayed on Desktop; reports showed "nan dB" for the microphone inputs and 0.0us in
+  the pw-top table; the start-up time after starting in the tray.
+- **The logo has no dark square** in the taskbar and the window's corner.
+
+### In beta.3
 
 From a beta tester's reports: setting up should be as simple as Elgato's, with no clicking from button to button.
 
@@ -258,8 +269,8 @@ remembers are the same as in 0.14 (`sluice_stream_mic`, `sluice_solo_game_mic`),
 ## Setting up your apps
 
 **Leave every app's speaker and microphone on *Default*.** Sluice is the default output and microphone while it runs, so
-that is all most apps need. *Settings › Set up your apps* shows each app playing or recording with a tick, or a warning and
-what to do. Two things Sluice sets up by itself (both can be switched off on that page):
+that is all most apps need. *Settings › Set up your apps* starts with what needs a look, each with a button that fixes it or shows how, then has a
+card per app with numbered steps in that app's own words and a checklist that ticks itself. Two things Sluice sets up by itself (both can be switched off on that page):
 
 - **OBS gets all your channels.** A fresh OBS records *Desktop Audio* and *Mic/Aux*. Desktop is Sluice: Desktop, which only
   has the apps on no channel, so on its own the stream would miss your browser, games, chat and music. When OBS records

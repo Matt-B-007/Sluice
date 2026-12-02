@@ -319,7 +319,16 @@ def test_only_the_last_round_of_pw_top_is_kept():
     assert "S   88" not in kept  # the first round is dropped
     assert report.last_pw_top_round("no header at all\nline") == "no header at all\nline"
     assert report.last_pw_top_round("") == "(no output)"
-    assert len(report.last_pw_top_round("S   ID\n" + "x\n" * 500).splitlines()) <= 40
+    # (0.15.0-beta.3: up to 80 lines, as Sluice has more devices now; 40 cut a report's table short)
+    assert len(report.last_pw_top_round("S   ID\n" + "x\n" * 500).splitlines()) <= 82
+
+
+def test_a_pw_top_round_with_timings_is_kept_over_a_later_one_without():
+    """0.15.0-beta.3: a report showed a table where every time was 0.0us (the first round)."""
+    first_only = PW_TOP.split("S   ID", 2)
+    untimed = "S   ID" + first_only[1].replace("1.0ms", "0.0us").replace("0.2ms", "0.0us").replace("0.9ms", "0.0us")
+    assert "no timings yet" in report.last_pw_top_round(untimed)
+    assert "no timings" not in report.last_pw_top_round(PW_TOP)
 
 
 def test_the_report_has_the_buffer_size_and_who_is_erring(monkeypatch):

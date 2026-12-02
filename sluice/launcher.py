@@ -43,7 +43,8 @@ def png_icon_paths() -> list:
 
 
 def bundled_icon() -> Path:
-    """0.13.1: the launcher icon (the House Standard's rounded dark square with the blue symbol)."""
+    """The launcher icon: the taskbar, the window's corner and the applications menu (0.15.0-beta.4: the symbol on a transparent
+    background; it was the House Standard's rounded dark square)."""
     return Path(__file__).with_name("data") / "sluice-launcher.svg"
 
 

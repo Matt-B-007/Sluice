@@ -133,7 +133,7 @@ def test_the_tray_states_look_different_and_say_what_they_mean(qapp):
     assert any(red(c) or (c.red() > 220 and c.green() < 140) for c in bottom_right(problem))
 
 
-def test_the_logo_is_one_blue_symbol_and_the_launcher_icon_is_the_house_square(qapp):
+def test_the_logo_is_one_blue_symbol_and_the_launcher_icon_has_no_square(qapp):
     from pathlib import Path
 
     from PySide6.QtGui import QImage
@@ -144,14 +144,15 @@ def test_the_logo_is_one_blue_symbol_and_the_launcher_icon_is_the_house_square(q
     assert "<rect" not in logo and 'fill="#3b82f6"' in logo and 'stroke="#3ddc84"' in logo
     assert "#0d9488" not in logo and "#f0603f" not in logo
     launcher = (data / "sluice-launcher.svg").read_text()
-    assert (
-        'fill="#0c1016"' in launcher and 'rx="28"' in launcher and 'stroke-opacity="0.35"' in launcher and "#60a5fa" in launcher
-    )
+    # 0.15.0-beta.4: the launcher icon is the symbol on a transparent background (a beta tester asked for no dark square in
+    # the taskbar and the window's corner), so there is no square to check for any more
+    assert "<rect" not in launcher and "#0c1016" not in launcher and "#60a5fa" in launcher
     assert 'stroke="#3ddc84"' in launcher  # 0.13.1-beta.2: the arcs are green there too
     for size in (16, 128, 512):
         image = QImage(str(data / "png" / f"sluice-{size}.png"))
-        assert image.pixelColor(0, 0).alpha() == 0  # the rounded corner
-        assert image.pixelColor(size // 2, max(1, size // 10)).name() == "#0c1016"  # the House dark square
+        assert image.pixelColor(0, 0).alpha() == 0  # transparent around the symbol
+        assert image.pixelColor(size // 2, size // 2).alpha() > 0  # the S
+        assert image.pixelColor(size // 2, max(1, size // 10)).name() != "#0c1016"  # no dark square
 
 
 def test_every_logo_size_exists_and_matches_the_svg(qapp):

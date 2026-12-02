@@ -55,30 +55,7 @@ OLD_SECTION_NAMES = {
     "Setup check": "Audio",
     "Streaming": APPS,
 }
-SETUP = "Audio"
-GUIDE = (
-    (
-        "OBS: one source (simple)",
-        "In OBS › Settings › Audio, leave Desktop Audio and Mic/Auxiliary Audio on Default. Desktop Audio then gets all your "
-        "channels except your mic, Mic/Aux is Sluice: Mic, and the Broadcast dials in Sluice set the levels.",
-    ),
-    (
-        "OBS: a source per channel",
-        "Set Desktop Audio and Mic/Auxiliary Audio to Disabled, then add an Audio Input Capture for each channel: Sluice: Mic, "
-        "Sluice: Game for OBS, Sluice: Chat for OBS... Each follows its Broadcast dial and mute. Do not add Sluice: Broadcast "
-        "as well (that would be twice) or Sluice: OBS (OBS would hear itself). Separate recording tracks: Edit › Advanced "
-        "Audio Properties › Tracks.",
-    ),
-    (
-        "Discord, Zoom, Teams and other calls",
-        "Input and Output on Default. Their sound goes to the Chat channel (add the app to Chat once if it lands on Desktop) "
-        "and they hear Sluice: Mic, your microphone with its effects.",
-    ),
-    (
-        "Games, browsers and music",
-        "Nothing to set. Put an app on a channel once with + Add app or device on the channel's card; Sluice remembers it.",
-    ),
-)  # the setup check is at the foot of Audio (it is looked at when Audio is first opened)
+SETUP = "Audio"  # the setup check is at the foot of Audio (it is looked at when Audio is first opened)
 
 
 def _heading(text: str) -> QLabel:
@@ -597,96 +574,39 @@ class SettingsWindow(QDialog):
         QTimer.singleShot(1500, button, lambda: button.setText(words))
 
     def _streaming(self, column: QVBoxLayout) -> None:
-        """0.15.0-beta.3: Set up your apps. What each app does now (a tick or a warning), what Sluice sets up by itself, short
-        steps for what it cannot (OBS with separate tracks), and the devices OBS can record. A beta tester: "this is supposed
-        to be simple, people don't need to click button after button"."""
-        w = self.window_
+        """Set up your apps (0.15.0-beta.4): what needs a look, then a card per app with numbered steps, a live checklist and
+        its switch (see ui_appsetup). A beta tester: "this is supposed to be simple"."""
+        from .ui_appsetup import AppSetupPage
+
         column.addWidget(
             _note(
                 "Most apps need nothing: leave their speaker and microphone on Default. Sluice is the default, puts every "
-                "app on its channel, and sets up the rest below by itself."
+                "app on its channel, and does the rest below by itself."
             )
         )
-        column.addWidget(_heading("Your apps now"))
-        holder = QWidget()
-        self.apps_box = QVBoxLayout(holder)
-        self.apps_box.setContentsMargins(0, 0, 0, 0)
-        self.apps_box.setSpacing(0)
-        column.addWidget(holder)
-        auto = self._group(column, "Sluice sets these up for you")
-        self._bind(auto, w.obs_auto_action)
-        self._bind(auto, w.voice_mic_action)
-        guide = self._group(column, "How to set up each app")
-        for name, hint in GUIDE:
-            self._row(guide, name, None, hint)
-        holder = QWidget()
-        self.streaming_box = QVBoxLayout(holder)
-        self.streaming_box.setContentsMargins(0, 0, 0, 0)
-        self.streaming_box.setSpacing(10)
-        column.addWidget(holder)
+        self.apps_page = AppSetupPage(self)
+        column.addWidget(self.apps_page)
 
     def _refresh_apps_if_shown(self) -> None:
-        if not self.isVisible() or self.sections.currentRow() != SECTIONS.index(APPS):
-            return
-        from . import app_status
+        if self.isVisible() and self.sections.currentRow() == SECTIONS.index(APPS):
+            self.apps_page.refresh()
 
-        if app_status.describe(self.window_.engine) != getattr(self, "app_lines", None):
-            self._fill_apps()
-            self._fill_streaming()
+    def scroll_to_card(self, key: str) -> None:
+        """Bring a card of Set up your apps into view (a problem's Show me)."""
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QScrollArea
 
-    def _fill_apps(self) -> None:
-        """The "Your apps now" rows, from what plays and records now."""
-        from . import app_status
+        def go() -> None:
+            for frame in self.apps_page.findChildren(QFrame, "setupcard"):
+                if frame.property("card") == key:
+                    area = frame.parentWidget()
+                    while area is not None and not isinstance(area, QScrollArea):
+                        area = area.parentWidget()
+                    if area is not None:
+                        area.ensureWidgetVisible(frame, 0, 40)
+                    return
 
-        box = self.apps_box
-        while box.count():
-            item = box.takeAt(0)
-            if item.widget() is not None:
-                item.widget().hide()
-                item.widget().deleteLater()
-        frame = QFrame()
-        frame.setObjectName("settingsgroup")
-        group = QVBoxLayout(frame)
-        group.setContentsMargins(0, 0, 0, 0)
-        group.setSpacing(0)
-        lines = app_status.describe(self.window_.engine)
-        self.app_lines = lines
-        for line in lines:
-            row, label = self._row(group, ("\u2713  " if line.ok else "\u26a0  ") + line.title, None, line.detail)
-            row.setProperty("warn", not line.ok)
-            row.setAccessibleName(line.title)
-        box.addWidget(frame)
-
-    def _fill_streaming(self) -> None:
-        box = self.streaming_box
-        while box.count():
-            item = box.takeAt(0)
-            if item.widget() is not None:
-                item.widget().hide()
-                item.widget().deleteLater()
-        engine = self.window_.engine
-        recorded = getattr(engine, "recorded", {}) or {}
-        frame = QFrame()
-        frame.setObjectName("settingsgroup")
-        group = QVBoxLayout(frame)
-        group.setContentsMargins(0, 0, 0, 0)
-        group.setSpacing(0)
-        rows = [("sluice_stream_mic", "Sluice: Broadcast", "Everything in the Broadcast mix: what your audience hears.")]
-        for channel in engine.mixer.channels:
-            if channel.separate:
-                rows.append((f"{channel.solo_sink_name}_mic", channel.solo_description, f"Only {channel.label}."))
-        self.streaming_rows = {}
-        for node, name, hint in rows:
-            apps = recorded.get(node, [])
-            if apps:
-                hint += f" Recorded now by {' and '.join(apps)}."
-            copy = QPushButton("Copy name")
-            copy.setAccessibleName(f"Copy {name}")
-            copy.clicked.connect(lambda _c=False, n=name, b=copy: self._copy_command(n, b))
-            row, _label = self._row(group, name, copy, hint)
-            self.streaming_rows[node] = row
-        box.addWidget(_heading("Devices OBS can record"))
-        box.addWidget(frame)
+        QTimer.singleShot(0, self, go)
 
     def _help_about(self, column: QVBoxLayout) -> None:
         """0.15.0: reports, privacy, about and uninstalling, in one section (the red Uninstall box is always last)."""
@@ -777,8 +697,7 @@ class SettingsWindow(QDialog):
         offer = w.engine_rebuild_state()
         self.rebuild_button.setEnabled(offer[0])
         self.rebuild_hint.setText(offer[1])
-        self._fill_streaming()
-        self._fill_apps()
+        self.apps_page.refresh()
         system = w.engine.system
         out = system.default_sink() if hasattr(system, "default_sink") else None
         mic = system.default_source() if hasattr(system, "default_source") else None

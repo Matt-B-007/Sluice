@@ -252,6 +252,22 @@ def test_apps_and_recorders_are_found_and_moved_by_metadata(system):
         system.move_stream(99999, "sluice_ch_browser")
 
 
+def test_a_program_updated_while_it_runs_keeps_its_name(system):
+    """0.15.0-beta.3: a beta report had Chrome as "chrome (deleted)" after a Chrome update while it ran (Linux adds that to
+    the file name), so it no longer matched the Browser channel's "chrome" and stayed on Desktop."""
+    c = system.control
+    desktop = c.add_node("sluice_desktop", "Audio/Sink", "Sluice: Desktop")
+    chrome = c.add_node(
+        "Google Chrome",
+        "Stream/Output/Audio",
+        "",
+        **{"application.name": "Google Chrome", "application.process.binary": "chrome (deleted)"},
+    )
+    c.link(c.add_port(chrome, "output_FL", "out"), c.add_port(desktop, "playback_FL", "in"))
+    (stream,) = system.list_streams()
+    assert stream.key == "chrome" and "chrome (deleted)" not in stream.names
+
+
 def test_the_linker_links_by_name_and_removes_only_its_own_links(system):
     c = system.control
     sluice = c.add_node("sluice", "Audio/Sink", "Sluice")
