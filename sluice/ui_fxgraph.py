@@ -219,8 +219,8 @@ class FxGraph(QWidget):
         for x, db, label in ((self.rect().left() + 18, self.in_db, "IN"), (self.rect().right() - 26, out_db, "OUT")):
             self._meter(p, QRectF(x, g.top(), 8, g.height()), (db + 70) / 70, label)
         # the scale and what the dot says
-        p.setFont(hud.mono_font(9, 500))
-        p.setPen(QColor(hud.FAINT))
+        p.setFont(hud.mono_font(10, 500))  # 0.15.0-beta.6: 10 px in the readable grey (9 px in the faint one)
+        p.setPen(QColor(hud.DIM))
         left, right = ("20 HZ", "20 KHZ") if kind == "eq" else ("−70 DB", "0 DB")
         p.drawText(QRectF(g.left(), g.bottom() + 6, 80, 14), int(Qt.AlignmentFlag.AlignLeft), left)
         p.drawText(QRectF(g.right() - 80, g.bottom() + 6, 80, 14), int(Qt.AlignmentFlag.AlignRight), right)
@@ -254,6 +254,6 @@ class FxGraph(QWidget):
             on = pos <= level
             color = hud.MUTE if pos > 0.88 else hud.WARN if pos > 0.72 else hud.LIVE
             p.fillRect(QRectF(rect.left(), y, rect.width(), h), QColor(color) if on else QColor("#151b24"))
-        p.setFont(hud.mono_font(8, 500))
+        p.setFont(hud.mono_font(10, 500))
         p.setPen(QColor(hud.DIM))
-        p.drawText(QRectF(rect.center().x() - 14, rect.bottom() + 6, 28, 12), int(Qt.AlignmentFlag.AlignCenter), label)
+        p.drawText(QRectF(rect.center().x() - 16, rect.bottom() + 5, 32, 14), int(Qt.AlignmentFlag.AlignCenter), label)

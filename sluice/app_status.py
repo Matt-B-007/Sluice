@@ -70,7 +70,7 @@ def describe(engine) -> list:
         voice = any(autoroute.is_voice(r) for r in items)
         if mine:
             key = next(k for k in warnings if doubled.friendly(doubled.app_of(k)) == app)
-            lines.append(Line(False, doubled.short_for(key).lstrip("⚠ ").strip(), mine[0]))
+            lines.append(Line(False, doubled.brief(key, (getattr(engine, "raw_info", {}) or {}).get(key))[0], mine[0]))
             continue
         heard = ", ".join(sorted(names.get(n, n) for n in nodes))
         if recorder:

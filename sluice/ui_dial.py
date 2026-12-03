@@ -19,7 +19,8 @@ from . import ui_readouts as readouts
 from .model import MAX_DB, MIN_DB
 
 SEGMENTS = 40
-MAJOR = (-40.0, -20.0, -10.0, 0.0, 6.0)
+MAJOR_PCT = (25.0, 50.0, 75.0, 100.0, 125.0, 150.0)  # 0.15.0-beta.6: the marks round a dial, in percent (100% is the bright one)
+MAJOR = tuple(round(60.0 * math.log10(p / 100.0), 3) for p in MAJOR_PCT)  # the same marks in dB
 # 0.14.0-beta.3: how often a dial redraws and its readout moves is the Smoothness setting (ui_hud.frame_seconds and
 # readout_seconds): 15 and 9 a second before, 30 and 15 now by default.
 
@@ -36,8 +37,10 @@ def _pt(c: QPointF, r: float, pos: float) -> QPointF:
 
 FALL_PER_SECOND = 1.8  # 0.14.0-beta.5: how fast the ring falls (0.06 a frame at 30 frames a second, as at Smooth)
 PEAK_FALL_PER_SECOND = 0.36  # ...and the peak mark (0.012 a frame)
-SCALE_MIN_PX = 9.0  # 0.14.0-beta.5: the smallest the −∞ and +12 under a dial are drawn
-UNIT_MIN_PX = 8.5  # ...and the unit under its number
+SCALE_MIN_PX = 9.0  # 0.14.0-beta.5: the smallest scale text round a dial is drawn (beta.6 draws none: kept for the widgets)
+UNIT_MIN_PX = (
+    10.0  # ...and the small line under its number (0.15.0-beta.6: 10 px; it was 8.5, and is now the dB under the percent)
+)
 
 
 class Dial(QWidget):
@@ -171,10 +174,11 @@ class Dial(QWidget):
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
         if self._drag_y is None:
             return
-        per_px = (MAX_DB - MIN_DB) / (self.height() * 1.6)
+        # 0.15.0-beta.6: along the ring's travel (the percent scale), so the pointer follows the ring
+        per_px = 1.0 / (self.height() * 1.6)
         if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
             per_px /= 5
-        self._emit(self._drag_db + (self._drag_y - event.position().y()) * per_px)
+        self._emit(hud.pos_to_db(hud.db_to_pos(self._drag_db) + (self._drag_y - event.position().y()) * per_px))
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         self._drag_y = None
@@ -188,22 +192,21 @@ class Dial(QWidget):
             event.ignore()
             return
         notches = event.angleDelta().y() / 120.0
-        self._emit(self.db + notches * (0.2 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1.0))
+        self._emit(hud.step_db(self.db, notches, bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)))
         event.accept()
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         key, fine = event.key(), bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
-        step = 0.1 if fine else 1.0
-        moves = {
-            Qt.Key.Key_Up: step,
-            Qt.Key.Key_Right: step,
-            Qt.Key.Key_Down: -step,
-            Qt.Key.Key_Left: -step,
-            Qt.Key.Key_PageUp: 6.0,
-            Qt.Key.Key_PageDown: -6.0,
+        moves = {  # 0.15.0-beta.6: steps of 1% (Shift 0.5%), or 1 dB (Shift 0.1 dB) when levels show in dB; Page 10 steps
+            Qt.Key.Key_Up: 1,
+            Qt.Key.Key_Right: 1,
+            Qt.Key.Key_Down: -1,
+            Qt.Key.Key_Left: -1,
+            Qt.Key.Key_PageUp: 10,
+            Qt.Key.Key_PageDown: -10,
         }
         if key in moves:
-            self._emit(self.db + moves[key])
+            self._emit(hud.step_db(self.db, moves[key], fine and abs(moves[key]) == 1))
         elif key == Qt.Key.Key_Home:
             self._emit(0.0)
         elif key == Qt.Key.Key_End:
@@ -262,31 +265,37 @@ class Dial(QWidget):
             p.drawLine(_pt(c, 55.5 * k, pos), _pt(c, 58 * k, pos))
         for db in MAJOR:
             pos = hud.db_to_pos(db)
-            p.setPen(QPen(QColor(hud.WARN if db == 0 else "#5d6878"), 1.2 * k))
-            p.drawLine(_pt(c, 54 * k, pos), _pt(c, 58 * k, pos))
+            if db == 0:  # 0.15.0-beta.6: 100%, a longer bright mark (the boost past it is drawn in amber)
+                p.setPen(QPen(QColor(hud.TEXT), 1.6 * k))
+                p.drawLine(_pt(c, 53 * k, pos), _pt(c, 59 * k, pos))
+            else:
+                p.setPen(QPen(QColor("#5d6878"), 1.2 * k))
+                p.drawLine(_pt(c, 54 * k, pos), _pt(c, 58 * k, pos))
         seg_w = 2.4 * k
         for r_in, r_out in [(47, 52), (39.5, 44.5)] if self.stereo else [(43, 51)]:
             p.setPen(QPen(QColor("#2a171b" if self.muted else hud.SEG_OFF), seg_w))
             for i in range(SEGMENTS):
                 pos = (i + 0.5) / SEGMENTS
                 p.drawLine(_pt(c, r_in * k, pos), _pt(c, r_out * k, pos))
-        # 0.14.0-beta.5: at least 9 px and a brighter grey (6 px, barely readable, on the usual 128 px dial)
-        p.setFont(hud.mono_font(max(SCALE_MIN_PX, 6 * k), 500))
-        p.setPen(QColor(hud.DIM))
-        p.drawText(QPointF(c.x() - 36 * k, c.y() + 50 * k), "\u2212\u221e")
-        p.drawText(QPointF(c.x() + 22 * k, c.y() + 50 * k), "+12")
+        # 0.15.0-beta.6: no "−∞" and "+12" under the dial any more: the big number says the level, and the bright mark is 100%
         # the mix's name, made small enough to fit inside the ring at that height (0.14.0-beta.2: "BROADCAST" and "RECORDING"
         # touched the ring on the smallest dials)
-        pixels = 8 * k * (1.1 if self.big else 1.0)
+        # 0.15.0-beta.6: never under 10 px (it went down to 5): the letters close up first, then the ring's room decides
+        pixels = max(10.0, 8 * k * (1.1 if self.big else 1.0))
         font = hud.hud_font(pixels, 600, 24)
         caption = self.caption.upper()
         room = 2 * math.sqrt(max(1.0, (41 * k) ** 2 - (30 * k) ** 2)) - 4 * k
-        while QFontMetricsF(font).horizontalAdvance(caption) > room and pixels > 5:
+        for spacing in (16, 8, 2):
+            if QFontMetricsF(font).horizontalAdvance(caption) <= room:
+                break
+            font = hud.hud_font(pixels, 600, spacing)
+        while QFontMetricsF(font).horizontalAdvance(caption) > room and pixels > 10:
             pixels -= 0.5
-            font = hud.hud_font(pixels, 600, 16)
+            font = hud.hud_font(pixels, 600, 2)
         p.setFont(font)
         p.setPen(QColor(color))
-        p.drawText(QRectF(c.x() - 40 * k, c.y() - 30 * k, 80 * k, 10 * k), int(Qt.AlignmentFlag.AlignCenter), caption)
+        h = max(13.0, 10 * k)
+        p.drawText(QRectF(c.x() - 40 * k, c.y() - 25 * k - h / 2, 80 * k, h), int(Qt.AlignmentFlag.AlignCenter), caption)
         p.end()
         rings = [(47, 52), (39.5, 44.5)] if self.stereo else [(43, 51)]
         self._lines = [
@@ -331,6 +340,15 @@ class Dial(QWidget):
                 pen.setStyle(Qt.PenStyle.DashLine)
             p.setPen(pen)
             p.drawPath(path)
+            if pos > hud.NORMAL_AT + 0.002 and not self.muted:  # 0.15.0-beta.6: the boost past 100% in amber
+                boost = QPainterPath(_pt(c, r_arc, hud.NORMAL_AT))
+                boost.arcTo(
+                    QRectF(c.x() - r_arc, c.y() - r_arc, 2 * r_arc, 2 * r_arc),
+                    -_angle(hud.NORMAL_AT),
+                    -270 * (pos - hud.NORMAL_AT),
+                )
+                p.setPen(QPen(QColor(hud.WARN), 2.6 * k))
+                p.drawPath(boost)
         tip = _pt(c, 58 * k, pos)
         p.setPen(QPen(QColor(hud.TEXT), 1.3 * k))
         p.drawLine(_pt(c, r_arc - 3 * k, pos), tip)
@@ -398,10 +416,10 @@ class Dial(QWidget):
             p.drawText(QRectF(c.x() - 40 * k, c.y() - 21 * k + 1, 80 * k, 22 * k), int(Qt.AlignmentFlag.AlignCenter), text)
         p.setPen(QColor(hud.MUTE_TEXT if self.muted else hud.TEXT))
         p.drawText(QRectF(c.x() - 40 * k, c.y() - 21 * k, 80 * k, 22 * k), int(Qt.AlignmentFlag.AlignCenter), text)
-        p.setFont(hud.mono_font(max(UNIT_MIN_PX, 7 * k), 500))  # 0.14.0-beta.5: at least 8.5 px (7.5 px on a 128 px dial)
+        p.setFont(hud.mono_font(max(UNIT_MIN_PX, 7 * k), 500))  # 0.15.0-beta.6: at least 10 px
         p.setPen(QColor(hud.DIM))
         if not self.muted and unit:
-            p.drawText(QRectF(c.x() - 30 * k, c.y() + 0.5 * k, 60 * k, max(10.0, 8 * k)), int(Qt.AlignmentFlag.AlignCenter), unit)
+            p.drawText(QRectF(c.x() - 32 * k, c.y() + 0.5 * k, 64 * k, max(12.0, 8 * k)), int(Qt.AlignmentFlag.AlignCenter), unit)
         if self.style_letter != "L":
             readouts.draw(p, QRectF(c.x() - 28 * k, c.y() + 10 * k, 56 * k, 17.5 * k), self.style_letter, self.state, self.color)
         if self.hasFocus():

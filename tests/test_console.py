@@ -112,7 +112,11 @@ def test_a_dial_turns_a_channel_up_and_mute_and_link_reach_the_engine(win, qapp)
     dial.setFocus()
     before = engine.mixer.channel("game").levels[MONITOR]
     QTest.keyClick(dial, Qt.Key.Key_Up)
-    assert engine.mixer.channel("game").levels[MONITOR] == pytest.approx(before + 1.0, abs=0.05)
+    # 0.15.0-beta.6: an arrow is a step of 1% now that the percent is the big number (it was 1 dB)
+    from sluice.ui_hud import db_to_pct
+
+    after = engine.mixer.channel("game").levels[MONITOR]
+    assert db_to_pct(after) == pytest.approx(db_to_pct(before) + 1.0, abs=0.3)
     QTest.keyClick(dial, Qt.Key.Key_End)
     assert engine.mixer.channel("game").levels[MONITOR] == MIN_DB and "off" in dial.toolTip()
     QTest.keyClick(dial, Qt.Key.Key_Home)
@@ -171,16 +175,17 @@ def test_the_mic_ring_and_the_you_band_follow_the_microphone(win, qapp):
     assert engine.mic_muted and band.ring.muted and band.ring.accessibleName().startswith("Unmute")
     band.ring.click()
     assert not engine.mic_muted and not band.ring.muted
-    band.hear_button.click()
-    assert engine.hear_broadcast and band.hear_button.isChecked() and "Broadcast mix" in win.status_label.text()
-    band.hear_button.click()
+    hear = win.console.master.hear_button  # 0.15.0-beta.6: "Hear my stream", in the Headphones block
+    hear.click()
+    assert engine.hear_broadcast and hear.isChecked() and "Broadcast mix" in win.status_label.text()
+    hear.click()
     assert not engine.hear_broadcast
 
 
 def test_copy_obs_name_copies_the_whole_device_name(win, qapp):
     from PySide6.QtGui import QGuiApplication
 
-    win.console.you.copy_button.click()
+    win.console.master.copy_button.click()  # 0.15.0-beta.6: in the Stream block
     name = win.engine.mixer.mix(STREAM).source_description
     assert QGuiApplication.clipboard().text() == name and name in win.status_label.text()
 
@@ -375,13 +380,15 @@ def test_the_first_run_card_is_shown_whole(qapp, tmp_path):
 
 
 def test_each_mix_has_its_limiter_in_master_out(win, qapp):
+    """0.15.0-beta.6: the limiters' switches are in Settings › Audio (and the Settings menu); the Master column shows a light."""
     master = win.console.master
     for mix in win.engine.mixer.mixes:
-        button = master.limiters[mix.id]
+        action = win.limiter_actions[mix.id]
         before = mix.limiter
-        button.click()
-        assert win.engine.mixer.mix(mix.id).limiter is (not before) and button.isChecked() is (not before)
-        button.click()
+        action.trigger()
+        assert win.engine.mixer.mix(mix.id).limiter is (not before) and action.isChecked() is (not before)
+        action.trigger()
+        assert master.states[mix.id].text().endswith("LEVEL OK")
     assert all(master.mutes[m.id].accessibleName() == f"Mute {m.label}" for m in win.engine.mixer.mixes)
 
 
@@ -411,7 +418,8 @@ def test_show_levels_as_reaches_the_dials_and_the_popover(win, qapp):
         popover.show_near()
         assert popover.values["mic"].text().endswith("%")
         win.set_level_units("both")
-        assert hud.level_parts(0.0) == ("0.0", "DB · 100%") and "100%" in popover.values["mic"].text()
+        # 0.15.0-beta.6: under Both the percent is the big number and the dB the small one (it was the other way round)
+        assert hud.level_parts(0.0) == ("100%", "0.0 DB") and "100%" in popover.values["mic"].text()
         win.set_level_units("db")
         assert hud.level_parts(-6.0) == ("−6.0", "DB")
         popover.hide()
@@ -495,7 +503,12 @@ def test_the_wheel_only_turns_a_dial_that_is_selected(win, qapp):
     assert not wheel() and win.engine.mixer.channel("game").levels[MONITOR] == before  # passed on to the scroll area
     dial.setFocus()
     if dial.hasFocus():  # (a test screen may not give focus to a window that is not active)
-        assert wheel() and win.engine.mixer.channel("game").levels[MONITOR] == before + 1.0
+        # 0.15.0-beta.6: a notch is 1% now that the percent is the big number (it was 1 dB)
+        from sluice.ui_hud import db_to_pct
+
+        assert wheel() and db_to_pct(win.engine.mixer.channel("game").levels[MONITOR]) == pytest.approx(
+            db_to_pct(before) + 1.0, abs=0.3
+        )
 
 
 def test_a_level_can_be_typed_into_a_dial(win, qapp, monkeypatch):
@@ -571,7 +584,7 @@ def test_your_normal_output_is_the_system_default_not_silence(win, qapp):
     from sluice.ui_console import listen_text
 
     engine = win.engine
-    you = win.console.you
+    you = win.console.master  # 0.15.0-beta.6: the Listen picker is in the Headphones block
     you._set_listen(None)
     assert engine.resolve_mix_sink(engine.mixer.mix(MONITOR)) is None and listen_text(engine).startswith("nowhere")
     assert "plays nowhere" in win.status_label.text()
@@ -580,9 +593,8 @@ def test_your_normal_output_is_the_system_default_not_silence(win, qapp):
     assert listen_text(engine).startswith("Your normal output (")
     # 0.14.0-beta.5: the narrow places only name the device ("your normal output (…" was cut off); the tooltip says the rest
     name = listen_text(engine)[len("Your normal output (") : -1]
-    assert win.console.master.dests[MONITOR].text() == "to " + name
-    assert win.console.you.listen_device.text() == name + " ▾"
-    assert "your normal output" in win.console.you.listen_device.toolTip()
+    assert win.console.master.listen_device.text() == name + " ▾"
+    assert "your normal output" in win.console.master.listen_device.toolTip()
 
 
 def test_the_listen_menu_puts_stereo_first_marks_multichannel_and_offers_none(win, qapp):
@@ -591,14 +603,14 @@ def test_the_listen_menu_puts_stereo_first_marks_multichannel_and_offers_none(wi
 
     engine = win.engine
     engine.sinks = [Device("alsa_output.elgato.multichannel-output", "Elgato Wave XLR Pro", channels=17)] + list(engine.sinks)
-    menu = win.console.you.build_listen_menu()
+    menu = win.console.master.build_listen_menu()  # 0.15.0-beta.6: in the Headphones block
     shown = [(a.text(), a.toolTip()) for a in menu.actions() if a.text()]
     texts = [t for t, _ in shown]
     assert texts[0].startswith("Your normal output") and texts[-1].startswith("None")
     multi = next(i for i, t in enumerate(texts) if "[17 channels]" in t)
     assert multi == len(texts) - 2 and "first two channels" in shown[multi][1]  # after every stereo device, explained
     assert all(not d.name.startswith("sluice") for d in listen_sinks(engine))
-    win.console.you._set_listen("alsa_output.elgato.multichannel-output")
+    win.console.master._set_listen("alsa_output.elgato.multichannel-output")
     assert "17 channels" in win.status_label.text()
     menu.deleteLater()
 
@@ -701,9 +713,12 @@ def test_the_mic_panel_says_which_mixes_hear_you(win, qapp):
 
     mixer = win.engine.mixer
     ch = NS(mutes={MONITOR: True}, levels={MONITOR: 0.0, STREAM: 0.0})
-    assert mic_where(mixer, NS(channel=ch)) == "In Broadcast only"
+    # 0.15.0-beta.6: in words about you, not about mixes ("In Broadcast only", "In Listen and Broadcast")
+    assert mic_where(mixer, NS(channel=ch)) == "You don't hear yourself"
     ch.mutes = {}
-    assert mic_where(mixer, NS(channel=ch)) == "In Listen and Broadcast"
+    assert mic_where(mixer, NS(channel=ch)) == "You hear yourself too"
+    ch.mutes = {STREAM: True}
+    assert mic_where(mixer, NS(channel=ch)) == "Only in your headphones"
     ch.mutes = {MONITOR: True, STREAM: True}
     assert mic_where(mixer, NS(channel=ch)) == "Muted in both mixes"
 
@@ -742,8 +757,8 @@ def test_the_copy_button_names_what_it_copies(win, qapp):
     from sluice.model import STREAM
 
     source = win.engine.mixer.mix(STREAM).source_description
-    win.console.you.sync() if hasattr(win.console.you, "sync") else None
-    assert source in win.console.you.copy_button.text()
+    win.console.master.sync()  # 0.15.0-beta.6: the Stream block says the name beside its Copy button
+    assert source in win.console.master.dests[STREAM].text() and source in win.console.master.copy_button.toolTip()
 
 
 def test_rings_fall_as_fast_in_seconds_at_light_as_at_smooth(qapp):

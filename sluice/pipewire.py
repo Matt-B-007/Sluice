@@ -213,7 +213,15 @@ class PipeWireSystem(AudioSystem):
         out = []
         for node in graph.nodes.values():
             if self._real(node, SINK_CLASS):
-                out.append(Device(node["node.name"], node.get("node.description") or node["node.name"], channels=_channels(node)))
+                out.append(
+                    Device(
+                        node["node.name"],
+                        node.get("node.description") or node["node.name"],
+                        channels=_channels(node),
+                        virtual=not node.get("device.api") and not node.get("device.id"),  # (a sound card has these)
+                        rate=_rate(node),
+                    )
+                )
         return sorted(out, key=lambda d: d.description.lower())
 
     def list_sources(self) -> list:
@@ -222,7 +230,7 @@ class PipeWireSystem(AudioSystem):
         for node in graph.nodes.values():
             name = node.get("node.name", "")
             if self._real(node, "Audio/Source") or self._real(node, SOURCE_CLASS):
-                out.append(Device(name, node.get("node.description") or name, channels=_channels(node)))
+                out.append(Device(name, node.get("node.description") or name, channels=_channels(node), rate=_rate(node)))
             elif self._real(node, SINK_CLASS):  # what an output is playing (its monitor), as in 0.14
                 out.append(
                     Device(f"{name}.monitor", f"Monitor of {node.get('node.description') or name}", monitor=True, channels=2)
@@ -580,6 +588,25 @@ def _int(value) -> int:
         return int(value)
     except (TypeError, ValueError):
         return 0
+
+
+def _rate(node: dict) -> int:
+    """0.15.0-beta.6: a device's sample rate when its properties say (audio.rate, or node.rate as "1/48000"); else 0."""
+    for key in ("audio.rate", "api.alsa.rate"):
+        try:
+            value = int(str(node.get(key, "")).strip())
+        except ValueError:
+            continue
+        if value > 0:
+            return value
+    rate = str(node.get("node.rate", ""))
+    if "/" in rate:
+        try:
+            value = int(rate.split("/")[1])
+        except ValueError:
+            return 0
+        return value if value > 0 else 0
+    return 0
 
 
 def _channels(node: dict) -> int:

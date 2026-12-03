@@ -52,7 +52,15 @@ PER_CHANNEL = [
 def settle(engine, recs):
     engine.system.recs = list(recs)
     engine.check_raw_mic(100.0)
+    engine.check_raw_mic(100.0 + doubled.UNRECORDED_SECONDS + 1)
+
+
+def test_the_channel_warning_waits_for_obs_to_find_its_sources_again(engine):
+    """0.15.0-beta.5: after Sluice restarts, OBS takes a while to put its sources back; a report warned 21 s in."""
+    engine.system.recs = list(PER_CHANNEL)
+    engine.check_raw_mic(100.0)
     engine.check_raw_mic(100.0 + doubled.SECONDS + 1)
+    assert "OBS" + doubled.UNRECORDED_KEY not in engine.raw_mic
 
 
 def test_a_channel_obs_has_no_source_for_is_warned_about_while_something_plays_on_it(engine):
@@ -136,3 +144,54 @@ def test_everything_set_up_says_so(win, engine, qapp):
     top = win.settings_window.apps_page.findChildren(QFrame, "setupcard")[0]
     assert top.accessibleName() == "Everything is set up"
     win.settings_window.close()
+
+
+# ----------------------------------------------------------------------------- 0.15.0-beta.5
+def _wav(frames, tag, bits):
+    import struct
+
+    data = frames.tobytes()
+    channels = frames.shape[1]
+    fmt = struct.pack("<HHIIHH", tag, channels, 48000, 48000 * channels * bits // 8, channels * bits // 8, bits)
+    body = b"WAVE" + b"fmt " + struct.pack("<I", len(fmt)) + fmt + b"data" + struct.pack("<I", 0xFFFFFFFF) + data
+    return b"RIFF" + struct.pack("<I", 0xFFFFFFFF) + body
+
+
+def _fake(output):
+    class Fake:
+        def __init__(self, command, **kw):
+            pass
+
+        def communicate(self, timeout=None):
+            return output, b""
+
+    return Fake
+
+
+def test_the_report_reads_whole_number_samples_pipewire_16_writes():
+    """A beta report showed "771 dB": the WAV file held 32-bit whole numbers, read as floats."""
+    import numpy as np
+
+    from sluice import report
+
+    frames = np.zeros((4800, 18), dtype=np.int32)
+    frames[:, 0] = int(0.5 * 2**31)
+    frames[:, 6] = -3  # quiet noise, negative: as float bits it was nonsense
+    text = report.input_levels("elgato", 18, popen=_fake(_wav(frames, 1, 32)))
+    assert "771" not in text and text.splitlines()[0].split()[1] == "-6" and "s32" in text
+    raw = frames.tobytes()  # no header at all: floats can't be sound here, so whole numbers
+    assert report.input_levels("elgato", 18, popen=_fake(raw)).splitlines()[0].split()[1] == "-6"
+    floats = np.zeros((4800, 2), dtype=np.float32)
+    floats[:, 1] = 0.25
+    assert "-12" in report.input_levels("mic", 2, popen=_fake(_wav(floats, 3, 32)))
+
+
+def test_an_app_another_program_routed_is_left_where_it_is(engine):
+    """A beta report: Chrome was taken off "discord_capture" (Discord's screen share) three times, and put back by Discord."""
+    from sluice.backend import Device, Stream
+
+    engine.sinks = list(engine.sinks) + [Device("discord_capture", "discord_capture", virtual=True)]
+    chrome = Stream(77, "chrome", "Google Chrome", "discord_capture")
+    assert engine._target_sink(chrome) is None
+    on_card = Stream(78, "chrome", "Google Chrome", engine.sinks[0].name)
+    assert engine._target_sink(on_card) is not None  # a sound card: still moved

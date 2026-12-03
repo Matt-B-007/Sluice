@@ -38,7 +38,7 @@ def server_is_back() -> bool:
         control.close()
 
 
-def restart_command(show_window: bool = False) -> list:
+def restart_command(show_window: bool = False, extra: tuple = ()) -> list:
     """The command line that started this process (python, then the script or ``-m sluice`` and its arguments).
 
     ``show_window`` leaves out ``--minimized``: someone who just pressed a button is looking at the screen and expects
@@ -50,14 +50,17 @@ def restart_command(show_window: bool = False) -> list:
     if "--finish-move" in command:  # done once already (0.12.0)
         at = command.index("--finish-move")
         del command[at : at + 2]
+    for part in extra:  # 0.15.0-beta.6: "--demo" for the welcome screen's Try the demo
+        if part not in command:
+            command.append(part)
     return command
 
 
 RESTARTED_AT = "SLUICE_RESTARTED_AT"  # (read and removed by efficiency.process_age)
 
 
-def restart_self(show_window: bool = False) -> None:  # pragma: no cover - replaces the process
-    command = restart_command(show_window)
+def restart_self(show_window: bool = False, extra: tuple = ()) -> None:  # pragma: no cover - replaces the process
+    command = restart_command(show_window, extra)
     log.info("restarting: %s", command)
     try:
         from . import logs

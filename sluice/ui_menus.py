@@ -180,7 +180,7 @@ class MenusMixin:
         self.units_actions = {}
         units_group = QActionGroup(self)
         for key, text in (
-            ("both", "dB and percent (-18 dB · 50%)"),
+            ("both", "Percent and dB (50% · -18 dB)"),
             ("db", "dB only (-18 dB)"),
             ("percent", "Percent only (50%, as your desktop's volume)"),
         ):
@@ -188,6 +188,15 @@ class MenusMixin:
             action.setActionGroup(units_group)
             self.units_actions[key] = action
         units_menu.aboutToShow.connect(self._refresh_view_menu)
+        # 0.15.0-beta.6: the console's text size
+        size_menu = view_menu.addMenu("&Text size")
+        self.text_size_actions = {}
+        size_group = QActionGroup(self)
+        for key, text in (("normal", "Normal"), ("large", "Large (115%)"), ("larger", "Larger (130%)")):
+            action = self._action(size_menu, text, partial(self.set_text_size, key), checkable=True)
+            action.setActionGroup(size_group)
+            self.text_size_actions[key] = action
+        size_menu.aboutToShow.connect(self._refresh_view_menu)
         heading(view_menu, "Appearance")
         self.accent_menu = view_menu.addMenu("&Accent colour")
         accent_group = QActionGroup(self)
@@ -301,19 +310,28 @@ class MenusMixin:
         )
         self.pin_action.setToolTip("The panel's Pin button does the same. Escape or \u00d7 closes it")
         heading(settings_menu, "Audio")
-        buffer_menu = settings_menu.addMenu("Audio &buffer")
+        buffer_menu = settings_menu.addMenu("&Delay (audio buffer)")
         self.buffer_actions = {}
-        labels = {
-            256: "Smallest (256 frames): lowest delay, most CPU",
-            512: "Small (512 frames): the default",
-            1024: "Large (1024 frames): less CPU",
-            2048: "Largest (2048 frames): least CPU, most delay",
+        labels = {  # 0.15.0-beta.6: in milliseconds of delay first (at 48 kHz), the frames after
+            256: "5 ms (256 frames): the least delay, the most work",
+            512: "11 ms (512 frames): the default",
+            1024: "21 ms (1024 frames): fewer crackles",
+            2048: "43 ms (2048 frames): the fewest crackles, the most delay",
         }
         for frames in BUFFER_CHOICES:
             self.buffer_actions[frames] = self._action(
                 buffer_menu, labels[frames], partial(self.set_buffer, frames), checkable=True
             )
         buffer_menu.aboutToShow.connect(self._refresh_buffer_menu)
+        # 0.15.0-beta.6: the master limiters, here (their buttons left the Master column: they stay on, and a light under each
+        # dial says when they work)
+        self.limiter_actions = {}
+        for mix in self.engine.mixer.mixes:
+            where = {"monitor": "your headphones (Listen)", "stream": "your stream (Broadcast)"}.get(mix.id, mix.label)
+            action = self._action(settings_menu, f"Limiter on {where}", partial(self._toggle_limiter, mix.id), checkable=True)
+            action.setChecked(bool(mix.limiter))
+            action.setToolTip("Stops sudden peaks from clipping. Leave it on unless another limiter comes after Sluice")
+            self.limiter_actions[mix.id] = action
         self.controllers_heading = heading(settings_menu, "Controllers")
         self.controllers_heading.setVisible(False)  # until attach_controls() puts its item under it
         # "MIDI controllers and Stream Deck…" is put here by attach_controls(), in front of the next heading.
@@ -362,6 +380,7 @@ class MenusMixin:
         self.whats_new_action = self.help_menu.addAction("&What's new", self.show_whats_new)
         self.shortcuts_action = self._action(self.help_menu, "&Keyboard shortcuts", self.show_shortcuts, "F1")
         self.tour_action = self.help_menu.addAction("Show the &tour", self.show_tour)
+        self.setup_again_action = self.help_menu.addAction("&Run setup again", self.run_setup_again)  # 0.15.0-beta.6
         self.about_action = self.help_menu.addAction("&About Sluice", self.show_about)
         heading(self.help_menu, "Sluice")
         self.glitch_action = self._action(self.help_menu, "I heard a &glitch", self.mark_glitch, "Ctrl+Shift+G")
@@ -404,6 +423,7 @@ class MenusMixin:
             (self.whats_new_action, "star"),
             (self.shortcuts_action, "keyboard"),
             (self.tour_action, "checklist"),
+            (self.setup_again_action, "checklist"),
             (self.about_action, "info"),
             (self.glitch_action, "pulse"),
             (self.discord_action, "chat"),
@@ -429,6 +449,17 @@ class MenusMixin:
             old.deleteLater()  # 0.15.0-beta.3: let the last one go (each kept its whole report text, ~3 MB, for the session)
         self.report_dialog = ReportDialog(self)
         self.report_dialog.show()
+
+    def run_setup_again(self) -> None:
+        """0.15.0-beta.6: Help › Run setup again: the welcome screen, with your current answers."""
+        mixer = self.engine.mixer
+        if "firstrun" in mixer.hints_seen:
+            mixer.hints_seen.remove("firstrun")
+        self._welcome_again = True
+        self._update_first_run()
+        console = getattr(self, "console", None)
+        if console is not None and getattr(console, "scroll", None) is not None:
+            console.scroll.verticalScrollBar().setValue(0)
 
     def show_tour(self) -> None:
         """Help > Show the tour (0.13.1)."""
@@ -473,6 +504,9 @@ class MenusMixin:
         self.fullscreen_action.setChecked(self.isFullScreen())
         for key, action in getattr(self, "units_actions", {}).items():
             action.setChecked(self.engine.mixer.level_units == key)
+        size = self.engine.mixer.text_size or system_text_size()
+        for key, action in getattr(self, "text_size_actions", {}).items():
+            action.setChecked(key == size)
         self.reduce_action.setChecked(self.engine.mixer.reduce_effects)
         for key, action in getattr(self, "smoothness_actions", {}).items():
             action.setChecked(key == self.engine.mixer.smoothness)
@@ -639,6 +673,22 @@ class MenusMixin:
         self._refresh_update_menu()
 
     # ------------------------------------------------------------------ what the menu items do
+    def set_text_size(self, key: str) -> None:
+        """0.15.0-beta.6: Settings › Appearance › Text size: every console font 100%, 115% or 130%, at once."""
+        from . import ui_hud
+        from .model import TEXT_SIZES
+
+        if key not in TEXT_SIZES:
+            return
+        self.engine.mixer.text_size = key
+        ui_hud.set_text_size(key)
+        console = getattr(self, "console", None)
+        if console is not None:
+            console.rebuild_all()
+        self._refresh_view_menu()
+        self.save_settings()
+        self.say(f"Text size: {key}.")
+
     def set_level_units(self, units: str) -> None:
         """0.12.3: show levels in dB, percent or both, everywhere at once."""
         from . import ui_base
@@ -702,6 +752,13 @@ class MenusMixin:
         self.sync_from_model()
         self.say(f"{mix.label} is {'muted' if mix.mute else 'on'}.")
 
+    def _toggle_limiter(self, mix_id: str) -> None:
+        action = self.limiter_actions[mix_id]
+        self.engine.set_limiter(mix_id, action.isChecked())
+        label = self.engine.mixer.mix(mix_id).label
+        self.say(f"Limiter on {label}: {'on, peaks cannot clip' if action.isChecked() else 'off'}.")
+        self.sync_from_model()
+
     def _refresh_buffer_menu(self) -> None:
         for frames, action in self.buffer_actions.items():
             action.setChecked(frames == self.engine.mixer.buffer_frames)
@@ -759,3 +816,12 @@ class MenusMixin:
             "Dials: drag up or down, or select one and scroll or use the arrow keys; Home: 0 dB; Enter: type a level.<br>"
             "For buttons and knobs outside the app, see <b>Settings > Controllers</b>.",
         )
+
+
+def system_text_size() -> str:
+    """0.15.0-beta.6: the starting text size, from the system's: Large from 12 pt, Larger from 14 pt (10 pt is usual)."""
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    size = app.font().pointSizeF() if app is not None else 10.0
+    return "larger" if size >= 14 else "large" if size >= 12 else "normal"

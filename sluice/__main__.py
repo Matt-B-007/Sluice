@@ -465,6 +465,10 @@ def _run_gui(args, log_file: Optional[Path]) -> int:
     catalog = Catalog.scan()
     efficiency.startup_mark("installed programs found")
     engine = Engine(mixer, system, io, linker, catalog=catalog)
+    if not is_demo and config_file is not None:  # 0.15.0-beta.6: OBS's sources are put back after a restart (captures.py)
+        from .logs import state_dir
+
+        engine.captures_path = state_dir() / "captures.json"
     engine.start()
     efficiency.startup_mark("engine started")
     if getattr(args, "finish_move", None):

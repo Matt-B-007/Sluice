@@ -109,7 +109,7 @@ class ReadoutTile(QPushButton):
         p.fillPath(path, hud.qcolor(accent, 0.1) if on else QColor(hud.PANEL))
         p.setPen(QPen(QColor(accent if on else hud.EDGE), 1))
         p.drawPath(path)
-        p.setFont(hud.mono_font(9, 500))
+        p.setFont(hud.mono_font(10, 500))
         p.setPen(QColor(accent))
         p.drawText(QRectF(r.left() + 10, r.top() + 6, 14, 16), int(Qt.AlignmentFlag.AlignVCenter), self.letter)
         p.setPen(QColor(hud.TEXT))

@@ -153,16 +153,19 @@ def format_percent(db: float) -> str:
 
 
 def format_level(db: float, narrow: bool = False) -> str:
-    """A level as the settings say: "-18.0 dB · 50%", "-18.0 dB" or "50%". ``narrow`` (Tile's small number boxes): one of the
-    two only, dB when both are wanted (the box's tooltip gives the other)."""
+    """A level as the settings say: "50% · -18.0 dB", "-18.0 dB" or "50%". ``narrow`` (small number boxes): one of the two only,
+    the percent when both are wanted (the box's tooltip gives the other). 0.15.0-beta.6: the percent comes first, as on the
+    dials (it was "-18.0 dB · 50%")."""
     if UNITS == "percent":
         return format_percent(db)
-    if UNITS == "db" or narrow:
+    if UNITS == "db":
         return format_db(db)
+    if narrow:
+        return format_percent(db)
     if db <= MIN_DB:
         return "off · 0%"
     number = "0.0" if abs(db) < 0.05 else f"{db:+.1f}"
-    return f"{number} dB · {format_percent(db)}"
+    return f"{format_percent(db)} · {number} dB"
 
 
 LEVEL_HELP = (
@@ -175,23 +178,23 @@ def short_level(db: float) -> str:
     """A level in the fewest characters, for the desktop widgets' small dials and rows: "-12", "+3.5" or "50%"."""
     if db <= MIN_DB:
         return "off"
-    if UNITS == "percent":
+    if UNITS != "db":  # 0.15.0-beta.6: the percent unless levels show in dB only
         return format_percent(db)
     return f"{db:+.0f}" if abs(db) >= 10 else f"{db:+.1f}"
 
 
 def level_forms(db: float, narrow: bool = False) -> list:
-    """The ways to show a level, longest first, for a box to take the first that fits: "-18.0 dB · 50%", "-18 dB · 50%",
-    "-18 · 50%" (whole dB, the unit in the tooltip), then the dB alone (or the percent alone when levels are shown in percent
+    """The ways to show a level, longest first, for a box to take the first that fits: "50% · -18.0 dB", "50% · -18 dB",
+    "50% · -18" (whole dB, the unit in the tooltip), then the percent alone (or the dB alone when levels are shown in dB
     only)."""
     full = format_level(db, narrow)
     if UNITS != "both" or narrow:
         return [full]
     if db <= MIN_DB:
-        return [full, format_db(db)]
+        return [full, format_percent(db)]
     number = f"{db:+.0f}" if round(db) else "0"
     pct = format_percent(db)
-    return [full, f"{number} dB · {pct}", f"{number} · {pct}", f"{number}\u2009·\u2009{pct}", format_db(db)]
+    return [full, f"{pct} · {number} dB", f"{pct} · {number}", f"{pct}\u2009·\u2009{number}", pct]
 
 
 def level_tip(db: float) -> str:

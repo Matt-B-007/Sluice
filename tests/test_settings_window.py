@@ -34,7 +34,8 @@ def test_file_settings_and_help_are_together_at_the_top_left(qapp, tmp_path):
     win, _ = make(qapp, tmp_path)
     try:
         file_, settings, help_ = win.file_button.geometry(), win.settings_button.geometry(), win.help_button.geometry()
-        assert file_.x() < settings.x() < help_.x() < win.app_name.geometry().x() < win.status_chip.geometry().x()
+        # 0.15.0-beta.6: the needs-a-look button is at the right (the status chip is hidden: Audio health has its numbers)
+        assert file_.x() < settings.x() < help_.x() < win.app_name.geometry().x() < win.needs_button.geometry().x()
         assert settings.x() - file_.right() <= 12 and help_.x() - settings.right() <= 12  # beside each other
         assert win.settings_button.menu() is None  # it opens the window, not a dropdown
     finally:
@@ -47,7 +48,7 @@ def test_there_is_room_between_the_top_bar_buttons_and_its_line(qapp, tmp_path):
     for skin in ("calm", "tile"):
         win, _ = make(qapp, tmp_path, skin)
         try:
-            bottom = max(w.geometry().bottom() for w in (win.menu_button, win.settings_button, win.live_chip, win.status_chip))
+            bottom = max(w.geometry().bottom() for w in (win.menu_button, win.settings_button, win.live_chip, win.needs_button))
             assert win.top_bar.height() - 1 - bottom >= TOP_BAR_GAP, skin
         finally:
             win.shutdown()

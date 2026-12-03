@@ -86,6 +86,21 @@ class AppSetupPage(QWidget):
             text.setSpacing(2)
             text.addWidget(_label(problem.title, "rowname"))
             text.addWidget(_label(problem.detail, "rowhint"))
+            if getattr(problem, "more", ""):  # 0.15.0-beta.6: the full sentence, under More
+                more_text = _label(problem.more, "rowhint")
+                more_text.setVisible(False)
+                more = QPushButton("More \u25be")
+                more.setFlat(True)
+                more.setObjectName("morelink")
+                more.setCursor(Qt.CursorShape.PointingHandCursor)
+                more.clicked.connect(
+                    lambda _c=False, t=more_text, b=more: (
+                        t.setVisible(not t.isVisible()),
+                        b.setText("Less \u25b4" if t.isVisible() else "More \u25be"),
+                    )
+                )
+                text.addWidget(more, 0, Qt.AlignmentFlag.AlignLeft)
+                text.addWidget(more_text)
             row.addLayout(text, 1)
             row.addWidget(self._button(*problem.button), 0, Qt.AlignmentFlag.AlignTop)
             box.addLayout(row)

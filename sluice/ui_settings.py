@@ -306,7 +306,19 @@ class SettingsWindow(QDialog):
             self._bind(smooth, action, choice)
         window = self._group(column, "Motion")
         self._bind(window, w.reduce_action)
+        self._text_size(column)
         self._levels(column)
+
+    def _text_size(self, column: QVBoxLayout) -> None:
+        """0.15.0-beta.6: the console's text size (it starts from the system's)."""
+        group = self._group(
+            column,
+            "Text size",
+            "Makes every word and number in the main window bigger. It starts from your desktop's own text size.",
+        )
+        choice = QButtonGroup(self)
+        for action in self.window_.text_size_actions.values():
+            self._bind(group, action, choice)
 
     def _levels(self, column: QVBoxLayout) -> None:
         """0.12.3: dB, percent or both."""
@@ -324,13 +336,21 @@ class SettingsWindow(QDialog):
         w = self.window_
         group = self._group(
             column,
-            "Audio buffer",
-            "How much sound PipeWire handles at a time. A smaller buffer means less delay; a larger one uses less CPU and is "
-            "less likely to drop out. It changes at once, is kept for the next start, and is put back as it was when Sluice quits.",
+            "Delay (audio buffer)",
+            "How much sound PipeWire handles at a time. Less delay is snappier; more delay gives the audio system room, so fewer "
+            "crackles. Under 20 ms nobody notices. It changes at once, is kept for the next start, and is put back as it was "
+            "when Sluice quits. The Audio health panel suggests a change when it hears crackles.",
         )
         choice = QButtonGroup(self)
         for action in w.buffer_actions.values():
             self._bind(group, action, choice)
+        limiters = self._group(  # 0.15.0-beta.6: from the Master column (a light under each dial says when they work)
+            column,
+            "Limiters",
+            "A limiter stops sudden peaks from clipping. The light under each dial in the main window says when it works.",
+        )
+        for action in getattr(w, "limiter_actions", {}).values():
+            self._bind(limiters, action)
         devices = self._group(
             column,
             "Your default devices",
@@ -346,32 +366,108 @@ class SettingsWindow(QDialog):
         self._setup(column)
 
     def _startup(self, column: QVBoxLayout) -> None:
+        """0.15.0-beta.6: one question, "How should Sluice run?" (run_modes); Custom shows the four groups it sets."""
+        from . import run_modes
+
         w = self.window_
-        login = self._group(column, "When I log in")
+        ask = self._group(column, "How should Sluice run?")
+        self.run_group = QButtonGroup(self)
+        self.run_buttons: dict = {}
+        for key in run_modes.ORDER:
+            button = QRadioButton(run_modes.NAMES[key])
+            button.setToolTip(run_modes.HINTS[key])
+            self.run_group.addButton(button)
+            self.run_buttons[key] = button
+            row = QFrame()
+            row.setObjectName("settingsrow")
+            row.setProperty("first", ask.count() == 0)
+            box = QVBoxLayout(row)
+            box.setContentsMargins(16, 8, 16, 8)
+            box.setSpacing(2)
+            box.addWidget(button)
+            hint = QLabel(run_modes.HINTS[key])
+            hint.setObjectName("rowhint")
+            hint.setWordWrap(True)
+            hint.setContentsMargins(26, 0, 0, 0)
+            box.addWidget(hint)
+            row.setMinimumHeight(52)
+            ask.addWidget(row)
+            button.clicked.connect(lambda _c=False, k=key: self._pick_run_mode(k))
+        self.run_what = _note("")
+        column.addWidget(self.run_what)
+        self.run_no_tray = _note(
+            "This desktop has no system tray, so Always ready can't hide Sluice there: pick Ready, in the taskbar."
+        )
+        column.addWidget(self.run_no_tray)
+        # Custom: the four groups the answers set
+        self.run_custom = QWidget()
+        custom = QVBoxLayout(self.run_custom)
+        custom.setContentsMargins(0, 0, 0, 0)
+        custom.setSpacing(10)
+        login = self._group(custom, "When I log in")
         group = QButtonGroup(self)
         for action in w.autostart_actions.values():
             self._bind(login, action, group)
-        closing = self._group(column, "When I close the window")
+        closing = self._group(custom, "When I close the window")
         group = QButtonGroup(self)
         for action in w.close_actions.values():
             self._bind(closing, action, group)
         minimizing = self._group(
-            column, "When I minimize the window", "Hiding in the tray needs the tray icon (closing: Keep running in the tray)."
+            custom, "When I minimize the window", "Hiding in the tray needs the tray icon (closing: Keep running in the tray)."
         )
         group = QButtonGroup(self)
         for action in w.minimize_actions.values():
             self._bind(minimizing, action, group)
         self.no_tray = _note(w.no_tray_note.text())
-        column.addWidget(self.no_tray)
-        tray = self._group(
-            column, "Tray icon", "The On Air panel has your mic, what OBS hears, and Mute Broadcast. Drag it to move it."
-        )
+        custom.addWidget(self.no_tray)
+        clicks = self._group(custom, "Tray icon click")
         group = QButtonGroup(self)
         for action in w.tray_click_actions.values():
-            self._bind(tray, action, group)
+            self._bind(clicks, action, group)
+        column.addWidget(self.run_custom)
+        tray = self._group(
+            column, "On Air panel", "The On Air panel has your mic, what OBS hears, and Mute Broadcast. Drag it to move it."
+        )
         self._bind(tray, w.pin_action)
         menu = self._group(column, "Applications menu")
         self._bind(menu, w.launcher_action)
+        ignored = self._group(column, "Ignored warnings")
+        self.ignored_button = QPushButton("Show them again")
+        self.ignored_button.clicked.connect(lambda _c=False: self._show_ignored())
+        self.ignored_row, self.ignored_name = self._row(ignored, "No warnings are ignored", self.ignored_button)
+        self._custom_open = False
+
+    def _pick_run_mode(self, key: str) -> None:
+        if key == "custom":
+            self._custom_open = True
+        else:
+            self._custom_open = False
+            self.window_.set_run_mode(key)
+        self.refresh()
+
+    def _show_ignored(self) -> None:
+        self.window_.engine.show_ignored_again()
+        self.window_.say("Ignored warnings will show again.")
+        self.refresh()
+
+    def _refresh_run_mode(self) -> None:
+        from . import run_modes
+
+        w = self.window_
+        mode = w.run_mode()
+        shown = "custom" if (mode == "custom" or self._custom_open) else mode
+        self.run_buttons[shown].setChecked(True)
+        tray = w._tray_possible()
+        self.run_buttons["always"].setEnabled(tray or mode == "always")
+        self.run_no_tray.setVisible(not tray)
+        self.run_custom.setVisible(shown == "custom")
+        self.run_what.setText(run_modes.WHAT_HAPPENS.get(shown, ""))
+        self.run_what.setVisible(bool(run_modes.WHAT_HAPPENS.get(shown, "")))
+        count = len(w.engine.ignored_warnings())
+        self.ignored_name.setText(
+            "No warnings are ignored" if not count else f"{count} warning{'s are' if count != 1 else ' is'} ignored"
+        )
+        self.ignored_button.setEnabled(bool(count))
 
     def _controllers(self, column: QVBoxLayout) -> None:
         # 0.12.2: the controllers page itself, here, instead of a button that opened another window
@@ -673,6 +769,8 @@ class SettingsWindow(QDialog):
             if not button.toolTip():
                 button.setToolTip(plain(button.accessibleName() or button.text()))
         self.no_tray.setVisible(w.no_tray_note.isVisible())
+        w._refresh_background_menu()
+        self._refresh_run_mode()
         rollback = w.rollback_action
         self.rollback_button.setEnabled(rollback.isEnabled())
         self.rollback_button.setToolTip(plain(rollback.text()))

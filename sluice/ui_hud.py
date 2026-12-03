@@ -132,10 +132,23 @@ def qcolor(value: str, alpha: Optional[float] = None) -> QColor:
     return color
 
 
+TEXT_SCALE = 1.0  # 0.15.0-beta.6: Settings › Appearance › Text size (1.0, 1.15 or 1.3): every console font is this much bigger
+TEXT_SIZES = {"normal": 1.0, "large": 1.15, "larger": 1.3}
+
+
+def set_text_size(key: str) -> None:
+    global TEXT_SCALE
+    TEXT_SCALE = TEXT_SIZES.get(key, 1.0)
+
+
+def _px(pixels: float) -> int:
+    return max(1, round(pixels * TEXT_SCALE))
+
+
 def hud_font(pixels: float, weight: int = 600, spacing: float = 14.0) -> QFont:
     """Chakra Petch, in capitals' spacing (``spacing`` is the letter spacing in percent)."""
     font = QFont("Chakra Petch")
-    font.setPixelSize(max(1, round(pixels)))
+    font.setPixelSize(_px(pixels))
     font.setWeight(QFont.Weight(weight))
     font.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 100 + spacing)
     font.setStyleHint(QFont.StyleHint.SansSerif)
@@ -144,7 +157,7 @@ def hud_font(pixels: float, weight: int = 600, spacing: float = 14.0) -> QFont:
 
 def mono_font(pixels: float, weight: int = 600) -> QFont:
     font = QFont("JetBrains Mono")
-    font.setPixelSize(max(1, round(pixels)))
+    font.setPixelSize(_px(pixels))
     font.setWeight(QFont.Weight(weight))
     font.setStyleHint(QFont.StyleHint.Monospace)
     return font
@@ -154,7 +167,7 @@ def text_font(pixels: float, weight: int = 500) -> QFont:
     """0.15.0's one text rule: capitals (Chakra Petch, ``hud_font``) for headings and numbers, and sentence case in Inter,
     this font, for everything else."""
     font = QFont("Inter")
-    font.setPixelSize(max(1, round(pixels)))
+    font.setPixelSize(_px(pixels))
     font.setWeight(QFont.Weight(weight))
     font.setStyleHint(QFont.StyleHint.SansSerif)
     return font
@@ -263,9 +276,15 @@ class HudButton(QPushButton):
         self.setFont(hud_font(10.5, 600, 18))
 
     def tone_color(self) -> str:
-        return {"accent": _accent, "listen": LISTEN, "cast": CAST, "live": LIVE, "danger": MUTE, "record": RECORD}.get(
-            self.tone, TEXT2
-        )
+        return {
+            "accent": _accent,
+            "listen": LISTEN,
+            "cast": CAST,
+            "live": LIVE,
+            "danger": MUTE,
+            "record": RECORD,
+            "warn": WARN,
+        }.get(self.tone, TEXT2)
 
     def sizeHint(self) -> QSize:  # noqa: N802
         metrics = self.fontMetrics()
@@ -445,14 +464,56 @@ def paint_icon(name: str):
     return paint
 
 
+NORMAL_AT = 0.8  # 0.15.0-beta.6: 100% (0 dB) sits at 80% of a dial's travel; the boost up to +12 dB (about 158%) fills the rest
+_TOP_PCT = 100.0 * 10.0 ** (MAX_DB / 60.0)
+_BOTTOM_PCT = 100.0 * 10.0 ** (MIN_DB / 60.0)
+
+
+def db_to_pct(db: float) -> float:
+    """A level as the percent KDE's volume slider shows (0 dB is 100%; off is 0%)."""
+    if db <= MIN_DB:
+        return 0.0
+    return 100.0 * 10.0 ** (min(db, MAX_DB) / 60.0)
+
+
+def pct_to_db(pct: float) -> float:
+    if pct <= _BOTTOM_PCT:
+        return MIN_DB
+    return max(MIN_DB, min(MAX_DB, 60.0 * math.log10(pct / 100.0)))
+
+
 def db_to_pos(db: float) -> float:
-    """A level on the console's scale (-60 to +12 dB) as 0..1. (0.14.0-beta.5: the import moved to the top of the file: this runs
-    thousands of times a second, and an import inside it cost more than the sum.)"""
-    return max(0.0, min(1.0, (db - MIN_DB) / (MAX_DB - MIN_DB)))
+    """A level as 0..1 of a dial's travel. 0.15.0-beta.6: on the percent scale people know (KDE's), so a ring that looks half
+    full is 50%: 0-100% fills the dial up to the 100% mark (at ``NORMAL_AT``) and 100-158% (up to +12 dB) the boost zone past
+    it. (Until beta.5 it was straight in dB from -60 to +12, so 50% (-18 dB) drew at 58% of the ring.) This runs thousands of
+    times a second: no imports in here."""
+    pct = db_to_pct(db)
+    if pct <= 100.0:
+        return NORMAL_AT * pct / 100.0
+    return min(1.0, NORMAL_AT + (1.0 - NORMAL_AT) * (pct - 100.0) / (_TOP_PCT - 100.0))
 
 
 def pos_to_db(pos: float) -> float:
-    return MIN_DB + max(0.0, min(1.0, pos)) * (MAX_DB - MIN_DB)
+    pos = max(0.0, min(1.0, pos))
+    if pos <= NORMAL_AT:
+        return pct_to_db(100.0 * pos / NORMAL_AT)
+    return pct_to_db(100.0 + (pos - NORMAL_AT) / (1.0 - NORMAL_AT) * (_TOP_PCT - 100.0))
+
+
+def step_db(db: float, steps: float, fine: bool = False) -> float:
+    """0.15.0-beta.6: a wheel notch or an arrow key. In dB when levels show in dB (1 dB, Shift 0.1 dB); otherwise in percent
+    (1%, Shift 0.5%), so the big number moves by whole steps."""
+    from . import ui_base
+
+    if ui_base.UNITS == "db":
+        return max(MIN_DB, min(MAX_DB, db + steps * (0.1 if fine else 1.0)))
+    pct = db_to_pct(db)
+    if pct <= 0.0 and steps > 0:
+        pct = _BOTTOM_PCT
+    new = pct_to_db(round(pct + steps * (0.5 if fine else 1.0), 1))
+    if round(new, 1) == round(db, 1) and new not in (MIN_DB, MAX_DB):  # levels are kept to 0.1 dB: always move at least that
+        new = max(MIN_DB, min(MAX_DB, db + (0.1 if steps > 0 else -0.1)))
+    return new
 
 
 def peak_to_pos(peak: float) -> float:
@@ -471,16 +532,18 @@ def level_parts(db: float) -> tuple:
     percent = f"{ui_base.db_to_percent(db):.0f}%"
     if ui_base.UNITS == "percent":
         return percent, ""
-    if ui_base.UNITS == "both":
-        return db_text(db), f"DB · {percent}"
+    if ui_base.UNITS == "both":  # 0.15.0-beta.6: the percent big and the dB small (it was the other way round)
+        return percent, f"{db_text(db)} DB"
     return db_text(db), "DB"
 
 
 def level_line(db: float) -> str:
-    """The same as one short line, for a label: "−6.0 dB · 79%", "79%" or "−6.0 dB"."""
+    """The same as one short line, for a label: "79% · −6.0 dB", "79%" or "−6.0 dB"."""
     big, unit = level_parts(db)
     if not unit:
         return big
+    if big.endswith("%"):
+        return f"{big} · {unit.replace(' DB', ' dB')}"
     return f"{big} {unit.replace('DB', 'dB')}"
 
 

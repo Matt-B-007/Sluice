@@ -358,6 +358,7 @@ def test_the_menus_hold_the_agreed_items(two):
         "What's new",
         "Keyboard shortcuts",
         "Show the tour",
+        "Run setup again",  # 0.15.0-beta.6: the welcome screen again
         "About Sluice",
         "Sluice",
         "I heard a glitch",
@@ -544,19 +545,24 @@ def test_the_dropout_label_keeps_its_tooltip_while_the_number_does_not_change(tw
 
 # ------------------------------------------------------------------- the larger buffer offer
 def test_a_larger_buffer_is_offered_after_three_dropouts_and_taken_with_one_click(two):
+    """0.15.0-beta.6: the offer is the Audio health panel's Fix button (the status bar's "Try a larger buffer" is gone)."""
+    import time as _time
+
     win, engine, io = two
+    health = win.console.you.health
     assert engine.larger_buffer_offer() is None
     win._update_buffer_offer()
-    assert not win.buffer_offer.isVisibleTo(win)
-    engine._xrun_base = engine.io.xruns - 3
+    assert not win.buffer_offer.isVisibleTo(win) and not health.fix.isVisibleTo(win)
+    now = _time.monotonic()
+    engine.crackles.update(engine.crackles._seen + 3, now)  # three crackles just now
     engine.mixer.buffer_frames = engine.io.blocksize
-    bigger = engine.larger_buffer_offer()
+    bigger = engine.delay_offer()
     assert bigger is not None and bigger > engine.io.blocksize
     win._update_buffer_offer()
-    assert win.buffer_offer.text() == f"Try a larger buffer ({bigger})"
-    win.buffer_offer.click()
-    assert engine.mixer.buffer_frames == bigger
-    assert not win.buffer_offer.isVisibleTo(win)  # the choice waits for the next start: no second offer
+    assert health.fix.isVisibleTo(win) and health.fix.text().startswith("Fix: ")
+    health.fix.click()
+    assert engine.mixer.buffer_frames == bigger and win.changes.items[0].kind == "delay"
+    assert not win.buffer_offer.isVisibleTo(win)
 
 
 def test_the_lists_of_sources_shrink_to_the_longest_one_and_stay_equal(two):

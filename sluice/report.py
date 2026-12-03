@@ -480,11 +480,9 @@ def input_levels(device: str, channels: int, seconds: float = LISTEN_SECONDS, po
     except subprocess.TimeoutExpired:
         process.kill()
         data, _ = process.communicate()
-    data = _audio_bytes(data)
-    usable = len(data) // (4 * channels) * 4 * channels
-    if not usable:
-        return "(no sound came from it while the report was made)"
-    samples = np.frombuffer(data[:usable], dtype=np.float32).reshape(-1, channels)
+    samples, how = _samples(data, channels)
+    if samples is None:
+        return f"(no sound came from it while the report was made{': ' + how if how else ''})"
     peaks = np.nan_to_num(np.abs(samples), nan=0.0, posinf=0.0).max(axis=0)  # (one odd value must not hide the rest)
 
     def db(value: float) -> str:
@@ -503,21 +501,82 @@ def input_levels(device: str, channels: int, seconds: float = LISTEN_SECONDS, po
             f"  The loudest input is {names[loudest]}, not one Sluice uses: the microphone may be on another pair "
             "(the meter on its card would stay still)."
         )
+    lines.append(f"  (read as {how})")
     return "\n".join(lines)
 
 
-def _audio_bytes(data: bytes) -> bytes:
-    """The samples in what pw-record wrote: newer PipeWire (a beta report: 1.6) writes a WAV file to stdout, older ones raw
-    samples. Read as raw, the WAV header shifted every channel and put "nan dB" in the report."""
+def _samples(data: bytes, channels: int) -> tuple:
+    """(samples as floats from -1 to 1, shaped frames x channels, or None; how they were read). 0.15.0-beta.5: a beta report
+    showed "771 dB": PipeWire 1.6 wrote whole numbers (PCM) in a WAV file although floats were asked for, and read as floats
+    their bits made nonsense. The WAV header says what the samples are; with no header, floats are tried and then whole
+    numbers when the floats cannot be sound (sound stays between -1 and 1)."""
+    import numpy as np
+
+    body, fmt = _wav_parts(data)
+    kinds = []
+    if fmt is not None:
+        tag, header_channels, bits = fmt
+        channels = header_channels or channels
+        kind = {(3, 32): "f32", (3, 64): "f64", (1, 16): "s16", (1, 24): "s24", (1, 32): "s32"}.get((tag, bits))
+        if kind is None:
+            return None, f"a WAV file with samples Sluice does not read (format {tag}, {bits} bits)"
+        kinds = [kind]
+    else:
+        kinds = ["f32", "s32"]
+    for kind in kinds:
+        samples = _decode(body, kind, channels)
+        if samples is None:
+            continue
+        finite = np.isfinite(samples).all()
+        if fmt is None and kind == "f32" and (not finite or np.abs(samples).max(initial=0.0) > 4.0):
+            continue  # not floats: try whole numbers
+        where = "a WAV file" if fmt is not None else "raw samples"
+        return samples, f"{where}, {kind}, {channels} channels"
+    return None, ""
+
+
+def _decode(body: bytes, kind: str, channels: int):
+    import numpy as np
+
+    size = {"f32": 4, "f64": 8, "s16": 2, "s24": 3, "s32": 4}[kind]
+    usable = len(body) // (size * channels) * size * channels
+    if not usable:
+        return None
+    raw = body[:usable]
+    if kind == "f32":
+        values = np.frombuffer(raw, dtype="<f4").astype(np.float64)
+    elif kind == "f64":
+        values = np.frombuffer(raw, dtype="<f8")
+    elif kind == "s16":
+        values = np.frombuffer(raw, dtype="<i2") / 32768.0
+    elif kind == "s32":
+        values = np.frombuffer(raw, dtype="<i4") / 2147483648.0
+    else:  # s24: three bytes each, little-endian
+        bytes3 = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3).astype(np.int32)
+        values = (bytes3[:, 0] | (bytes3[:, 1] << 8) | (bytes3[:, 2] << 16)).astype(np.int32)
+        values = np.where(values >= 1 << 23, values - (1 << 24), values) / 8388608.0
+    return values.reshape(-1, channels)
+
+
+def _wav_parts(data: bytes) -> tuple:
+    """(the samples, (format tag, channels, bits) or None when it is not a WAV file). An extensible WAV gives its real format
+    in its sub-format."""
     if data[:4] not in (b"RIFF", b"RF64"):
-        return data
-    at = 12
+        return data, None
+    at, fmt = 12, None
     while at + 8 <= len(data):
         chunk, size = data[at : at + 4], int.from_bytes(data[at + 4 : at + 8], "little")
+        if chunk == b"fmt " and at + 24 <= len(data):
+            tag = int.from_bytes(data[at + 8 : at + 10], "little")
+            header_channels = int.from_bytes(data[at + 10 : at + 12], "little")
+            bits = int.from_bytes(data[at + 22 : at + 24], "little")
+            if tag == 0xFFFE and at + 34 <= len(data):  # extensible: the sub-format's first two bytes are the real tag
+                tag = int.from_bytes(data[at + 32 : at + 34], "little")
+            fmt = (tag, header_channels, bits)
         if chunk == b"data":
-            return data[at + 8 :]
+            return data[at + 8 :], fmt
         at += 8 + size + (size & 1)
-    return b""
+    return b"", fmt
 
 
 def busy_programs(limit: int = 6) -> str:

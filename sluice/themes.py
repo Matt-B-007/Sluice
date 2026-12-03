@@ -714,6 +714,10 @@ QPushButton#versionchip { font-size: 12px; font-weight: 600; color: $text_dim; b
 QPushButton#versionchip:hover { color: $text; border-color: $hover; }
 QPushButton#warnpill { color: $warn; background: transparent; border: 1px solid $warn; border-radius: 16px; padding: 0 14px;
     min-height: 32px; max-height: 32px; font-weight: 600; }
+QPushButton#needspill { color: $live_fg; background: transparent; border: 1px solid $border; border-radius: 8px; padding: 0 14px;
+    min-height: 32px; max-height: 32px; font-weight: 600; font-size: 13px; }
+QPushButton#needspill:hover { border-color: $hover; }
+QPushButton#needspill[warn="true"] { color: #1b1300; background: $warn; border-color: $warn; font-weight: 700; }
 QPushButton#danger:hover { background: $mute; }
 QLabel { background: transparent; }
 QLabel#appname { font-size: 20px; font-weight: 700; color: $title; }
@@ -751,7 +755,8 @@ QLineEdit#readout:hover { border-color: $border2; }
 QLineEdit#readout:focus { border-color: $focus; background: $input; }
 QLineEdit#readout[big="true"] { font-size: 20px; font-weight: 700; }
 QLabel#status { color: $text_dim; font-size: 13px; padding: 0 8px; }
-QLabel#demo { color: #1b1300; background: #f5c542; font-weight: 700; font-size: 13px; border-radius: 8px; padding: 4px 12px; }
+QLabel#showlabel { color: #8b97a6; font-size: 11px; font-weight: 600; letter-spacing: 2px; padding-right: 2px; }
+QLabel#demo { color: #e9c46a; background: transparent; border: 1px solid #5c4a1e; font-weight: 600; font-size: 12px; border-radius: 8px; padding: 3px 10px; }
 QLabel#step { font-size: 14px; font-weight: 700; color: $on_color; background: $accent; border-radius: 16px; }
 QLabel#stepoff { font-size: 14px; font-weight: 700; color: $text2; background: $track; border-radius: 16px; }
 QStatusBar { background: $bg; border: none; }

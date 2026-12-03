@@ -337,7 +337,7 @@ def draw(p: QPainter, rect: QRectF, style: str, state: ReadoutState, color: str)
         p.setBrush(white)
         p.drawEllipse(QPointF(48, 15), 1.6, 1.6)
     elif style == "L":
-        font = hud.mono_font(6.6)
+        font = hud.mono_font(6.6)  # decoration: the digital rain's falling characters, not text to read
         p.setFont(font)
         for ci, col in enumerate(s.rain):
             for ri, (ch, e) in enumerate(col["cells"][:5]):

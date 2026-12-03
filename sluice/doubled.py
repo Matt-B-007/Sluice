@@ -21,6 +21,8 @@ FORGET_SECONDS = 60.0  # one that stops is remembered this long, so a quick reco
 KEY = " · doubled"  # warning keys are "OBS · doubled"
 LOOP_KEY = " · loop"  # 0.15.0-beta.3: "OBS · loop": OBS records its own sound back
 MISSING_KEY = " · missing"  # 0.15.0-beta.3: "OBS · missing": OBS records Desktop only, and misses the channels
+UNRECORDED_SECONDS = 30.0  # 0.15.0-beta.5: OBS takes a while to find its sources again after Sluice restarts (an update):
+# a report had "OBS doesn't record Browser" 21 s after Chrome started, while OBS was still putting its Browser source back
 UNRECORDED_KEY = " · unrecorded"  # 0.15.0-beta.4: OBS records channels one by one, and not one that plays now
 KEYS = (KEY, LOOP_KEY, MISSING_KEY, UNRECORDED_KEY)
 
@@ -188,3 +190,42 @@ def unrecorded_message(app: str, missing: list) -> str:
         f"Something plays on {labels}, but {name} doesn't record it, so your stream won't have it. In {name}, add an Audio "
         f"Input Capture with {devices} (Settings › Set up your apps has the steps and a Copy name button)."
     )
+
+
+def _part_name(part: str) -> str:
+    """ "Sluice: Game for OBS" -> "Game"; "your microphone (Mic)" -> "your mic"."""
+    if part.startswith("your microphone"):
+        return "your mic"
+    name = part.replace("Sluice: ", "")
+    if name.endswith(" for OBS"):
+        name = name[: -len(" for OBS")]
+    if name.startswith("Broadcast (it carries "):
+        name = "Broadcast"
+    return name
+
+
+def brief(key: str, info: tuple = None) -> tuple:
+    """0.15.0-beta.6: a warning in short: (title, one line about what it means for your stream). ``info`` is what the engine
+    found, (kind, app, details); without it the title is the generic one. The same words are used in the top bar, the "needs a
+    look" panel, the tray, the On Air panel and Set up your apps; the full sentence (``message`` and the rest) is under More."""
+    app = app_of(key)
+    name = friendly(app)
+    details = list(info[2]) if info and len(info) > 2 and info[2] else []
+    if key.endswith(LOOP_KEY):
+        return f"{name} hears itself", "This echo can build into loud feedback."
+    if key.endswith(MISSING_KEY):
+        return f"{name} is missing your channels", f"{name} only records apps that aren't on a channel."
+    if key.endswith(UNRECORDED_KEY):
+        labels = [label for _device, label in details] if details and isinstance(details[0], tuple) else []
+        what = " and ".join(labels) if labels else "a channel"
+        return (
+            f"{name} doesn't record {what}",
+            f"Something plays on {what}, but it won't be on your stream."
+            if labels
+            else "Something will be missing from your stream.",
+        )
+    parts = [_part_name(p) for p in details]
+    if len(parts) == 1:
+        thing = parts[0]
+        return f"{thing[0].upper() + thing[1:]} is doubled in {name}", f"Your stream gets {thing} twice, so it sounds hollow."
+    return f"Audio is doubled in {name}", "Your stream gets some sound twice, so it sounds hollow."

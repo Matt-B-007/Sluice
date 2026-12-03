@@ -230,7 +230,7 @@ def test_the_tray_shows_warnings_problems_and_a_lost_server(qapp, tmp_path, monk
         clock[0] += 0.5
         win._refresh_tray_icon()
         assert shown[-1][:2] == ("idle", "warning")
-        assert "Audio doubled in OBS" in win._tray_tooltip()
+        assert "doubled in OBS" in win._tray_tooltip()  # 0.15.0-beta.6: the short words ("Audio is doubled in OBS")
         eng.io.error = "callback failed"
         clock[0] += 0.5
         win._refresh_tray_icon()

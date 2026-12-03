@@ -32,6 +32,7 @@ class Problem:
     title: str
     detail: str
     button: tuple  # (label, token)
+    more: str = ""  # 0.15.0-beta.6: the full sentence, under More
 
 
 @dataclass
@@ -113,6 +114,12 @@ def obs_missing(engine, recorded_nodes: set) -> list:
     return [(name, label) for node, name, label in obs_wanted(engine) if node not in recorded_nodes and label in playing]
 
 
+def _brief(engine, key: str) -> tuple:
+    """A warning's short words (0.15.0-beta.6), from the engine when it has them."""
+    info = getattr(engine, "raw_info", {}) or {}
+    return doubled.brief(key, info.get(key))
+
+
 def state(engine) -> tuple:
     """(problems, cards) for the page."""
     recs = [r for r in (getattr(engine, "recordings_now", []) or []) if r.source]
@@ -125,7 +132,8 @@ def state(engine) -> tuple:
         if key.endswith(doubled.UNRECORDED_KEY):
             continue  # (the OBS card lists each channel, with a Copy name button)
         app = doubled.app_of(key)
-        problems.append(Problem(doubled.short_for(key).lstrip("⚠ ").strip(), text, ("Show me", f"show:{_card_for(app)}")))
+        title, line = _brief(engine, key)
+        problems.append(Problem(title, line, ("Show me", f"show:{_card_for(app)}"), text))
     cards = [
         _voice_card(engine, "discord", "Discord", "chat", DISCORD, streams, recs, mic_target, raw, problems),
         _obs_card(engine, recs, mic_target, problems),
@@ -267,7 +275,8 @@ def _obs_card(engine, recs, mic_target, problems) -> Card:
         status = Check(True, "Records " + ", ".join(n.replace("Sluice: ", "").replace(" for OBS", "") for n in got))
     if any(doubled.app_of(k).lower() in ("obs",) or doubled.friendly(doubled.app_of(k)) == "OBS" for k in engine.raw_mic):
         status = Check(
-            False, next(doubled.short_for(k) for k in engine.raw_mic if doubled.friendly(doubled.app_of(k)) == "OBS").lstrip("⚠ ")
+            False,
+            next(_brief(engine, k)[0] for k in engine.raw_mic if doubled.friendly(doubled.app_of(k)) == "OBS"),
         )
     return Card("obs", "OBS", "broadcast", status, running, steps, checks, "obs_auto_action", modes, mode)
 

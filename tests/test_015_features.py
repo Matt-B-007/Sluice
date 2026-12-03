@@ -89,12 +89,14 @@ def test_obs_badges_the_records_line_and_the_warning_in_the_top_bar(win, engine,
     cards = {card.channel.id: card for card in win.console.cards}
     assert cards["game"].obs_badge.isVisibleTo(win) and not cards["chat"].obs_badge.isVisibleTo(win)
     assert "OBS records Sluice: Game for OBS" in cards["game"].obs_badge.toolTip()  # (beta.3: "for OBS")
-    assert win.console.you.obs_line.text() == "OBS records: Broadcast, Game"
-    assert win.raw_mic_button.isVisibleTo(win) and "Audio doubled in OBS" in win.raw_mic_button.text()
+    # 0.15.0-beta.6: the line is in the Audio health panel, and the warning is the "needs a look" button's count
+    assert win.console.you.health.obs_line.text() == "OBS records: Broadcast, Game"
+    assert win.needs_button.isVisibleTo(win) and "1 needs a look" in win.needs_button.text()
+    assert "doubled in OBS" in win.needs_button.toolTip()
     engine.recorded, engine.raw_mic = {}, {}
     win._update_raw_mic()
-    assert win.console.you.obs_line.text() == "Nothing records Sluice right now"
-    assert not win.raw_mic_button.isVisibleTo(win) and not cards["game"].obs_badge.isVisibleTo(win)
+    assert win.console.you.health.obs_line.text() == "Nothing records Sluice right now"
+    assert "All good" in win.needs_button.text() and not cards["game"].obs_badge.isVisibleTo(win)
 
 
 def test_the_desktop_card_lists_the_apps_on_no_channel_and_cannot_be_deleted_or_renamed(win, engine):

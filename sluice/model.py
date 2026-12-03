@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Optional
 
 LEVEL_UNITS = ("both", "db", "percent")  # 0.12.3: how levels are shown
+TEXT_SIZES = ("normal", "large", "larger")  # 0.15.0-beta.6: Settings › Appearance › Text size
 
 # 0.14.0: the console look's choices (their colours and pictures are in ui_hud and ui_readouts)
 ACCENT_KEYS = ("plasma", "arc", "nebula", "toxic", "solar", "chrome")
@@ -285,6 +286,7 @@ class Mixer:
         self.buffer_frames = DEFAULT_BUFFER  # 0.15.0: PipeWire's buffer while Sluice runs (set at every start, and at once)
         self.update_channel = "stable"  # 0.12.2: "stable" (full releases) or "beta" (pre-releases too)
         self.level_units = "both"  # 0.12.3: levels shown in "db", "percent" or "both"
+        self.text_size = ""  # 0.15.0-beta.6: "normal", "large" or "larger" ("" until chosen: it follows the system's text size)
         self.devices_follow_broadcast = True  # 0.12.4: an app channel's recording device follows its Broadcast fader and mute
         # 0.12.6: app channels get their own recording device ("Sluice (Game)" for OBS) unless this is turned off
         self.auto_update = False  # download new releases in the background and install them when Sluice closes (off by default)
@@ -526,6 +528,7 @@ class Mixer:
             "skipped_version": self.skipped_version,
             "update_channel": self.update_channel,
             "level_units": self.level_units,
+            "text_size": self.text_size,
             # (0.15.0: "theme", "skin", "layout", "skin_colors", "widget_skin", "widget_theme", the recording-device switches and
             # "recording_mix" are no longer written: nothing reads them since the console. Older settings load as before.)
             "reduce_effects": self.reduce_effects,
@@ -610,6 +613,8 @@ class Mixer:
             mixer.update_channel = data["update_channel"]
         if data.get("level_units") in LEVEL_UNITS:
             mixer.level_units = data["level_units"]
+        if data.get("text_size") in TEXT_SIZES:
+            mixer.text_size = data["text_size"]
         # 0.15.0: a channel's device for OBS always follows Broadcast's dial and mute, and every channel has one (the
         # "recording_devices_*" switches are gone; saved values are ignored)
         theme = data.get("theme")

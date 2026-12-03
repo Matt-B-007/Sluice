@@ -58,7 +58,29 @@ The On Air panel (a double-click on the tray icon, or a click if you choose it),
 ![On Air panel](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.15.0-beta.4
+## What's new in 0.15.0-beta.6
+
+From a UX review: the same look, easier to use.
+
+- **Dials show the percent big and the dB small**, and a ring that looks half full is 50%. The bright mark is 100%; the
+  boost past it shows in amber.
+- **Headphones and Stream** replace Master out: where each goes at the top, a light under each dial (level OK, limiting
+  peaks, too loud), and a muted stream you cannot miss.
+- **Audio health** takes the Output panel's place: the delay, the quality and the crackles in plain words, the last 10
+  minutes, and a one-tap fix when the sound crackles.
+- **"Needs a look"** in the top bar: every warning, short, with its fix button, and the changes Sluice made, with Undo.
+- **A welcome screen** with three questions, and **one question** in Settings › General: how should Sluice run?
+- **Drag an app** onto another card to move it. Mute buttons turn red. Readable text everywhere, and a **Text size**
+  setting.
+- **OBS's sources come back** after Sluice restarts.
+
+### In beta.5
+
+- **Screen-share sound is left alone**: an app another program routed (Chrome into Discord's screen share, say) stays there.
+- **The report's microphone levels are right** on PipeWire 1.6 (they read "nan dB", then "771 dB").
+- **No early "OBS doesn't record" warning** while OBS reconnects after Sluice restarts.
+
+### In beta.4
 
 - **Set up your apps is a card per app**: what needs a look first (each with a button that fixes it or shows how), then
   Discord, OBS, games and browsers, and other calls, each with numbered steps in the app's own words, a checklist that ticks

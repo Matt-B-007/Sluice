@@ -25,6 +25,8 @@ class Device:
     description: str
     monitor: bool = False  # "what this output device is playing" rather than a microphone or line input
     channels: int = 2  # more than 2: a multichannel interface; sluice only uses its first two channels
+    virtual: bool = False  # 0.15.0-beta.5: an output another program made (no sound card behind it): "discord_capture"
+    rate: int = 0  # 0.15.0-beta.6: its sample rate when PipeWire says (0: not said); the Audio health details compare it
 
 
 @dataclass

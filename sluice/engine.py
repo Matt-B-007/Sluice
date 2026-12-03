@@ -30,7 +30,7 @@ from .backend import AudioSystem, Stream
 from .dsp import Graph
 from .effects import EffectInstance, runner_for
 from .linker import Linker
-from . import autoroute, doubled, events, reconnect, room
+from . import autoroute, captures, doubled, events, health, reconnect, room
 from .model import (
     BUFFER_CHOICES,
     MONITOR,
@@ -124,6 +124,7 @@ class Engine:
         self._raw_reported: set = set()  # apps already reported (once each, until they stop listening)
         self.recorded: dict = {}  # 0.15.0: {node: [apps recording it]}, from the doubled-audio check
         self.raw_mic: dict = {}  # app -> the sentence to show, for the ones reported now and not dismissed
+        self.raw_info: dict = {}  # 0.15.0-beta.6: the same keys -> (kind, app, details), for the short words
         # 0.15.0-beta.3: apps' recordings Sluice set up itself (see autoroute): what each recording was moved from (for Undo),
         # how often (a recording that keeps being taken back is left alone for a while), and the notices with an Undo
         self._rec_moved: dict = {}  # recording index -> (kind, what it recorded before, app, key names)
@@ -138,6 +139,12 @@ class Engine:
         self._xrun_base = 0
         self._ours_base = 0
         self._pending_xruns = 0  # dropouts not yet written to the log (they are summed up, not logged one by one)
+        self.crackles = health.Crackles()  # 0.15.0-beta.6: when they were counted (the Audio health panel's strip)
+        self.captures_path = (
+            None  # 0.15.0-beta.6: where what OBS records is written down at quit (None: not written: tests, demo)
+        )
+        self._captures: list = []  # what was written down last time, until each is back
+        self.lost_captures: dict = {}  # {recording id: (app, node it should record, what it records now)}
         self._pending_since = 0.0
         self._last_xrun_log = float("-inf")
         self._xrun_hint_given = False
@@ -208,6 +215,9 @@ class Engine:
         self._take_over()
         self.apply_links()
         self.apply_rules(time.monotonic())
+        self._captures = captures.recall(self.captures_path)  # 0.15.0-beta.6: put OBS's sources back (see captures.py)
+        if self._captures:
+            log.info("recordings to put back on Sluice's devices: %d", len(self._captures))
         log.info("started")
 
     def _take_over(self) -> None:
@@ -253,6 +263,10 @@ class Engine:
                 self.save_config(save_to, backups=True)
             except OSError as exc:
                 self._error(f"Could not save settings: {exc}")
+        if self.captures_path is not None:  # 0.15.0-beta.6: what OBS records, to put back after Sluice starts again
+            count = captures.remember(getattr(self, "recordings_now", []) or [], self._capture_nodes(), self.captures_path)
+            if count:
+                log.info("wrote down %d recording(s) on Sluice's devices, to put back at the next start", count)
         begin = getattr(self.system, "begin_shutdown", None)  # 0.12.4: at logout the audio server may be going away too
         if begin is not None:
             begin()
@@ -340,6 +354,14 @@ class Engine:
             return None
         bigger = [f for f in BUFFER_CHOICES if f > running]
         return bigger[0] if bigger else None
+
+    def health_state(self) -> str:
+        """0.15.0-beta.6: "ok", "crackle" or "bad" (the Audio health panel's light)."""
+        return health.state(self.crackles, time.monotonic())
+
+    def delay_offer(self) -> Optional[int]:
+        """0.15.0-beta.6: the delay worth suggesting (frames): larger after crackles, one step back after a long quiet spell."""
+        return health.offer(self.crackles, int(self.io.blocksize), time.monotonic(), self._born)
 
     def dropout_text(self) -> str:
         """ "0 dropouts", or for three or more, who is probably to blame: "12 dropouts · mostly elsewhere"."""
@@ -724,6 +746,8 @@ class Engine:
             return True
 
     def _target_sink(self, stream: Stream) -> Optional[str]:
+        if self._someone_elses(stream.sink):
+            return None  # 0.15.0-beta.5: left where another program put it (Discord's screen share, say)
         channel = self.channel_for_stream(stream)
         if channel is not None:
             return channel.sink_name
@@ -735,6 +759,24 @@ class Engine:
             if default and not default.startswith(PREFIX):
                 return default
         return None
+
+    def _someone_elses(self, sink: str) -> bool:
+        """0.15.0-beta.5: an output another program made for its own use, such as the one Discord's screen share records
+        ("discord_capture"): an app playing there was put there on purpose, so Sluice leaves it. A beta report had Chrome
+        taken off it three times (and Discord putting it back), which would cut the sound out of a screen share. Sound cards,
+        Sluice's own devices, and the output that was your default before Sluice (a loopback such as "Stereo (Elgato)") are
+        not that: apps on those are still moved."""
+        if not sink or sink.startswith(PREFIX) or sink == self.default_sink:
+            return False
+        return any(d.name == sink and d.virtual for d in self.sinks)
+
+    def routed_elsewhere(self, key: str) -> str:
+        """0.15.0-beta.6: the output another program put this app on (Sluice leaves it there), or ""."""
+        for stream in self.streams:
+            if key in (stream.assign_key, stream.key) and self._someone_elses(stream.sink):
+                device = next((d for d in self.sinks if d.name == stream.sink), None)
+                return device.description if device is not None else stream.sink
+        return ""
 
     def _sink_label(self, sink: str) -> str:
         """What the desktop calls one of Sluice's outputs."""
@@ -809,6 +851,7 @@ class Engine:
         if now < self._quiet_until:
             self._xrun_base = xruns
             self._ours_base = self.io.xruns_ours
+        self.crackles.update(self.dropout_counts()[0], now)
         if xruns > self._logged_xruns:
             if not self._pending_xruns:
                 self._pending_since = now
@@ -865,6 +908,9 @@ class Engine:
             if self._auto_route(recs, now):
                 recs = self._guard(listing) or recs  # what they record after the moves
             self.recordings_now = list(recs)
+            if self._captures and self._restore_captures(recs, now):
+                recs = self._guard(listing) or recs
+                self.recordings_now = list(recs)
             found_list = [(r.app, r.source) for r in recs if r.source]
         else:
             recordings = getattr(self.system, "recordings", None)
@@ -881,10 +927,11 @@ class Engine:
 
         listen = self.mixer.mix(MONITOR)
         listen_sink = (self.resolve_mix_sink(listen) or "") if listen is not None else ""
-        found = {
-            app + doubled.KEY: doubled.message(app, twice)
-            for app, twice in doubled.find(found_list, self.mixer.channels, in_broadcast, self._mic_device, listen_sink).items()
-        }
+        found = {}
+        info: dict = {}
+        for app, twice in doubled.find(found_list, self.mixer.channels, in_broadcast, self._mic_device, listen_sink).items():
+            found[app + doubled.KEY] = doubled.message(app, twice)
+            info[app + doubled.KEY] = ("doubled", app, twice)
         playing: dict = {}
         for stream in self.streams:
             channel = self.channel_for_stream(stream)
@@ -892,6 +939,7 @@ class Engine:
                 playing.setdefault(channel.id, set()).update({stream.name, *stream.names})
         for app, back in doubled.loops(found_list, self.mixer.channels, playing, in_broadcast).items():
             found[app + doubled.LOOP_KEY] = doubled.loop_message(app, back)
+            info[app + doubled.LOOP_KEY] = ("loop", app, back)
         recorder = lambda app: doubled.friendly(app) == "OBS" or app.lower() in autoroute.RECORDERS  # noqa: E731
         from . import app_setup
 
@@ -900,9 +948,12 @@ class Engine:
                 unrecorded = app_setup.obs_missing(self, nodes)
                 if unrecorded:
                     found[app + doubled.UNRECORDED_KEY] = doubled.unrecorded_message(app, unrecorded)
+                    info[app + doubled.UNRECORDED_KEY] = ("unrecorded", app, unrecorded)
         for app in doubled.missing(found_list, self._part_nodes(), self._desktop_sink(), recorder):
             heard = [c.label for c in self.mixer.channels if not c.devices and not c.is_desktop and in_broadcast(c)]
             found[app + doubled.MISSING_KEY] = doubled.missing_message(app, heard)
+            info[app + doubled.MISSING_KEY] = ("missing", app, heard)
+        self.raw_info.update(info)
         for key in [k for k in self._raw_first_seen if k not in found]:
             self.raw_mic.pop(key, None)  # gone from the top bar at once
             if now - self._raw_last_seen.get(key, 0.0) >= doubled.FORGET_SECONDS:  # and forgotten only after a minute, so
@@ -916,7 +967,8 @@ class Engine:
                 if f"doubled:{key}" not in self.mixer.hints_seen:
                     self.raw_mic[key] = text  # back after a moment away: shown again, without a new log line
                 continue
-            if now - first < doubled.SECONDS:
+            wait = doubled.UNRECORDED_SECONDS if key.endswith(doubled.UNRECORDED_KEY) else doubled.SECONDS
+            if now - first < wait:
                 continue
             self._raw_reported.add(key)
             if f"doubled:{key}" in self.mixer.hints_seen:
@@ -1058,6 +1110,84 @@ class Engine:
             self.mixer.mic_auto_skip.clear()  # on again: the apps Undo was pressed for are set up too
         self.check_raw_mic(time.monotonic())
 
+    # ------------------------------------------------------- 0.15.0-beta.6: OBS's sources after a restart
+    def _capture_nodes(self) -> set:
+        """Sluice's devices a recording app can record."""
+        nodes = {m.sink_name + "_mic" for m in self.mixer.mixes if m.sink_name}
+        nodes |= {f"{c.solo_sink_name}_mic" for c in self.mixer.channels if c.separate}
+        nodes |= {self._desktop_sink(), autoroute.FEED_SINK}
+        return nodes
+
+    def capture_name(self, node: str) -> str:
+        for mix in self.mixer.mixes:
+            if mix.sink_name and node == mix.sink_name + "_mic":
+                return mix.source_description
+        for channel in self.mixer.channels:
+            if node == f"{channel.solo_sink_name}_mic":
+                return channel.solo_description
+        if node == autoroute.FEED_SINK:
+            return autoroute.FEED_DESCRIPTION
+        if node == self._desktop_sink():
+            return "Sluice: Desktop"
+        return node
+
+    def _restore_captures(self, recs: list, now: float) -> bool:
+        """Put each recording written down at quit back on the device it recorded. Returns whether any was moved."""
+        mover = getattr(self.system, "move_recording", None)
+        elapsed = now - self._born
+        moved = False
+        if mover is not None and elapsed <= captures.RESTORE_SECONDS:
+            for index, node in captures.plan(self._captures, recs, self._capture_nodes()):
+                if (
+                    self._rec_pending.get(index, (None, -99.0))[0] == node
+                    and now - self._rec_pending[index][1] < REC_PENDING_SECONDS
+                ):
+                    continue
+                try:
+                    mover(index, node)
+                except Exception as exc:  # noqa: BLE001 - it may have closed meanwhile
+                    log.debug("could not put recording %s back: %s", index, exc)
+                    continue
+                self._rec_pending[index] = (node, now)
+                log.info("put a recording back on %s after Sluice started (recording %s)", self.capture_name(node), index)
+                events.record(f"recording put back on {self.capture_name(node)}")
+                moved = True
+        lost = captures.lost(self._captures, recs)
+        back = {e["index"] for e in self._captures} - set(lost)
+        self._captures = [e for e in self._captures if e["index"] not in back and any(r.index == e["index"] for r in recs)]
+        if elapsed >= captures.LOST_AFTER:
+            self.lost_captures = {
+                i: (app, self.capture_name(node), self.capture_name(on) if on else "") for i, (app, node, on) in lost.items()
+            }
+            for i in list(self.lost_captures):
+                if i not in {e["index"] for e in self._captures}:
+                    del self.lost_captures[i]
+        if not self._captures:
+            self.lost_captures = {}
+        return moved
+
+    def reconnect_capture(self, index: int) -> str:
+        """The "needs a look" Reconnect button."""
+        entry = next((e for e in self._captures if e["index"] == index), None)
+        mover = getattr(self.system, "move_recording", None)
+        if entry is None or mover is None:
+            self.lost_captures.pop(index, None)
+            return "That recording is gone."
+        try:
+            mover(index, entry["node"])
+        except Exception as exc:  # noqa: BLE001
+            return f"Could not reconnect it: {exc}"
+        self.lost_captures.pop(index, None)
+        name = self.capture_name(entry["node"])
+        return f"Reconnected {doubled.friendly(entry.get('app', ''))} to {name}."
+
+    def warning_brief(self, key: str) -> tuple:
+        """0.15.0-beta.6: (title, short line) for a warning key: the same words everywhere it shows."""
+        return doubled.brief(key, self.raw_info.get(key))
+
+    def warning_short(self, key: str) -> str:
+        return "⚠ " + self.warning_brief(key)[0]
+
     def dismiss_raw_mic(self, app: str) -> None:
         """ "Don't remind me about this app": remembered with the settings."""
         self.raw_mic.pop(app, None)
@@ -1065,6 +1195,14 @@ class Engine:
         if hint not in self.mixer.hints_seen:
             self.mixer.hints_seen.append(hint)
             del self.mixer.hints_seen[:-50]  # the list keeps the newest 50
+
+    def ignored_warnings(self) -> list:
+        """0.15.0-beta.6: the warnings "Ignore this" was chosen for (Settings › General can show them again)."""
+        return [h for h in self.mixer.hints_seen if h.startswith("doubled:") or h == "crackles"]
+
+    def show_ignored_again(self) -> None:
+        self.mixer.hints_seen[:] = [h for h in self.mixer.hints_seen if not (h.startswith("doubled:") or h == "crackles")]
+        self._raw_reported.clear()  # reported again at the next check
 
     def _log_dropouts(self, now: float) -> None:
         """One line for every stretch of dropouts, not one per half second: a long burst used to fill the whole log."""

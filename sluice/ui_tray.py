@@ -179,7 +179,7 @@ class TrayMixin:
         if problem:
             reasons.append(problem)
         for key in list(getattr(self.engine, "raw_mic", {}))[:1]:
-            reasons.append(doubled.short_for(key)[2:])
+            reasons.append(doubled.brief(key, (getattr(self.engine, "raw_info", {}) or {}).get(key))[0])
         return "Sluice" + (": " + " \u00b7 ".join(reasons) if reasons else "")
 
     def _tray_problem(self) -> str:
@@ -324,6 +324,43 @@ class TrayMixin:
         for key, action in getattr(self, "minimize_actions", {}).items():
             action.setChecked(bool(self.engine.mixer.minimize_to_tray) == key)
             action.setEnabled(key is False or in_tray)
+
+    def run_mode(self) -> str:
+        """0.15.0-beta.6: Settings › General's answer to "How should Sluice run?" for the current settings."""
+        from . import launcher, run_modes
+
+        mixer = self.engine.mixer
+        return run_modes.detect(launcher.autostart_state(), mixer.close_action, mixer.minimize_to_tray, mixer.tray_click)
+
+    def set_run_mode(self, key: str, quiet: bool = False) -> bool:
+        """0.15.0-beta.6: set the four startup and background settings at once. Returns whether it was set."""
+        from . import launcher, run_modes
+
+        chosen = run_modes.preset(key)
+        if chosen is None:
+            return False
+        start, closing, tray_min, click = chosen
+        if closing == "tray" and not self._tray_possible():
+            return False
+        try:
+            launcher.set_autostart(start)
+        except OSError as exc:
+            ui_dialog.warning(self, "Could not change start-up", str(exc))
+            return False
+        mixer = self.engine.mixer
+        mixer.close_action = closing
+        mixer.minimize_to_tray = tray_min
+        if click is not None:
+            mixer.tray_click = click
+        from .ui_base import CLOSE_HINT
+
+        if CLOSE_HINT not in mixer.hints_seen:
+            mixer.hints_seen.append(CLOSE_HINT)
+        self._update_tray()
+        self._refresh_settings_menu()
+        if not quiet:
+            self.say(run_modes.WHAT_HAPPENS[key])
+        return True
 
     def set_autostart(self, mode: str) -> None:
         from . import launcher

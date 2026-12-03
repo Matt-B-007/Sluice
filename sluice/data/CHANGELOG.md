@@ -1,5 +1,135 @@
 # Changelog
 
+## 0.15.0-beta.6
+From a UX review with a beta tester: keep the look, make it easier.
+
+**Dials**
+- **The percent is the big number and the dB the small one** (under Show levels as › Percent and dB, the default; dB only
+  and percent only are still there). Text levels read the same way: "50% · -18.0 dB".
+- **The ring shows the volume as the percent says**: a ring that looks half full is 50%. 100% (0 dB) is a bright mark at
+  four-fifths of the way round, and the boost past it, up to 158% (+12 dB), is drawn in amber. (Until now the ring was
+  straight in dB, so 50% drew at 58%.) The live sound ring, the On Air panel and the desktop widgets use the same scale.
+- Dragging follows the ring; a wheel notch or an arrow key is 1% (Shift: 0.5%), or 1 dB when levels show in dB only.
+- No "−∞" and "+12" under the dials any more.
+
+**Main window**
+- **Mute buttons turn solid red** when muted, on the cards and in the right-hand column.
+- **The mic's headline says what reaches the stream**: LIVE ON STREAM, MUTED, NOT ON STREAM (the mic is off Broadcast) or
+  STREAM MUTED. The line under it speaks about you: "You don't hear yourself", "You hear yourself too", "Only in your
+  headphones".
+- **An empty card has a "+ Add an app" button**; the link between two dials says LINK or LINKED; "SHOW" stands in front of
+  Listen / Broadcast / Both; the Demo mode badge is quieter.
+
+**Headphones and Stream** (in place of Master out)
+- One block for each mix, with where it goes at the top: the headphones picker (it was in the Output panel), and "OBS uses
+  Sluice: Broadcast" with Copy.
+- **A light under each dial**: LEVEL OK, LIMITING PEAKS (the limiter is catching peaks) or TOO LOUD: TURN IT DOWN (the
+  limiter works most of the time, or with it off, the mix clips). The limiters stay on; their switches moved to
+  Settings › Audio (and the Settings menu).
+- **A muted stream cannot be missed**: the block's edge turns red, the dial reads MUTED, a line says "STREAM MUTED ·
+  NOTHING GOES OUT" and the button is solid red.
+- **Hear my stream** (it was Hear what OBS hears) is in the Headphones block.
+
+**Audio health** (in place of the Output panel)
+- In the top row: AUDIO HEALTHY, CRACKLING or BREAKING UP; the delay in ms, the quality in kHz and the crackles (dropouts)
+  as big numbers; the last 10 minutes as a strip with a red bar for each crackle; and "OBS records: …" at the bottom.
+- **A "Fix: 21 ms" button** when the sound crackles: it raises the delay one step, with Undo. After half an hour without a
+  crackle, a raised delay is offered back down (never below the default).
+- **Details**: the reason and the fix, a delay picker (5 / 11 / 21 / 43 ms), the crackle history, how much of each audio
+  block Sluice's work takes, your devices with their sample rates (where PipeWire says them; a device at another rate is
+  marked, with why that can crackle) and Copy details for a bug report.
+- The status chip and the status bar's "Try a larger buffer" are gone (Audio health does both). The delay is called Delay
+  (audio buffer) in Settings, in milliseconds first.
+
+**Needs a look**
+- **One button in the top bar**: "▲ 2 need a look", or "● All good". Its panel lists each problem in a short form: a title
+  that names the app and the problem, one line about what it means for your stream, one main button (Send all channels to
+  OBS, Copy name, How to fix, Fix: 21 ms), and More with the whole explanation and Ignore this. Ignored warnings can be shown
+  again from Settings › General.
+- **Recent changes, with Undo, for the whole session**: what Sluice set up in another app, a delay fix, an app you moved.
+  This replaces the warning pill, the warnings dialog and the status bar's 30-second Undo.
+- The same short words are used in the top bar, the tray's tooltip, the On Air panel and Set up your apps (which also has
+  More).
+
+**How Sluice runs**
+- Settings › General asks one question, **How should Sluice run?**: Always ready (starts at login in the tray, and stays
+  there when closed or minimized), Ready in the taskbar, Only when I open it, or Custom (the four groups as before). A line
+  says what will happen and how to really quit. With no system tray, Always ready is greyed out. Your settings are read as
+  one of the answers, or Custom.
+
+**Welcome screen** (new installs)
+- One screen with three answers: your microphone (with a level bar: "Say something"), how Sluice should run, and what you
+  use (OBS; Discord or other voice apps). Then Start mixing. Try the demo starts the demo at once (it said to type a
+  command), and Take the 1-minute tour opens the tour.
+- The tour no longer starts by itself, and has three steps. Help › Run setup again opens the welcome screen.
+- The old card's mistakes are gone with it: "Three steps" with four, and OBS advice from before beta.3.
+
+**Readable text**
+- Text you read is never under 10 px (the voice chain's IN and OUT, the effect modules' values, the mic's level line, the
+  small dB in the dials, the dials' names, the graph labels…). Only decoration is smaller.
+- The faintest grey is only for decoration now; "None right now." and other words moved to the readable grey.
+- The voice chain's values have short forms that fit ("−1 / +2" for "LOW −1 · HIGH +2", "CLOSED"), and a narrow module
+  shows the short name (DE-ECHO, DENOISE, COMP) instead of cutting it off.
+- **Settings › Appearance › Text size**: Normal, Large (115%) or Larger (130%) for the whole main window. It starts from
+  your desktop's own text size.
+
+**Dragging apps**
+- **Drag an app's chip onto another card** to move it: every card it can go to shows a dashed outline, the one under the
+  pointer says "Drop to move Spotify here". Dropped on Add channel, it gets a channel of its own; on Desktop, it leaves its
+  channel. Apps in Unassigned signals drag too. Each move can be undone from the list of changes.
+- **A click on a chip** (or right-click, or Enter) opens Move to, New channel for this app and Remove from channel. "+2"
+  opens all of a card's chips.
+- Microphones don't drag. An app another program put on its own output shows a lock.
+
+**OBS after a restart**
+- **Sluice puts OBS's sources back**: as it quits it writes down which of its devices each recording app records, and after
+  it starts again it moves each one back onto that device (OBS's Game and Chat sources stayed silent, or moved onto the
+  microphone, until picked again). One still not back after a few seconds shows in Needs a look, with Reconnect.
+- Not in this beta: keeping the devices in place during Sluice's own restarts. That needs a change to the audio engine, and
+  putting the sources back already covers it.
+
+**Tests**
+- New: tests/test_015_beta6.py (the percent scale and the steps, crackles and the light, the delay offers, the level light,
+  the short warnings, needs a look, Headphones and Stream, the mic's headline, the Fix button and its Undo, the run
+  question, moving and dragging apps, writing down and putting back OBS's recordings, the 10 px floor, the text size, the
+  welcome screen).
+- Changed, because what they check changed on purpose:
+  - test_console: an arrow key or a wheel notch is 1% now (it was 1 dB); under Both the big number is the percent; Hear, Copy
+    and the headphones picker are in the Headphones and Stream blocks; the limiters are switches in Settings; the mic's line
+    says "You don't hear yourself" (it said "In Broadcast only").
+  - test_levels_in_percent: text levels put the percent first, and a small box shows the percent.
+  - test_ui_smoke: the Settings menu has Delay (audio buffer) and the two limiter switches, the Window menu Text size, Help
+    Run setup again.
+  - test_mic_mute_and_voice: the delay offer is Audio health's Fix button; Help has Run setup again.
+  - test_obs_routing: the tray's tooltip uses the short words.
+  - test_settings_window: the top bar is compared with the needs-a-look button (the status chip is hidden).
+  - test_015_beta3: the Undo is in the list of changes.
+  - test_015_features: "OBS records" is in Audio health, and a warning shows as the needs-a-look count.
+  - test_window_sizing: the first-run card is the welcome screen (Start mixing), not "Choose the look".
+
+## 0.15.0-beta.5
+Fixes from a beta tester's report.
+
+**Fixed**
+- **Sluice took apps off outputs other programs made for them.** Chrome was playing into "discord_capture" (the output
+  Discord's screen share records); Sluice moved it to Desktop three times, Discord put it back each time, and the screen
+  share lost Chrome's sound meanwhile. An app on an output another program made (no sound card behind it) is now left where
+  it is. Apps on sound cards, on Sluice's own devices, and on the output that was your default before Sluice (a loopback
+  such as Stereo (Elgato)) are still moved.
+- **The report's Microphone inputs said "771 dB"** (beta.4's fix for "nan dB" was not enough): PipeWire 1.6 wrote whole
+  numbers (32-bit PCM) although floats were asked for, and read as floats their bits made nonsense. The WAV header says
+  what the samples are, and Sluice reads 16-, 24- and 32-bit whole numbers and 32- and 64-bit floats; with no header, floats
+  are tried and then whole numbers when the floats cannot be sound. The report says how it read them.
+- **"OBS doesn't record Browser" right after Sluice restarted** for an update: OBS was still putting its sources back. That
+  warning waits 30 seconds now (the others still 4).
+
+**Tests**
+- New: whole-number samples in a WAV file and without a header, a float WAV file, an app on another program's output, the
+  30-second wait.
+- Changed: beta.3's WAV test wrote its header with Python's wave module, whose header says whole numbers although the samples
+  were floats (it passed only because a float 0.5 read as a whole number is also -6 dB); it writes a float header now. The
+  beta.4 tests wait the new 30 seconds.
+
 ## 0.15.0-beta.4
 From a beta tester's reports and two mockups they liked.
 

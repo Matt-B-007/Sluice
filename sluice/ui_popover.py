@@ -184,7 +184,7 @@ class TrayPopover(QWidget):
         self.air = _label("", font=hud.hud_font(10, 700, 18))
         top.addWidget(self.air)
         top.addStretch(1)
-        self.health = _label("", font=hud.mono_font(9.5, 500), color=hud.DIM)
+        self.health = _label("", font=hud.mono_font(10.5, 500), color=hud.DIM)
         top.addWidget(self.health)
         self.pin = hud.HudButton("Pin", "accent", checkable=True, height=26)
         self.pin.setToolTip("Pinned: stays open when you click elsewhere. Drag the panel to move it")
@@ -313,8 +313,15 @@ class TrayPopover(QWidget):
             slider.set_db(channel.levels.get(STREAM, 0.0))
             self.links[channel.id].setVisible(slider.linked)
             self.values[channel.id].setText("MUTED" if slider.muted else hud.level_line(slider.db))
-        dropouts = getattr(self.window_, "perf_label", None)
-        self.health.setText((dropouts.text() if dropouts is not None else "").upper())
+        # 0.15.0-beta.6: the Audio health words (and the first warning's short words), as in the main window
+        from . import health
+
+        state = engine.health_state() if hasattr(engine, "health_state") else "ok"
+        words = health.TITLES[state] + f" · {engine.crackles.total} CRACKLES" if hasattr(engine, "crackles") else ""
+        warnings = list(getattr(engine, "raw_mic", {}) or {})
+        if warnings and hasattr(engine, "warning_brief"):
+            words = "▲ " + engine.warning_brief(warnings[0])[0].upper()
+        self.health.setText(words)
 
     def _tick(self) -> None:
         if not self.isVisible():

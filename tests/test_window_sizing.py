@@ -155,7 +155,8 @@ def test_every_control_has_a_name_a_tooltip_and_can_be_reached_with_the_keyboard
 
 
 def test_the_first_run_card_offers_the_look(qapp, tmp_path):
-    """0.14.0: the first-run card's last step opens Settings › Appearance (there is no compact list to explain any more)."""
+    """0.15.0-beta.6: the welcome screen asks three things and closes with Start mixing (the four-step card's last step opened
+    Settings › Appearance; the look is no longer part of setting up)."""
     mixer = Mixer.demo()
     for channel in mixer.channels:
         channel.apps = []
@@ -168,20 +169,16 @@ def test_the_first_run_card_offers_the_look(qapp, tmp_path):
     try:
         assert win.first_run is not None
         button = win.first_run.buttons[-1]
-        assert button.text() == "Choose the look"
+        assert button.text() == "Start mixing"
+        win.first_run.obs_check.setChecked(False)
         button.click()
         settle(qapp)
-        settings = win.settings_window
-        assert settings.isVisible() and settings.sections.currentItem().text().endswith("Appearance")
-        win.resize(560, 800)
-        settle(qapp)
-        assert "compact list" not in win.status_label.text()
+        assert "firstrun" in engine.mixer.hints_seen and win.first_run is None
+        assert engine.mixer.obs_desktop_auto is False and "Mic:" in win.status_label.text()
     finally:
         win.shutdown()
 
 
-# ---------------------------------------------------------------- the Tile look
-# ------------------------------------------------------------------------------------ desktop widgets and the live meters
 def test_widget_specs_are_cleaned_and_saved(qapp, tmp_path):
     from sluice.model import MAX_DESKTOP_WIDGETS, Mixer, clean_widget_spec
 

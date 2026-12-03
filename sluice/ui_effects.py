@@ -196,7 +196,7 @@ class CardDelegate(QStyledItemDelegate):
         painter.setPen(QPen(QColor(hud.LIVE if on else hud.EDGE_HI), 1))
         painter.setBrush(QColor(hud.LIVE if on else hud.PANEL))
         painter.drawRect(light)
-        painter.setFont(hud.mono_font(9, 600))
+        painter.setFont(hud.mono_font(10, 600))
         painter.setPen(QColor(hud.LIVE if on else hud.DIM))
         painter.drawText(
             QRectF(sw.left() - 12, sw.top(), sw.width() - 6, 20),

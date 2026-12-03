@@ -14,10 +14,12 @@ from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QApplication,
+    QButtonGroup,
     QCheckBox,
+    QComboBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -26,6 +28,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QRadioButton,
     QVBoxLayout,
     QWidget,
 )
@@ -50,6 +53,7 @@ from .model import list_backups, Mixer
 from .ui_base import (
     MIN_SIZE,
     _label,
+    short_device_name,
     AUTO_UPDATE_DELAY_MS,
     AUTOSAVE_MS,
     CLOSE_HINT,
@@ -73,67 +77,61 @@ from .ui_updating import _UpdateBridge, UpdatingMixin
 log = logging.getLogger("sluice.ui")
 
 
+class _LevelBar(QFrame):
+    """The welcome screen's microphone level: a bar that moves as you talk."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.level = 0.0
+        self.setFixedHeight(10)
+        self.setMinimumWidth(160)
+
+    def push(self, peak: float) -> None:
+        import math
+
+        target = 0.0 if peak <= 1e-5 else max(0.0, min(1.0, (20 * math.log10(peak) + 60) / 60))
+        self.level = max(target, self.level * 0.85)
+        self.update()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        from PySide6.QtGui import QPainter
+
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(themes.color("well")))
+        p.fillRect(0, 0, int(self.width() * self.level), self.height(), QColor(themes.color("live_fg")))
+        p.end()
+
+
 class FirstRun(QFrame):
-    """Shown until the first app is on a channel: three steps and a note about the demo. Nothing is routed until you add something."""
+    """0.15.0-beta.6: the welcome screen, shown once on a new install: three answers (your microphone, how Sluice should run,
+    what you use) and Start mixing. It takes the place of the four-step card (whose "Three steps" had four, whose OBS step
+    was out of date, and whose demo needed a terminal) and of the tour starting by itself."""
 
     def __init__(self, window: "MainWindow") -> None:
         super().__init__()
+        from . import run_modes
+
         self.setObjectName("firstrun")
         self.window = window
         self.setFixedWidth(FIRST_RUN_WIDTH)
+        engine = window.engine
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(32, 32, 32, 32)
-        layout.setSpacing(24)
-        head = QVBoxLayout()
-        head.setSpacing(8)
-        title = QLabel("Let's set up your mixer")
+        layout.setContentsMargins(32, 28, 32, 28)
+        layout.setSpacing(18)
+        title = QLabel("Welcome to Sluice")
         title.setObjectName("title")
-        head.addWidget(title)
-        intro = QLabel("Three steps. You can change everything later, and nothing is routed until you add something.")
+        layout.addWidget(title)
+        intro = QLabel("Three quick answers and you're set. You can change all of them later in Settings.")
         intro.setWordWrap(True)
         intro.setObjectName("intro")
-        head.addWidget(intro)
-        layout.addLayout(head)
+        layout.addWidget(intro)
         self.buttons = []
-        steps = (
-            (
-                "1",
-                "Choose your microphone",
-                "Pick the one you speak into and it goes on the Mic channel.",
-                "Choose microphone",
-                True,
-                window.first_run_microphone,
-            ),
-            (
-                "2",
-                "Add your apps",
-                "Games, Discord, your browser and music players each get a channel, so you can balance them separately.",
-                "Add apps",
-                False,
-                window.first_run_apps,
-            ),
-            (
-                "3",
-                "Pick Sluice in your streaming app",
-                "In OBS, add “Sluice: Broadcast” as an audio input: that is your stream mix. Discord uses Sluice: Mic.",
-                "Show me how",
-                False,
-                window.first_run_streaming,
-            ),
-            (
-                "4",
-                "Make it look like yours",
-                "Six accent colours and sixteen live readouts for the dials. Try them in Settings, now or later.",
-                "Choose the look",
-                False,
-                lambda: window.open_settings("Appearance"),
-            ),
-        )
-        for number, name, text, button_text, primary, slot in steps:
+
+        def step(number: str, name: str) -> QVBoxLayout:
             row = QHBoxLayout()
             row.setSpacing(16)
             badge = QLabel(number)
-            badge.setObjectName("step" if primary else "stepoff")
+            badge.setObjectName("step")
             badge.setFixedSize(32, 32)
             badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
             row.addWidget(badge, 0, Qt.AlignmentFlag.AlignTop)
@@ -142,28 +140,126 @@ class FirstRun(QFrame):
             heading = QLabel(name)
             heading.setStyleSheet("font-weight: 600;")
             body.addWidget(heading)
-            detail = _label(text, "hint", center=False)
-            detail.setWordWrap(True)
-            body.addWidget(detail)
-            button = QPushButton(button_text)
-            if primary:
-                button.setObjectName("primary")
-            button.setFixedHeight(40)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.clicked.connect(slot)
-            body.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
             row.addLayout(body, 1)
             layout.addLayout(row)
-            self.buttons.append(button)
-        layout.addStretch(1)
-        self.demo_link = QLabel(
-            'Prefer to look around first? <a href="demo">Try the demo</a>. It changes nothing on your computer.'
-        )
+            return body
+
+        # 1. the microphone
+        body = step("1", "Your microphone")
+        self.mic_box = QComboBox()
+        self.mic_box.setAccessibleName("Your microphone")
+        self.mic_box.setToolTip("The microphone you speak into: it goes on the Mic channel")
+        self.mic_box.addItem("System default microphone", "")
+        for device in [d for d in engine.sources if not d.monitor]:
+            self.mic_box.addItem(short_device_name(device.description), device.name)
+        mic = next((c for c in engine.mixer.channels if c.id == "mic"), None)
+        current = mic.devices[0] if mic is not None and mic.devices else ""
+        found = self.mic_box.findData(current)
+        self.mic_box.setCurrentIndex(found if found >= 0 else 0)
+        self.mic_box.currentIndexChanged.connect(self._pick_mic)
+        body.addWidget(self.mic_box)
+        self.level = _LevelBar()
+        self.level.setToolTip("Your microphone's level")
+        body.addWidget(self.level)
+        body.addWidget(_label("Say something. The bar should move.", "hint", center=False))
+
+        # 2. how it runs
+        body = step("2", "How should Sluice run?")
+        self.run_group = QButtonGroup(self)
+        self.run_buttons = {}
+        chosen = run_modes.suggested(window._tray_possible())
+        for key in (run_modes.ALWAYS, run_modes.TASKBAR, run_modes.OPEN):
+            button = QRadioButton(run_modes.NAMES[key])
+            button.setToolTip(run_modes.HINTS[key])
+            button.setChecked(key == chosen)
+            if key == run_modes.ALWAYS and not window._tray_possible():
+                button.setEnabled(False)
+                button.setToolTip("This desktop has no system tray")
+            self.run_group.addButton(button)
+            self.run_buttons[key] = button
+            body.addWidget(button)
+            hint = _label(run_modes.HINTS[key], "hint", center=False)
+            hint.setWordWrap(True)
+            hint.setContentsMargins(26, 0, 0, 0)
+            body.addWidget(hint)
+
+        # 3. what you use
+        body = step("3", "What do you use?")
+        self.obs_check = QCheckBox("OBS")
+        self.obs_check.setChecked(bool(engine.mixer.obs_desktop_auto))
+        self.obs_check.setToolTip("OBS gets all your channels. Leave its Desktop Audio on Default.")
+        body.addWidget(self.obs_check)
+        body.addWidget(_indent(_label("OBS gets all your channels. Leave its Desktop Audio on Default.", "hint", center=False)))
+        self.voice_check = QCheckBox("Discord or other voice apps")
+        self.voice_check.setChecked(bool(engine.mixer.voice_mic_auto))
+        self.voice_check.setToolTip("They use Sluice: Mic, with your effects.")
+        body.addWidget(self.voice_check)
+        body.addWidget(_indent(_label("They use Sluice: Mic, with your effects.", "hint", center=False)))
+
+        start = QPushButton("Start mixing")
+        start.setObjectName("primary")
+        start.setFixedHeight(44)
+        start.setCursor(Qt.CursorShape.PointingHandCursor)
+        start.setToolTip("Use these answers and close this screen")
+        start.clicked.connect(self.start)
+        layout.addWidget(start, 0, Qt.AlignmentFlag.AlignLeft)
+        self.buttons.append(start)
+        self.demo_link = QLabel('<a href="demo">Try the demo</a> · <a href="tour">Take the 1-minute tour</a>')
         self.demo_link.setObjectName("hint")
-        self.demo_link.setWordWrap(True)
         self.demo_link.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
-        self.demo_link.linkActivated.connect(lambda _href: window.first_run_demo())
+        self.demo_link.linkActivated.connect(self._link)
         layout.addWidget(self.demo_link)
+
+    def _pick_mic(self, _index: int) -> None:
+        engine = self.window.engine
+        mic = next((c for c in engine.mixer.channels if c.id == "mic"), None)
+        if mic is None:
+            return
+        device = self.mic_box.currentData() or ""
+        for old in list(mic.devices):
+            engine.remove_device(mic.id, old)
+        engine.add_device(mic.id, device)
+        self.window.refresh_sources()
+
+    def push(self, levels: dict) -> None:
+        self.level.push(max([v for k, v in levels.items() if k.startswith("in:mic")] + [0.0]))
+
+    def _link(self, href: str) -> None:
+        if href == "demo":
+            self.window.first_run_demo()
+        else:
+            self.window.show_tour()
+
+    def start(self) -> None:
+        from . import run_modes
+
+        window = self.window
+        engine = window.engine
+        key = next((k for k, b in self.run_buttons.items() if b.isChecked()), run_modes.suggested(window._tray_possible()))
+        window.set_run_mode(key, quiet=True)
+        if bool(engine.mixer.obs_desktop_auto) != self.obs_check.isChecked():
+            engine.set_obs_desktop_auto(self.obs_check.isChecked())
+        if bool(engine.mixer.voice_mic_auto) != self.voice_check.isChecked():
+            engine.set_voice_mic_auto(self.voice_check.isChecked())
+        if "firstrun" not in engine.mixer.hints_seen:
+            engine.mixer.hints_seen.append("firstrun")
+        from . import ui_tour
+
+        if ui_tour.SEEN not in engine.mixer.hints_seen:
+            engine.mixer.hints_seen.append(ui_tour.SEEN)  # (offered by the link, in Help and in What's new; it no longer pops up)
+        mic = self.mic_box.currentText()
+        parts = [f"Mic: {mic}", run_modes.NAMES[key].split(" (")[0]]
+        if self.obs_check.isChecked():
+            parts.append("OBS gets all your channels")
+        window.save_settings() if hasattr(window, "save_settings") else None
+        window._update_first_run()
+        window.say(" · ".join(parts) + ". Change any of it in Settings.")
+
+
+def _indent(widget):
+    widget.setContentsMargins(26, 0, 0, 0)
+    widget.setWordWrap(True)
+    return widget
 
 
 class TopBarPlan:
@@ -180,6 +276,10 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         from . import ui_base
 
         ui_base.UNITS = engine.mixer.level_units  # 0.12.3: levels in dB, percent or both
+        from . import ui_hud as _hud
+        from .ui_menus import system_text_size
+
+        _hud.set_text_size(engine.mixer.text_size or system_text_size())  # 0.15.0-beta.6
         self.config_file = config_file
         self._closed = False
         self.on_shut_down = None  # set by the program (__main__): called once the window has shut down
@@ -268,18 +368,6 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self.buffer_offer.clicked.connect(self.accept_buffer_offer)
         self.buffer_offer.hide()
         self.statusBar().addPermanentWidget(self.buffer_offer)
-        # 0.15.0-beta.3: Undo beside a change Sluice made in another app (OBS's Desktop Audio, a voice app's microphone)
-        self.undo_button = QPushButton("Undo")
-        self.undo_button.setObjectName("undo")
-        self.undo_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.undo_button.setAccessibleName("Undo what Sluice changed in the app")
-        self.undo_button.clicked.connect(self.undo_auto)
-        self.undo_button.hide()
-        self._undo_token = ""
-        self._undo_timer = QTimer(self)
-        self._undo_timer.setSingleShot(True)
-        self._undo_timer.timeout.connect(self.undo_button.hide)
-        self.statusBar().addPermanentWidget(self.undo_button)
         self._apply_chrome()
         self.repopulate_devices()
         self._show_layout_choice()
@@ -390,15 +478,27 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             self.layout_frame.buttons[key].setToolTip(tip)
         self.layout_frame.chosen.connect(self.set_focus_mix)
         self.layout_buttons = {}
+        # 0.15.0-beta.6: a word in front, so the three read as a choice of which dials show (they looked like three mutes)
+        self.show_label = QLabel("SHOW")
+        self.show_label.setObjectName("showlabel")
+        self.show_label.setToolTip(self.layout_frame.toolTip())
+        row.addWidget(self.show_label)
         row.addWidget(self.layout_frame)
 
-        # 0.15.0: the doubled-audio warning sits in the top bar (it was a line in the status bar)
-        self.raw_mic_button = QPushButton("")
-        self.raw_mic_button.setObjectName("warnpill")
-        self.raw_mic_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.raw_mic_button.clicked.connect(self.show_raw_mic)
-        self.raw_mic_button.hide()
-        row.addWidget(self.raw_mic_button)
+        # 0.15.0-beta.6: one button for everything that needs a look ("▲ 2 need a look", or "● All good"), with the changes
+        # Sluice made and their Undo; it takes the place of the warning pill (and its dialog) and of the 30-second Undo
+        from .ui_needs import Changes
+
+        self.changes = Changes()
+        self.needs_panel = None
+        self.needs_button = QPushButton("\u25cf  All good")
+        self.needs_button.setObjectName("needspill")
+        self.needs_button.setProperty("warn", False)
+        self.needs_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.needs_button.clicked.connect(self.show_needs)
+        self.needs_button.setToolTip("Nothing needs a look.\nClick to open.")
+        self.raw_mic_button = self.needs_button  # (the name 0.15.0 used)
+        row.addWidget(self.needs_button)
 
         self.status_chip = QFrame()
         self.status_chip.setObjectName("statuschip")
@@ -425,6 +525,7 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self.status_divider = divider
         self._show_perf()
         row.addWidget(self.status_chip)
+        self.status_chip.hide()  # 0.15.0-beta.6: its numbers are in the Audio health panel (kept, hidden, for the tooltip words)
         # 0.13.1 (House Standard): top right, in this order: the update pill (only when there is an update), Help, Settings
         self.update_pill = QPushButton("")
         self.update_pill.setObjectName("updatepill")
@@ -496,7 +597,6 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         screen.deleteLater()
         self.content.show()
         self.layout_frame.show()
-        self.status_chip.show()
         self.live_chip.setText("Demo mode")
         self.live_chip.setToolTip(self.engine.io.label)
 
@@ -557,6 +657,7 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             return
         compact = self._plan.step == "compact"
         self.live_chip.setVisible(not compact)
+        self.show_label.setVisible(not compact)
         self.rate_label.setVisible(not compact)
         self.status_divider.setVisible(not compact)
         self._outer.setContentsMargins(*self._margins_for(self._plan.step))
@@ -801,13 +902,13 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
     # ------------------------------------------------------------------ first run
     def _needs_first_run(self) -> bool:
         mixer = self.engine.mixer
-        return "firstrun" not in mixer.hints_seen and not any(c.apps for c in mixer.channels) and self.config_file is not None
+        # 0.15.0-beta.6: until Start mixing is pressed (an app put on a channel no longer closes it: it asks questions now)
+        new = not getattr(self, "_config_existed", True) or getattr(self, "_welcome_again", False)
+        return "firstrun" not in mixer.hints_seen and self.config_file is not None and new
 
     def _update_first_run(self) -> None:
         wanted = self._needs_first_run()
         if not wanted and self.first_run is not None:
-            if any(c.apps for c in self.engine.mixer.channels) and "firstrun" not in self.engine.mixer.hints_seen:
-                self.engine.mixer.hints_seen.append("firstrun")  # an app is on a channel: this screen has done its job
             self.first_run.hide()
             self.first_run.deleteLater()
             self.first_run = None
@@ -838,15 +939,20 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         )
 
     def first_run_demo(self) -> None:
-        ui_dialog.information(
+        """0.15.0-beta.6: Sluice starts again as the demo, at once (it said to type ``sluice --demo`` in a terminal)."""
+        answer = QMessageBox.question(
             self,
             "Try the demo",
-            "The demo shows a full mixer with made-up sound and changes nothing on your computer.\n\n"
-            "Close Sluice, then start it again with:  sluice --demo",
+            "Sluice starts again as the demo: a full mixer with made-up sound that changes nothing on your computer and saves "
+            "nothing.\n\nTo come back, close the demo and start Sluice again.",
         )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        from . import reconnect
 
-    # ------------------------------------------------------------------- menus
-    # ------------------------------------------------------------------- settings files
+        self.shutdown()
+        reconnect.restart_self(show_window=True, extra=("--demo",))
+
     def _snapshot(self) -> str:
         return json.dumps(self.engine.mixer.to_dict(), sort_keys=True)
 
@@ -1044,6 +1150,10 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             strip.sync_from_model()
         for strip in self.mix_strips:
             strip.sync_from_model()
+        for mix_id, action in getattr(self, "limiter_actions", {}).items():  # 0.15.0-beta.6: the switches in Settings › Audio
+            mix = self.engine.mixer.mix(mix_id)
+            if mix is not None:
+                action.setChecked(bool(mix.limiter))
         console = getattr(self, "console", None)
         if console is not None:
             console.sync()
@@ -1109,6 +1219,42 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         cut = " (the name was shortened to 24 characters)" if len(text.strip()) > len(name) else ""
         self.say(f"Channel \u201c{channel.label}\u201d added{cut}. Use + Add app or device on its card to put apps on it.")
 
+    def move_app(self, key: str, channel_id: Optional[str], new_channel: bool = False) -> None:
+        """0.15.0-beta.6: put an app on a channel (dragged onto a card, or Move to in a chip's menu): ``channel_id`` None (or
+        the Desktop channel) takes it off its channel; ``new_channel`` makes a channel named after the app first. Says so, and
+        the change can be undone from the list of changes."""
+        engine = self.engine
+        mixer = engine.mixer
+        label = engine.app_label(key)
+        old = next((c.id for c in mixer.channels if key in c.apps), None)
+        if new_channel:
+            name = label.strip()[:24].strip() or "App"
+            base, n = name, 2
+            while self.channel_name(name)[1]:
+                name = f"{base[:21]} {n}"
+                n += 1
+            channel = engine.add_channel(name)
+            self.rebuild_channels()
+            channel_id = channel.id
+        target = next((c for c in mixer.channels if c.id == channel_id), None) if channel_id else None
+        if target is not None and getattr(target, "is_desktop", False):
+            channel_id, target = None, None
+        if channel_id == old:
+            return
+        engine.assign_app(key, channel_id)
+        self.refresh_sources()
+        where = target.label if target is not None else "Desktop"
+        text = f"{label} moved to {where}"
+
+        def undo(key=key, old=old) -> None:
+            if old is None or any(c.id == old for c in self.engine.mixer.channels):
+                self.engine.assign_app(key, old)
+                self.refresh_sources()
+
+        self.changes.add(text, undo, "move")
+        self.say(text + ". Undo is in the top bar's list of changes.")
+        self.update_needs()
+
     def channel_name(self, text: str, renaming: Optional[str] = None) -> tuple:
         """0.13.1-beta.3: (the name as it will be kept, what is wrong with it or ""). A name is cut to 24 characters, and two
         channels (or a channel and a mix) cannot share one: their devices would have the same name in OBS."""
@@ -1165,6 +1311,8 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         console = getattr(self, "console", None)
         if console is not None and console.isVisible():
             console.push(levels)
+            if self.first_run is not None and self.first_run.isVisible():  # 0.15.0-beta.6: the welcome screen's mic bar
+                self.first_run.push(levels)
         self.tracker.meter_tick()
         now = time.monotonic()
         if now - getattr(self, "_tray_looked", 0.0) >= 0.2:  # 0.12.4: the tray needs a look 5 times a second, not 60
@@ -1224,14 +1372,8 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             self._maybe_notify_update()
 
     def _update_raw_mic(self) -> None:
-        """0.15.0: the doubled-audio warning, in the top bar, while a recording app gets some audio twice."""
-        warnings = self.engine.raw_mic
-        self.raw_mic_button.setVisible(bool(warnings))
-        if warnings:
-            app, text = next(iter(warnings.items()))
-            more = f" (+{len(warnings) - 1} more)" if len(warnings) > 1 else ""
-            self.raw_mic_button.setText(doubled.short_for(app) + more)
-            self.raw_mic_button.setToolTip(text + "\nClick for details.")
+        """0.15.0: the warnings, in the top bar. 0.15.0-beta.6: as the "needs a look" button."""
+        self.update_needs()
         console = getattr(self, "console", None)
         if console is not None:
             console.you.update_warning()
@@ -1242,57 +1384,175 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
                 for card in console.cards:
                     card.refresh_badge()
 
+    # ------------------------------------------------------------------- 0.15.0-beta.6: needs a look
+    def needs_items(self) -> list:
+        """Everything that needs a look now, each in the short form (ui_needs.Item)."""
+        from . import health
+        from .ui_needs import Item
+
+        engine = self.engine
+        items = []
+        for key, text in list(engine.raw_mic.items()):
+            title, line = engine.warning_brief(key)
+            app = doubled.app_of(key)
+            if key.endswith(doubled.MISSING_KEY):
+                name = doubled.friendly(app)
+                actions = [(f"Send all channels to {name}", lambda: self._send_all_to_obs())]
+            elif key.endswith(doubled.UNRECORDED_KEY):
+                info = engine.raw_info.get(key)
+                first = info[2][0][0] if info and info[2] and isinstance(info[2][0], tuple) else ""
+                actions = [("Copy name", lambda n=first: self._copy_text(n))] if first else []
+                actions.append(("How to fix", lambda: self.open_app_setup()))
+            else:
+                actions = [("How to fix", lambda: self.open_app_setup())]
+            items.append(
+                Item(
+                    key,
+                    title,
+                    line,
+                    text,
+                    actions,
+                    ignore=lambda k=key: self.engine.dismiss_raw_mic(k),
+                    tone="danger" if key.endswith(doubled.LOOP_KEY) else "warn",
+                )
+            )
+        state = engine.health_state()
+        if state != "ok" and "crackles" not in engine.mixer.hints_seen:
+            rate = int(engine.io.sample_rate or 48000)
+            offer = engine.delay_offer()
+            actions = []
+            if offer is not None and offer > int(engine.io.blocksize):
+                actions.append((f"Fix: {health.delay_text(offer, rate)}", lambda f=offer: self.apply_delay(f)))
+            actions.append(("Details", lambda: self.open_health()))
+            items.append(
+                Item(
+                    "crackles",
+                    "Audio is crackling" if state == "crackle" else "Audio keeps breaking up",
+                    "Sound is breaking up. A little more delay fixes it."
+                    if actions[0][0].startswith("Fix")
+                    else "Sound is breaking up, and the delay is already at its largest.",
+                    "Crackles are moments the audio system could not keep up. They can come from Sluice or from any other "
+                    "program or device. More delay gives the audio system more room; under 20 ms nobody notices the delay. "
+                    "If they keep coming at the largest delay, the bug report shows what was going on.",
+                    actions,
+                    ignore=lambda: self._ignore_crackles(),
+                    tone="danger" if state == "bad" else "warn",
+                )
+            )
+        items.extend(self._reconnect_items())
+        return items
+
+    def _reconnect_items(self) -> list:
+        """0.15.0-beta.6: an OBS capture still on the wrong device after Sluice started again (item filled in by the engine)."""
+        from .ui_needs import Item
+
+        out = []
+        for index, (app, wanted, now_on) in list(getattr(self.engine, "lost_captures", {}).items()):
+            name = doubled.friendly(app)
+            what = wanted.replace("Sluice: ", "")
+            out.append(
+                Item(
+                    f"lost:{index}",
+                    f"{name} lost {what}",
+                    f"{name} records {now_on or 'nothing'} instead, so your stream is missing {what}.",
+                    f"After Sluice started again, {name}'s source for {wanted} did not come back by itself. Reconnect puts it "
+                    f"back on {wanted}; picking the device again in {name} does the same.",
+                    [("Reconnect", lambda i=index: self._reconnect(i))],
+                )
+            )
+        return out
+
+    def _reconnect(self, index: int) -> None:
+        done = self.engine.reconnect_capture(index)
+        self.say(done)
+
+    def update_needs(self) -> None:
+        items = self.needs_items()
+        count = len(items)
+        warn = count > 0
+        text = f"\u25b2  {count} need{'s' if count == 1 else ''} a look" if warn else "\u25cf  All good"
+        if text != self.needs_button.text() or self.needs_button.property("warn") != warn:
+            self.needs_button.setText(text)
+            self.needs_button.setProperty("warn", warn)
+            self.needs_button.style().unpolish(self.needs_button)
+            self.needs_button.style().polish(self.needs_button)
+        tip = "\n".join(f"{i.title}: {i.line}" for i in items) if items else "Nothing needs a look."
+        changes = len(self.changes.items)
+        if changes:
+            tip += f"\n{changes} recent change{'s' if changes != 1 else ''} you can undo."
+        self.needs_button.setToolTip(tip + "\nClick to open.")
+        self.needs_button.setAccessibleName(text.replace("\u25b2", "").replace("\u25cf", "").strip())
+        if self.needs_panel is not None and self.needs_panel.isVisible():
+            self.needs_panel.refresh()
+
+    def show_needs(self) -> None:
+        from .ui_needs import NeedsPanel
+
+        if self.needs_panel is None:
+            self.needs_panel = NeedsPanel(self)
+        self.needs_panel.refresh(force=True)
+        self.needs_panel.show()
+        self.needs_panel.raise_()
+        self.needs_panel.activateWindow()
+
+    def open_health(self) -> None:
+        console = getattr(self, "console", None)
+        if console is not None:
+            console.you.health.open_details()
+
+    def _ignore_crackles(self) -> None:
+        if "crackles" not in self.engine.mixer.hints_seen:
+            self.engine.mixer.hints_seen.append("crackles")
+
+    def _copy_text(self, text: str) -> None:
+        QApplication.clipboard().setText(text)
+        self.say(f"Copied “{text}”.")
+
+    def _send_all_to_obs(self) -> None:
+        self.engine.set_obs_desktop_auto(True)
+        self.say("OBS gets all your channels now. Turn it off in Settings › Set up your apps.")
+
+    def apply_delay(self, frames: int) -> None:
+        """A fix from Audio health or needs a look: set the delay, with Undo in the list of changes."""
+        from . import health
+
+        old = int(self.engine.mixer.buffer_frames)
+        if frames == old:
+            return
+        rate = int(self.engine.io.sample_rate or 48000)
+        self.set_buffer(frames)
+        text = f"Delay {health.delay_text(old, rate)} → {health.delay_text(frames, rate)}"
+        self.changes.add(text, lambda: self.set_buffer(old), "delay")
+        self.say(text + ". Undo it in the top bar's list of changes.")
+        self.update_needs()
+
     def show_raw_mic(self) -> None:
-        warnings = dict(self.engine.raw_mic)
-        if not warnings:
-            return
-        box = ui_dialog.Message(self)
-        box.setIcon(QMessageBox.Icon.Warning)
-        kinds = {doubled.short_for(k).lstrip("⚠ ") for k in warnings}
-        box.setWindowTitle(next(iter(kinds)) if len(kinds) == 1 else "Check your recording")
-        box.setText("\n\n".join(warnings.values()))
-        box.setInformativeText("Nothing is wrong with Sluice. If that is what you want, you can stop the reminder.")
-        only = doubled.friendly(doubled.app_of(next(iter(warnings))))
-        dismiss = box.addButton(
-            "Don't remind me about " + ("these" if len(warnings) > 1 else only), QMessageBox.ButtonRole.DestructiveRole
-        )
-        fix = box.addButton("How to fix", QMessageBox.ButtonRole.HelpRole)  # 0.15.0-beta.3: Settings › Set up your apps
-        box.addButton("OK", QMessageBox.ButtonRole.AcceptRole)
-        box.exec()
-        if box.clickedButton() is fix:
-            self.open_app_setup()
-            return
-        if box.clickedButton() is dismiss:
-            for app in warnings:
-                self.engine.dismiss_raw_mic(app)
-            self._update_raw_mic()
+        """0.15.0-beta.6: the warnings are in the "needs a look" panel (this opened a dialog)."""
+        self.show_needs()
 
     def _update_buffer_offer(self) -> None:
-        bigger = self.engine.larger_buffer_offer()
-        self.buffer_offer.setVisible(bigger is not None)
-        if bigger is not None:
-            self.buffer_offer.setText(f"Try a larger buffer ({bigger})")
-            self.buffer_offer.setToolTip(
-                f"Dropouts keep coming. This saves {bigger} frames as the audio buffer (now "
-                f"{self.engine.io.blocksize}); it is used the next time Sluice starts. "
-                "More room for slow moments, a little more delay."
-            )
-
-    UNDO_SECONDS = 30
+        """0.15.0-beta.6: the Audio health panel's Fix button does this now (the status bar's "Try a larger buffer" is gone)."""
+        self.buffer_offer.hide()
+        console = getattr(self, "console", None)
+        if console is not None:
+            console.you.health.refresh()
 
     def offer_undo(self, text: str, token: str) -> None:
-        """Say what Sluice set up in another app, with an Undo button for a while."""
-        self.status_label.setText(text)
-        self._undo_token = token
-        self.undo_button.setToolTip(
-            "Turn this off (Settings › Set up your apps)" if token.startswith("obs:") else "Give the app its own microphone back"
-        )
-        self.undo_button.show()
-        self._undo_timer.start(self.UNDO_SECONDS * 1000)
+        """Say what Sluice set up in another app; 0.15.0-beta.6: its Undo is in the list of changes for the whole session (it
+        was a status-bar button for 30 seconds)."""
+        self.status_label.setText(text + " Undo is in the top bar's list of changes.")
+        self.changes.add(text, lambda t=token: self._undo_token_now(t), "auto")
+        self.update_needs()
 
     def undo_auto(self) -> None:
-        token, self._undo_token = self._undo_token, ""
-        self.undo_button.hide()
+        """Undo the newest change Sluice made in another app."""
+        for change in list(self.changes.items):
+            if change.kind == "auto":
+                self.changes.undo(change)
+                self.update_needs()
+                return
+
+    def _undo_token_now(self, token: str) -> None:
         if token:
             self.engine.undo_auto(token)
             app = token.partition(":")[2]
@@ -1798,13 +2058,7 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
 
     def showEvent(self, event) -> None:
         efficiency.startup_mark("window shown")  # 0.12.6 (only the first time counts)
-        if getattr(self, "allow_tour", False) and not getattr(self, "_tour_checked", False):  # 0.13.1: new installs only
-            self._tour_checked = True
-            from . import ui_tour
-
-            if ui_tour.should_start(self):
-                ui_tour.remember(self)  # (shown once, whether finished or closed; Help > Show the tour brings it back)
-                QTimer.singleShot(900, self.show_tour)
+        # 0.15.0-beta.6: the tour no longer starts by itself: the welcome screen offers it, as do Help and What's new
         if self.suspend_watcher is not None and not getattr(self, "_suspend_watched", False) and self.windowHandle() is not None:
             self.suspend_watcher.watch(self.windowHandle())
             self._suspend_watched = True

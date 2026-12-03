@@ -29,8 +29,9 @@ def test_percent_and_db_convert_both_ways():
 
 def test_levels_are_shown_as_the_settings_say():
     ui_base.UNITS = "both"
-    assert format_level(-18.0) == "-18.0 dB · 50%" and format_level(0.0) == "0.0 dB · 100%"
-    assert format_level(-18.0, narrow=True) == "-18.0 dB"  # Tile's small boxes: one of the two
+    # 0.15.0-beta.6: the percent first, as on the dials (it was "-18.0 dB · 50%"), and the percent in a small box
+    assert format_level(-18.0) == "50% · -18.0 dB" and format_level(0.0) == "100% · 0.0 dB"
+    assert format_level(-18.0, narrow=True) == "50%"  # small boxes: one of the two
     assert format_level(-60.0) == "off · 0%"
     ui_base.UNITS = "db"
     assert format_level(-18.0) == "-18.0 dB"

@@ -258,9 +258,10 @@ def test_a_change_in_another_app_comes_with_an_undo_button(win, engine, qapp):
     engine.system.recs = [rec(21, "WEBRTC VoiceEngine", MIC, "discord")]
     engine.check_raw_mic(100.0)
     win._tick_engine()
-    assert win.undo_button.isVisibleTo(win) and "Sluice: Mic" in win.status_label.text()
-    win.undo_button.click()
-    assert not win.undo_button.isVisibleTo(win) and engine.system.recs[0].source == MIC
+    # 0.15.0-beta.6: the Undo is in the needs-a-look panel's list of changes for the session (it was a 30-second button)
+    assert win.changes.items and "Sluice: Mic" in win.status_label.text()
+    win.changes.undo(win.changes.items[0])
+    assert not win.changes.items and engine.system.recs[0].source == MIC
 
 
 def test_the_tour_says_leave_your_apps_on_default(win, monkeypatch):
@@ -353,7 +354,6 @@ def test_the_report_reads_the_wav_file_newer_pipewire_writes():
     """A beta report (PipeWire 1.6) showed "nan dB": pw-record wrote a WAV header, read as samples it shifted the channels,
     and one odd value made a whole channel "nan"."""
     import io
-    import wave
 
     import numpy as np
 
@@ -361,12 +361,13 @@ def test_the_report_reads_the_wav_file_newer_pipewire_writes():
 
     frames = np.zeros((4800, 18), dtype=np.float32)
     frames[:, 0] = 0.5
-    buffer = io.BytesIO()
-    with wave.open(buffer, "wb") as out:  # (the header is what matters: the samples after it are the float ones)
-        out.setnchannels(18)
-        out.setsampwidth(4)
-        out.setframerate(48000)
-        out.writeframes(frames.tobytes())
+    import struct
+
+    # (0.15.0-beta.5: a float WAV header, format 3; beta.3 wrote this test with Python's wave module, whose header says whole
+    # numbers, and a float 0.5 read as a whole number happens to be -6 dB too)
+    fmt = struct.pack("<HHIIHH", 3, 18, 48000, 48000 * 72, 72, 32)
+    body = b"WAVE" + b"fmt " + struct.pack("<I", len(fmt)) + fmt + b"data" + struct.pack("<I", 0xFFFFFFFF) + frames.tobytes()
+    buffer = io.BytesIO(b"RIFF" + struct.pack("<I", 0xFFFFFFFF) + body)
     outputs = [buffer.getvalue()]
 
     class Fake:

@@ -14,7 +14,7 @@ import time
 from functools import partial
 from typing import Optional
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QGridLayout,
@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from . import health
 from . import ui_hud as hud
 from . import ui_readouts as readouts
 from .model import MIN_DB, MONITOR, STREAM
@@ -65,6 +66,32 @@ class ElideLabel(QLabel):
         text = self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, rect.width())
         p.setPen(self.palette().color(self.foregroundRole()))
         p.setFont(self.font())
+        p.drawText(rect, int(self.alignment() | Qt.AlignmentFlag.AlignVCenter), text)
+        p.end()
+
+
+class FitLabel(QLabel):
+    """0.15.0-beta.6: a one-line headline drawn smaller when its panel is narrow ("LIVE ON STREAM" in a 1000 px window), never
+    cut off and never below 14 px."""
+
+    elides = True  # (it fits itself)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(60, super().minimumSizeHint().height())
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        from PySide6.QtGui import QFontMetrics
+
+        p = QPainter(self)
+        rect = self.contentsRect()
+        font = self.font()
+        size = font.pixelSize() if font.pixelSize() > 0 else 26
+        while size > 14 and QFontMetrics(font).horizontalAdvance(self.text()) > rect.width():
+            size -= 1
+            font.setPixelSize(size)
+        p.setFont(font)
+        p.setPen(self.palette().color(self.foregroundRole()))
+        text = QFontMetrics(font).elidedText(self.text(), Qt.TextElideMode.ElideRight, rect.width())
         p.drawText(rect, int(self.alignment() | Qt.AlignmentFlag.AlignVCenter), text)
         p.end()
 
@@ -157,16 +184,29 @@ class Monogram(QWidget):
         p.end()
 
 
-class Tag(QWidget):
-    """A boxed readout tag: an indicator light and a name (an app on a channel, a destination)."""
+APP_MIME = "application/x-sluice-app"  # 0.15.0-beta.6: an app chip being dragged (its key)
 
-    def __init__(self, text: str, light: str = hud.SEG_OFF) -> None:
+
+class Tag(QWidget):
+    """A boxed readout tag: an indicator light and a name (an app on a channel, a destination). 0.15.0-beta.6: an app's tag can
+    be dragged onto another card to move the app, and a click opens its menu (Move to, New channel, Remove). ``locked``: the
+    app was put on an output by another program, which Sluice leaves alone, so its tag shows a lock and does not drag."""
+
+    def __init__(self, text: str, light: str = hud.SEG_OFF, key: str = "", owner=None, locked: str = "") -> None:
         super().__init__()
         self.text, self.light = text, light
+        self.key, self.owner, self.locked = key, owner, locked
+        self._press = None
         self.setFont(hud.mono_font(10, 500))
         self.setFixedHeight(18)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        self.setToolTip(text)
+        if locked:
+            self.setToolTip(f"{text}: {locked} put it where it plays, so Sluice leaves it there")
+        elif key:
+            self.setToolTip(f"{text}: drag onto another card to move it, or click for more")
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+        else:
+            self.setToolTip(text)
 
     def set_light(self, color: str) -> None:
         if color != self.light:
@@ -174,10 +214,66 @@ class Tag(QWidget):
             self.update()
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(self.fontMetrics().horizontalAdvance(self.text) + 24, 18)
+        return QSize(self.fontMetrics().horizontalAdvance(self.text) + 24 + (12 if self.locked else 0), 18)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         return QSize(40, 18)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self.key:
+            self._press = event.position().toPoint()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        from PySide6.QtWidgets import QApplication
+
+        if self._press is None or self.locked or not self.key:
+            return
+        if (event.position().toPoint() - self._press).manhattanLength() < QApplication.startDragDistance():
+            return
+        self._press = None
+        self._drag()
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if self._press is not None and self.owner is not None:
+            self._press = None
+            self.owner.chip_menu(self)
+        self._press = None
+        super().mouseReleaseEvent(event)
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        if self.key and self.owner is not None:
+            self.owner.chip_menu(self)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if (
+            self.key
+            and self.owner is not None
+            and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space, Qt.Key.Key_Menu)
+        ):
+            self.owner.chip_menu(self)
+            return
+        super().keyPressEvent(event)
+
+    def _drag(self) -> None:
+        from PySide6.QtCore import QMimeData
+        from PySide6.QtGui import QDrag
+
+        view = getattr(self.owner, "view", None)
+        drag = QDrag(self)
+        data = QMimeData()
+        data.setData(APP_MIME, self.key.encode("utf-8"))
+        data.setText(self.text)
+        drag.setMimeData(data)
+        drag.setPixmap(self.grab())
+        drag.setHotSpot(self.rect().center())
+        if view is not None:
+            view.begin_drag(self.text, getattr(self.owner, "channel", None))
+        try:
+            drag.exec(Qt.DropAction.MoveAction)
+        finally:
+            if view is not None:
+                view.end_drag()
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
@@ -187,28 +283,136 @@ class Tag(QWidget):
         hud.square_light(p, QPointF(9, r.center().y()), 5, self.light, glow=self.light != hud.SEG_OFF)
         p.setPen(QColor(hud.TEXT2))
         p.setFont(self.font())
-        text = self.fontMetrics().elidedText(self.text, Qt.TextElideMode.ElideRight, int(r.width() - 22))
+        room = r.width() - 22 - (12 if self.locked else 0)
+        text = self.fontMetrics().elidedText(self.text, Qt.TextElideMode.ElideRight, int(room))
         p.drawText(r.adjusted(16, 0, -4, 0), int(Qt.AlignmentFlag.AlignVCenter), text)
+        if self.locked:  # a small padlock at the right
+            x, y = r.right() - 11, r.center().y()
+            p.setPen(QPen(QColor(hud.DIM), 1.2))
+            p.drawArc(QRectF(x + 1.5, y - 6, 5, 6), 0, 180 * 16)
+            p.fillRect(QRectF(x, y - 2, 8, 6), QColor(hud.DIM))
         p.end()
 
 
-class LinkDiamond(QPushButton):
-    """Link: a small diamond between a card's two dials; white and glowing when Broadcast follows Listen."""
+class TagButton(Tag):
+    """0.15.0-beta.6: a tag-sized button ("+ Add an app", "+2"): the same height as the app tags beside it."""
 
-    def __init__(self) -> None:
-        super().__init__()
-        self.setCheckable(True)
-        self.setFixedSize(26, 26)
+    def __init__(self, text: str, slot, tip: str, accent: bool = False) -> None:
+        super().__init__(text)
+        self.slot, self.accent = slot, accent
+        self.setToolTip(tip)
+        self.setAccessibleName(text.lstrip("+ ").strip() or text)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self.fontMetrics().horizontalAdvance(self.text) + 16, 18)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        event.accept()
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.slot()
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.slot()
+            return
+        QWidget.keyPressEvent(self, event)
+
+    def text_value(self) -> str:
+        return self.text
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        color = hud.accent() if self.accent else hud.EDGE_HI
+        p.setPen(QPen(QColor(color), 1))
+        p.drawRect(r)
+        p.setPen(QColor(hud.accent() if self.accent else hud.TEXT2))
+        p.setFont(self.font())
+        p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), self.text)
+        if self.hasFocus():
+            p.setPen(QPen(QColor(hud.TEXT), 1, Qt.PenStyle.DotLine))
+            p.drawRect(r.adjusted(2, 2, -2, -2))
+        p.end()
+
+
+class DropOverlay(QWidget):
+    """0.15.0-beta.6: drawn over a card (above its dials) while an app is dragged; clicks go through."""
+
+    def __init__(self, card) -> None:
+        super().__init__(card)
+        self.card = card
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.hide()
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        c = QPointF(self.width() / 2, self.height() / 2)
+        paint_drop(p, QRectF(self.rect()), self.card.drop_state, self.card.drop_color(), self.card.drop_words())
+        p.end()
+
+
+def show_drop(card) -> None:
+    """Show or hide a card's drop overlay for its ``drop_state``."""
+    overlay = getattr(card, "_drop_overlay", None)
+    if overlay is None:
+        overlay = card._drop_overlay = DropOverlay(card)
+    if card.drop_state:
+        overlay.setGeometry(card.rect())
+        overlay.raise_()
+        overlay.show()
+        overlay.update()
+    else:
+        overlay.hide()
+
+
+def paint_drop(p: QPainter, rect: QRectF, state: str, color: str, words: str) -> None:
+    """0.15.0-beta.6: a card's look while an app is dragged: a dashed outline on every card it could go to, and the card under
+    the pointer lit in its colour with what dropping does."""
+    if not state:
+        return
+    r = rect.adjusted(3, 3, -3, -3)
+    if state == "over":
+        p.fillRect(r, hud.qcolor(hud.BG, 0.72))
+        p.setPen(QPen(QColor(color), 2))
+        p.drawRect(r)
+        p.setFont(hud.hud_font(13, 700, 6))
+        width = min(r.width() - 24, p.fontMetrics().horizontalAdvance(words) + 32)
+        pill = QRectF(r.center().x() - width / 2, r.center().y() - 18, width, 36)
+        p.fillRect(pill, QColor(hud.PANEL))
+        p.setPen(QPen(QColor(color), 1.5))
+        p.drawRect(pill)
+        p.setPen(QColor(hud.TEXT))
+        text = p.fontMetrics().elidedText(words, Qt.TextElideMode.ElideRight, int(pill.width() - 16))
+        p.drawText(pill, int(Qt.AlignmentFlag.AlignCenter), text)
+    else:
+        pen = QPen(QColor(hud.EDGE_HI), 1.5, Qt.PenStyle.DashLine)
+        p.setPen(pen)
+        p.drawRect(r)
+
+
+class LinkDiamond(QPushButton):
+    """Link: a small diamond between a card's two dials; white and glowing when Broadcast follows Listen. 0.15.0-beta.6: with
+    the word LINK (or LINKED) under it: the bare diamond was a mystery."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setCheckable(True)
+        self.setFixedSize(40, 42)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAccessibleName("Link Broadcast to Listen")
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        c = QPointF(self.width() / 2, 13)
         path = QPainterPath(QPointF(c.x(), 1))
-        path.lineTo(self.width() - 1, c.y())
-        path.lineTo(c.x(), self.height() - 1)
-        path.lineTo(1, c.y())
+        path.lineTo(c.x() + 12, c.y())
+        path.lineTo(c.x(), 25)
+        path.lineTo(c.x() - 12, c.y())
         path.closeSubpath()
         on = self.isChecked()
         if on and not hud.reduce():
@@ -216,6 +420,9 @@ class LinkDiamond(QPushButton):
             p.drawPath(path)
         p.fillPath(path, QColor(hud.TEXT if on else hud.EDGE_HI))
         hud.paint_icon("link")(p, QRectF(c.x() - 6, c.y() - 6, 12, 12), QColor(hud.BG if on else hud.TEXT))
+        p.setFont(hud.hud_font(10, 600, 6))
+        p.setPen(QColor(hud.TEXT if on else hud.DIM))
+        p.drawText(QRectF(0, 28, self.width(), 14), int(Qt.AlignmentFlag.AlignCenter), "LINKED" if on else "LINK")
         if self.hasFocus():
             p.setPen(QPen(QColor(hud.TEXT), 1, Qt.PenStyle.DotLine))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -307,7 +514,7 @@ class MicRing(QPushButton):
         for i, h in enumerate(self.history):
             hh = max(2.0, h * 18 * k)
             p.drawRect(QRectF(c.x() - 19 * k + i * 2 * k, c.y() - 4 * k - hh / 2, 1.2 * k, hh))
-        p.setFont(hud.hud_font(8.5 * k, 700, 24))
+        p.setFont(hud.hud_font(max(10.0, 8.5 * k), 700, 24))  # 0.15.0-beta.6: at least 10 px
         p.setPen(ink)
         p.drawText(
             QRectF(c.x() - r, c.y() + 7 * k, 2 * r, 10 * k), int(Qt.AlignmentFlag.AlignCenter), "MUTED" if self.muted else "LIVE"
@@ -365,23 +572,51 @@ class ChainSummary(QPushButton):
         p.end()
 
 
-def mic_where(mixer, strip) -> str:
-    """0.14.0-beta.5: which mixes your microphone is in, from its channel's mutes and levels ("In Listen and Broadcast" was
-    shown always, even with the microphone muted in Listen, which is how Sluice starts: you do not hear yourself)."""
+def mic_heard(mixer, strip) -> list:
+    """The mixes your microphone is in (their ids), from its channel's mutes and levels."""
     channel = getattr(strip, "channel", None)
     if channel is None:
-        return "In Listen and Broadcast"
+        return [MONITOR, STREAM]
+    return [mix.id for mix in mixer.mixes if not channel.mutes.get(mix.id, False) and channel.levels.get(mix.id, 0.0) > MIN_DB]
+
+
+def mic_where(mixer, strip) -> str:
+    """0.14.0-beta.5: which mixes your microphone is in. 0.15.0-beta.6: in words about you ("You don't hear yourself": Sluice
+    starts that way), not about mixes ("In Broadcast only")."""
+    heard = mic_heard(mixer, strip)
     names = {MONITOR: "Listen", STREAM: "Broadcast"}
-    heard = [
-        names.get(mix.id, mix.id)
-        for mix in mixer.mixes
-        if not channel.mutes.get(mix.id, False) and channel.levels.get(mix.id, 0.0) > MIN_DB
-    ]
     if not heard:
         return "Muted in both mixes"
-    if len(heard) == 1:
-        return f"In {heard[0]} only"
-    return "In " + " and ".join(heard)
+    main = [m for m in heard if m in (MONITOR, STREAM)]
+    if main == [STREAM]:
+        return "You don't hear yourself"
+    if main == [MONITOR]:
+        return "Only in your headphones"
+    if main == [MONITOR, STREAM]:
+        return "You hear yourself too"
+    return "In " + " and ".join(names.get(m, mixer.mix(m).label) for m in heard)
+
+
+def mic_headline(engine, strip) -> tuple:
+    """0.15.0-beta.6: what the big line over your microphone says, and its colour: what really reaches the stream ("YOU'RE
+    LIVE" was shown even with the microphone off the Broadcast mix, or with Broadcast muted)."""
+    if engine.mic_muted:
+        return "MUTED", hud.MUTE_TEXT
+    if STREAM not in mic_heard(engine.mixer, strip):
+        return "NOT ON STREAM", hud.WARN
+    if engine.mixer.mix(STREAM).mute:
+        return "STREAM MUTED", hud.MUTE_TEXT
+    return "LIVE ON STREAM", hud.TEXT
+
+
+SHORT_NAMES = {  # 0.15.0-beta.6: for a narrow voice-chain module, in place of cutting the name off
+    "ECHO REDUCER": "DE-ECHO",
+    "NOISE REDUCER": "DENOISE",
+    "COMPRESSOR": "COMP",
+    "NOISE GATE": "GATE",
+    "HIGH-PASS": "HPF",
+    "3-BAND EQ": "EQ",
+}
 
 
 class ChainModule(QPushButton):
@@ -424,20 +659,26 @@ class ChainModule(QPushButton):
         return fallback
 
     def update_live(self, mic_db: float) -> None:
+        """The value line, with a short form for a narrow module (0.15.0-beta.6: "LOW −1 · HIGH…" was cut off)."""
         self.level = mic_db
         kind = self.effect.type
+        self.short = ""
         if self.effect.bypass:
             self.value = "OFF"
         elif kind == "noise_gate":
-            self.value = "OPEN · TALKING" if mic_db > self.param("threshold_db", -40) else "CLOSED · HUSHED"
+            talking = mic_db > self.param("threshold_db", -40)
+            self.value, self.short = ("OPEN · TALKING", "OPEN") if talking else ("CLOSED · HUSHED", "CLOSED")
         elif kind == "compressor":
             th, ratio = self.param("threshold_db", -18), self.param("ratio", 3)
             gr = max(0.0, (mic_db - th) * (1 - 1 / max(1.0, ratio)))
-            self.value = f"GR −{gr:.1f} DB"
+            self.value, self.short = f"GR −{gr:.1f} DB", f"−{gr:.1f} DB"
         elif kind == "limiter":
-            self.value = f"CEILING {self.param('threshold_db', -2):.1f} DB".replace("-", "−")
+            ceiling = f"{self.param('threshold_db', -2):.1f}".replace("-", "−")
+            self.value, self.short = f"CEILING {ceiling} DB", f"{ceiling} DB"
         elif kind == "eq":
-            self.value = f"LOW {self.param('low_db', -2):+.0f} · HIGH {self.param('high_db', 1):+.0f}".replace("-", "−")
+            low = f"{self.param('low_db', -2):+.0f}".replace("-", "−")
+            high = f"{self.param('high_db', 1):+.0f}".replace("-", "−")
+            self.value, self.short = f"LOW {low} · HIGH {high}", f"{low} / {high}"
         else:
             self.value = "ON"
         if (self.value, round(mic_db)) != getattr(self, "_shown", None):
@@ -458,28 +699,38 @@ class ChainModule(QPushButton):
         narrow = r.width() < 124
         room = QRectF(r.left() + 10, r.top() + 7, r.width() - (26 if narrow else 44), 16)
         text = self.effect.name.upper()
-        for size in (10.5, 9.5, 8.5):
-            font = hud.hud_font(size, 600, 6 if size < 10 else 10)
+        fits = False
+        for size, spacing in ((10.5, 10), (10.0, 4), (10.0, 0)):  # 0.15.0-beta.6: never under 10 px (it went down to 8.5)
+            font = hud.hud_font(size, 600, spacing)
             p.setFont(font)
             if p.fontMetrics().horizontalAdvance(text) <= room.width():
+                fits = True
                 break
+        if not fits and not narrow:  # the name matters more than the module's number: it takes the number's room
+            narrow = True
+            room = QRectF(r.left() + 10, r.top() + 7, r.width() - 26, 16)
+        if p.fontMetrics().horizontalAdvance(text) > room.width():  # the short names audio people use
+            text = SHORT_NAMES.get(text, text)
         p.setPen(QColor(hud.TEXT if on else hud.DIM))
         name = p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(room.width()))
         p.drawText(room, int(Qt.AlignmentFlag.AlignVCenter), name)
         if not narrow:
-            p.setFont(hud.mono_font(8, 500))
-            p.setPen(QColor(hud.FAINT))
+            p.setFont(hud.mono_font(10, 500))
+            p.setPen(QColor(hud.DIM))
             p.drawText(
-                QRectF(r.right() - 34, r.top() + 7, 20, 16),
+                QRectF(r.right() - 38, r.top() + 7, 24, 16),
                 int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight),
                 f"{self.index:02d}",
             )
         hud.square_light(p, QPointF(r.right() - 9, r.top() + 15), 5, hud.LIVE if on else hud.EDGE_HI, glow=on)
         viz = QRectF(r.left() + 11, r.top() + 28, r.width() - 22, 30)
         self._viz(p, viz, on)
-        p.setFont(hud.mono_font(9, 500))
+        p.setFont(hud.mono_font(10, 500))  # 0.15.0-beta.6: 10 px (it was 9), and the short form when the long one does not fit
         p.setPen(QColor(hud.DIM))
-        value = p.fontMetrics().elidedText(self.value, Qt.TextElideMode.ElideRight, int(r.width() - 16))
+        text = self.value
+        if p.fontMetrics().horizontalAdvance(text) > r.width() - 16 and getattr(self, "short", ""):
+            text = self.short
+        value = p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(r.width() - 16))
         p.drawText(QRectF(r.left() + 10, r.bottom() - 22, r.width() - 16, 16), int(Qt.AlignmentFlag.AlignVCenter), value)
         p.end()
 
@@ -575,8 +826,10 @@ class YouBand(QWidget):
         text = QVBoxLayout()
         text.setSpacing(6)
         text.addStretch(1)
-        self.mic_line = _label("MICROPHONE", font=hud.mono_font(9.5, 500), color=hud.DIM, shrink=True)
-        self.mic_title = _label("YOU’RE LIVE", font=hud.hud_font(26, 700, 8))
+        self.mic_line = _label("MICROPHONE", font=hud.mono_font(10.5, 500), color=hud.DIM, shrink=True)
+        self.mic_title = FitLabel("LIVE ON STREAM")  # 0.15.0-beta.6: drawn smaller in a narrow window
+        self.mic_title.setProperty("hudfont", hud.hud_font(26, 700, 8))
+        self.mic_title.setStyleSheet(_css(hud.hud_font(26, 700, 8), hud.TEXT))
         self.mic_sub = _label("", font=None, color=hud.DIM, wrap=True)
         self.device_button = hud.HudButton("Microphone ▾", height=28)
         self.device_button.setMaximumWidth(200)
@@ -595,7 +848,7 @@ class YouBand(QWidget):
         chain.setSpacing(10)
         top = QHBoxLayout()
         top.addWidget(_heading("VOICE CHAIN"), 1)
-        self.preset_line = _label("", font=hud.mono_font(9.5, 500), color=hud.DIM)
+        self.preset_line = _label("", font=hud.mono_font(10.5, 500), color=hud.DIM)
         top.addWidget(self.preset_line)
         chain.addLayout(top)
         self.modules_row = QHBoxLayout()
@@ -608,49 +861,12 @@ class YouBand(QWidget):
         self.chain_panel.setMinimumWidth(240)
         self.chain_panel.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         row.addWidget(self.chain_panel, 1)
-        # where the mixes go
-        self.out_panel = hud.Panel(hud.CAST)
-        self.out_panel.setMinimumWidth(320)
-        self.out_panel.setMaximumWidth(380)
-        out = QVBoxLayout(self.out_panel)
-        out.setContentsMargins(18, 14, 18, 14)
-        out.setSpacing(8)
-        out.addWidget(_heading("OUTPUT"))
-        self.air = _label("", font=hud.hud_font(10, 700, 16))
-        self.air.setFixedHeight(26)
-        out.addWidget(self.air)
-        self.doubled = hud.HudButton("⚠ Audio doubled in OBS", "danger", height=26)  # 0.14.0-beta.3
-        self.doubled.setFixedHeight(26)
-        self.doubled.setToolTip(
-            "An app records your headphones, so your stream gets your channels twice. Click for what to change."
-        )
-        self.doubled.clicked.connect(lambda _c=False: self.window_.show_raw_mic())
-        self.doubled.hide()
-        out.addWidget(self.doubled)
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(10)
-        grid.setVerticalSpacing(6)
-        grid.addWidget(_label("LISTEN", font=hud.hud_font(10, 600, 18), color=hud.LISTEN_TEXT), 0, 0)
-        self.listen_device = hud.HudButton("Default output ▾", "listen", height=28)
-        self.listen_device.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        self.listen_device.setToolTip("Choose where the Listen mix plays: your headphones or speakers")
-        self.listen_device.setFont(hud.mono_font(10, 500))
-        self.listen_device.clicked.connect(self._listen_menu)
-        grid.addWidget(self.listen_device, 0, 1)
-        grid.addWidget(_label("BROADCAST", font=hud.hud_font(10, 600, 18), color=hud.CAST_TEXT), 1, 0)
-        self.copy_button = hud.HudButton("Copy OBS name", "cast", height=28)
-        self.copy_button.setToolTip("Copy the name to choose in OBS (or any recording app) as its microphone")
-        self.copy_button.clicked.connect(self._copy_name)
-        grid.addWidget(self.copy_button, 1, 1)
-        out.addLayout(grid)
-        # 0.15.0: what recording apps take from Sluice ("OBS records: Broadcast, Game")
-        self.obs_line = _label("", font=hud.text_font(11.5), color=hud.DIM, shrink=True)
-        out.addWidget(self.obs_line)
-        self.hear_button = hud.HudButton("Hear what OBS hears", "cast", checkable=True, height=32)
-        self.hear_button.setToolTip("Play the Broadcast mix on your output, so you hear what your audience hears (Ctrl+H)")
-        self.hear_button.clicked.connect(lambda _c=False: self.window_.toggle_hear_broadcast())
-        out.addWidget(self.hear_button)
-        row.addWidget(self.out_panel, 0)
+        # 0.15.0-beta.6: Audio health, where the Output panel was (its device picker, Copy name and Hear button moved into the
+        # Headphones and Stream blocks on the right)
+        from .ui_health import HealthPanel
+
+        self.health = HealthPanel(self.window_)
+        row.addWidget(self.health, 0)
 
     # ---------------------------------------------------------------- doing
     def _mic_strip(self):
@@ -682,68 +898,6 @@ class YouBand(QWidget):
         strip._remove_device(device)
         self.view.after_change()
 
-    def _listen_menu(self) -> None:
-        """Where the Listen mix plays. 0.14.0-beta.3: "Your normal output" really is the system default ("" — beta.1 and beta.2
-        sent None, which is "no output", so Listen went silent while the menu ticked "normal output"); "None" is back; stereo
-        devices come first, and a device with more than two channels is marked, as the old picker did."""
-        menu = self.build_listen_menu()
-        menu.exec(self.listen_device.mapToGlobal(self.listen_device.rect().bottomLeft()))
-        menu.deleteLater()
-
-    def build_listen_menu(self) -> QMenu:
-        engine = self.window_.engine
-        mix = engine.mixer.mix(MONITOR)
-        menu = QMenu(self)
-        menu.setToolTipsVisible(True)
-        default_name = listen_default_name(engine)
-        default = menu.addAction(
-            f"Your normal output ({default_name})" if default_name else "Your normal output (system default)"
-        )
-        default.setCheckable(True)
-        default.setChecked(mix.device == "")
-        default.setToolTip("Follow the system's default output, whatever it is set to")
-        default.triggered.connect(lambda _c=False: self._set_listen(""))
-        menu.addSeparator()
-        for sink in sorted(listen_sinks(engine), key=lambda d: d.channels > 2):
-            multi = sink.channels > 2
-            text = short_device_name(sink.description) + (f"  [{sink.channels} channels]" if multi else "")
-            action = menu.addAction(text)
-            action.setCheckable(True)
-            action.setChecked(sink.name == mix.device)
-            tip = sink.description
-            if multi:
-                tip += (
-                    f"\n{sink.channels}-channel device: Sluice plays into its first two channels, which may not be your "
-                    "headphones. If a stereo entry for the same hardware exists, use that."
-                )
-            action.setToolTip(tip)
-            action.triggered.connect(lambda _c=False, name=sink.name: self._set_listen(name))
-        menu.addSeparator()
-        none = menu.addAction("None (Listen plays nowhere)")
-        none.setCheckable(True)
-        none.setChecked(mix.device is None)
-        none.triggered.connect(lambda _c=False: self._set_listen(None))
-        return menu
-
-    def _set_listen(self, device: Optional[str]) -> None:
-        engine = self.window_.engine
-        engine.set_mix_device(MONITOR, device)
-        self.window_.repopulate_devices()
-        self.view.sync()
-        picked = next((d for d in engine.sinks if d.name == device), None) if device else None
-        if picked is not None and picked.channels > 2:  # 0.14.0-beta.3: said in the window too (it was only in the log)
-            self.window_.say(
-                f"{short_device_name(picked.description)} has {picked.channels} channels: Sluice plays into the first two, which "
-                "may not be your headphones. If you hear nothing, pick a stereo entry for the same hardware."
-            )
-        elif device is None:
-            self.window_.say("Listen plays nowhere now: you hear nothing from Sluice. Pick an output to hear it again.")
-
-    def _copy_name(self) -> None:
-        mix = self.window_.engine.mixer.mix(STREAM)
-        QGuiApplication.clipboard().setText(mix.source_description)
-        self.window_.say(f"Copied “{mix.source_description}”. Choose it as the microphone in OBS or your recording app.")
-
     # ---------------------------------------------------------------- showing
     def rebuild_chain(self) -> None:
         while self.modules_row.count():
@@ -757,7 +911,7 @@ class YouBand(QWidget):
         shown = self._shown_effects(effects)
         compact = bool(effects) and len(shown) < min(2, len(effects))
         if not compact:  # (no IN and OUT around the summary: the room goes to the names)
-            self.modules_row.addWidget(_label("IN", font=hud.mono_font(8, 500), color=hud.FAINT))
+            self.modules_row.addWidget(_label("IN", font=hud.mono_font(10, 500), color=hud.DIM))
         if compact:
             # 0.14.0-beta.5: too narrow for even two modules (at 1000 wide the panel showed only "+7"): every effect as a small
             # labelled button in two columns instead
@@ -794,7 +948,7 @@ class YouBand(QWidget):
         add.clicked.connect(lambda _c=False: self.view.open_effects(self._mic_strip()))
         self.modules_row.addWidget(add)
         if not compact:
-            self.modules_row.addWidget(_label("OUT", font=hud.mono_font(8, 500), color=hud.FAINT))
+            self.modules_row.addWidget(_label("OUT", font=hud.mono_font(10, 500), color=hud.DIM))
 
     def _compact_chain(self, effects: list) -> QWidget:
         button = ChainSummary(effects)
@@ -839,8 +993,9 @@ class YouBand(QWidget):
             _recolor(self.mic_title, hud.WARN)
             self.mic_sub.setText("Your microphone is unplugged. Sluice: Mic stays, quiet: plug it back in, or pick another one")
         else:
-            self.mic_title.setText("MUTED" if muted else "YOU’RE LIVE")
-            _recolor(self.mic_title, hud.MUTE_TEXT if muted else hud.TEXT)
+            title, color = mic_headline(engine, strip)
+            self.mic_title.setText(title)
+            _recolor(self.mic_title, color)
             self.mic_sub.setText(
                 "Nobody hears you · Ctrl+M to unmute" if muted else mic_where(engine.mixer, strip) + " · Ctrl+M to mute"
             )
@@ -850,28 +1005,13 @@ class YouBand(QWidget):
             self.device_button.updateGeometry()
         presets = self._preset_words(strip)
         self.preset_line.setText(presets)
-        cast = engine.mixer.mix(STREAM)
-        off = bool(cast.mute)
-        self.air.setText(("■  BROADCAST MUTED · NOTHING GOES OUT" if off else "■  ON AIR · BROADCAST MIX LIVE"))
-        _recolor(
-            self.air,
-            hud.MUTE_TEXT if off else hud.CAST_TEXT,
-            f" background: {'#2a1214' if off else '#1a120a'}; border: 1px solid {hud.MUTE if off else '#5a3a1a'}; padding: 0 10px;",
-        )
-        self.listen_device.setText(listen_text(engine, short=True) + " ▾")
-        self.listen_device.setToolTip(f"Listen plays to {listen_text(engine, lower=True)}. Click to choose another output.")
-        source = engine.mixer.mix(STREAM).source_description
-        self.copy_button.setText(f"Copy · {source}")  # 0.14.0-beta.5: it said "Copy OBS name" without saying which name
-        self.copy_button.setToolTip(f"Copy “{source}”, the name to choose in OBS (or any recording app) as its microphone")
-        self.hear_button.setChecked(engine.hear_broadcast)
-        self.hear_button.setText("Hearing what OBS hears" if engine.hear_broadcast else "Hear what OBS hears")
         if strip is not None and len(self.modules) != len(self._shown_effects(list(strip.channel.effects))):
             self.rebuild_chain()
         for module in self.modules:
             module.update()
 
     def update_recorders(self) -> None:
-        """The Output panel's "OBS records: …" line, from what the doubled-audio check saw."""
+        """The Audio health panel's "OBS records: …" line, from what the doubled-audio check saw."""
         engine = self.window_.engine
         names = {"sluice_stream_mic": "Broadcast", "sluice_desktop": "Desktop", "sluice_obs_desktop": "all but the mic"}
         for channel in engine.mixer.channels:
@@ -888,21 +1028,10 @@ class YouBand(QWidget):
                 f"{app} records: {', '.join(sorted(set(parts), key=list(names.values()).index))}"
                 for app, parts in sorted(by_app.items())
             )
-        if text != self.obs_line.text():
-            self.obs_line.setText(text)
-            self.obs_line.setToolTip(text)
+        self.health.set_recorders(text)
 
     def update_warning(self) -> None:
-        """The OUTPUT panel's ON AIR strip becomes a warning while a recording has some audio twice (0.15.0: any doubled audio)."""
-        from . import doubled as check
-
-        warnings = getattr(self.window_.engine, "raw_mic", {})
-        doubled = list(warnings)
-        if doubled:
-            self.doubled.setText(check.short_for(doubled[0]))
-            self.doubled.setToolTip(warnings[doubled[0]])
-        self.doubled.setVisible(bool(doubled))
-        self.air.setVisible(not doubled)
+        """0.15.0-beta.6: warnings live in the top bar's "needs a look" panel now (the Output panel and its strip are gone)."""
 
     def _preset_words(self, strip) -> str:
         if strip is None:
@@ -952,6 +1081,8 @@ class ChannelCard(hud.Panel):
         self.window_ = view.window_
         self.engine = view.window_.engine
         self.index = index
+        self.drop_state = ""  # 0.15.0-beta.6: "maybe" while an app is dragged, "over" while it is over this card
+        self.setAcceptDrops(True)
         self.dials: dict = {}
         self.mutes: dict = {}
         self.setAccessibleName(self.channel.label)
@@ -1055,6 +1186,11 @@ class ChannelCard(hud.Panel):
             menu.addMenu(remove)
         return remove
 
+    def _add_app(self) -> None:
+        """0.15.0-beta.6: the empty card's "+ Add an app" opens the app picker."""
+        self.strip._add_installed()
+        self.view.after_change()
+
     def _remove(self, kind: str, key: str) -> None:
         if kind == "device":
             self.strip._remove_device(key)
@@ -1068,23 +1204,26 @@ class ChannelCard(hud.Panel):
             if item.widget():
                 item.widget().hide()
                 item.widget().deleteLater()
-        names = [self.strip._device_text(d)[0] for d in self.channel.devices] + self._app_names()
-        self.tags = [Tag(n) for n in names[:2]] or []
+        entries = self._tag_entries()
+        self.tags = [self._make_tag(entry) for entry in entries[:2]]
         for tag in self.tags:
             self.tags_row.addWidget(tag)
-        if not names:
-            words = (
-                "Every app on no other channel"
-                if getattr(self.channel, "is_desktop", False)
-                else "Nothing here yet · ⋯ to add an app"
-            )
-            hint = _label(words, font=hud.text_font(11.5), color=hud.DIM, shrink=True)
-            self.tags_row.addWidget(hint, 1)
+        if not entries:
+            words = "Every app on no other channel" if getattr(self.channel, "is_desktop", False) else None
+            if words is None:  # 0.15.0-beta.6: a button, not a hint ("Nothing here yet · ⋯ to add an app")
+                add = TagButton("+ Add an app", self._add_app, f"Choose the apps that play on {self.channel.label}", True)
+                self.add_app_button = add
+                self.tags_row.addWidget(add, 0)
+                self.tags_row.addStretch(1)
+            else:
+                hint = _label(words, font=hud.text_font(11.5), color=hud.DIM, shrink=True)
+                self.tags_row.addWidget(hint, 1)
         else:
-            if len(names) > 2:
-                more = _label(f"+{len(names) - 2}", font=hud.mono_font(9.5, 500), color=hud.DIM)
-                more.setToolTip(", ".join(names[2:]))
+            if len(entries) > 2:  # 0.15.0-beta.6: a button that opens every chip (they can be dragged from there too)
+                more = TagButton(f"+{len(entries) - 2}", None, "Show all: " + ", ".join(e[2] for e in entries[2:]))
+                more.slot = lambda b=more: self._show_all_tags(b)
                 self.tags_row.addWidget(more)
+                self.more_button = more
             self.tags_row.addStretch(1)
         self.refresh_badge()
         active = [e for e in self.channel.effects if not e.bypass]
@@ -1116,6 +1255,114 @@ class ChannelCard(hud.Panel):
                 seen.add(key)
                 names.append(engine.app_label(key))
         return names
+
+    def _tag_entries(self) -> list:
+        """0.15.0-beta.6: [(kind, key, name)]: the channel's devices ("device"), then its apps ("app"), playing ones first."""
+        entries = [("device", d, self.strip._device_text(d)[0]) for d in self.channel.devices]
+        engine = self.engine
+        playing = []
+        for stream in getattr(engine, "streams", []) or []:
+            channel = engine.channel_for_stream(stream)
+            if channel is self.channel or (channel is None and getattr(self.channel, "is_desktop", False)):
+                if stream.assign_key not in playing:
+                    playing.append(stream.assign_key)
+        if getattr(self.channel, "is_desktop", False):
+            keys = playing
+        else:
+            apps = list(self.channel.apps)
+            keys = [a for a in apps if a in playing or engine.catalog.expand(a) & set(playing)] + apps
+        seen = set()
+        for key in keys:
+            if key not in seen:
+                seen.add(key)
+                entries.append(("app", key, engine.app_label(key)))
+        return entries
+
+    def _make_tag(self, entry) -> "Tag":
+        kind, key, name = entry
+        if kind != "app":
+            return Tag(name, self._light if hasattr(self, "_light") else hud.SEG_OFF)
+        locked = self.engine.routed_elsewhere(key) if hasattr(self.engine, "routed_elsewhere") else ""
+        tag = Tag(name, getattr(self, "_light", hud.SEG_OFF), key=key, owner=self, locked=locked)
+        tag.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        return tag
+
+    def _show_all_tags(self, button) -> None:
+        from PySide6.QtWidgets import QFrame
+
+        popup = QFrame(self, Qt.WindowType.Popup)
+        popup.setStyleSheet(f"QFrame {{ background: {hud.PANEL}; border: 1px solid {hud.EDGE_HI}; }}")
+        lay = QVBoxLayout(popup)
+        lay.setContentsMargins(8, 8, 8, 8)
+        lay.setSpacing(6)
+        lay.addWidget(_label(f"ON {self.channel.label.upper()}", font=hud.hud_font(10, 600, 16), color=hud.DIM))
+        for entry in self._tag_entries():
+            lay.addWidget(self._make_tag(entry))
+        lay.addWidget(_label("Drag one onto another card to move it.", font=hud.text_font(11.5), color=hud.DIM))
+        popup.adjustSize()
+        popup.move(button.mapToGlobal(button.rect().bottomLeft()))
+        popup.show()
+        self._tags_popup = popup
+
+    def chip_menu(self, tag) -> None:
+        """0.15.0-beta.6: a click on an app's chip: Move to (each channel), New channel for this app, Remove from channel."""
+        key = tag.key
+        if not key:
+            return
+        window = self.window_
+        menu = QMenu(self)
+        if tag.locked:
+            info = menu.addAction(f"{tag.text} is on {tag.locked}, which another program chose")
+            info.setEnabled(False)
+            menu.exec(tag.mapToGlobal(tag.rect().bottomLeft()))
+            menu.deleteLater()
+            return
+        move = menu.addMenu("Move to")
+        for channel in self.engine.mixer.channels:
+            if channel is self.channel:
+                continue
+            move.addAction(channel.label, lambda cid=channel.id: window.move_app(key, cid))
+        menu.addAction("New channel for this app", lambda: window.move_app(key, None, new_channel=True))
+        if not getattr(self.channel, "is_desktop", False):
+            menu.addSeparator()
+            menu.addAction("Remove from channel", lambda: window.move_app(key, None))
+        menu.exec(tag.mapToGlobal(tag.rect().bottomLeft()))
+        menu.deleteLater()
+        self.view.after_change()
+
+    # ---------------------------------------------------------------- 0.15.0-beta.6: dropping an app here
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if event.mimeData().hasFormat(APP_MIME) and self.view.dragging_from is not self.channel:
+            self.set_drop("over")
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, _event) -> None:  # noqa: N802
+        if getattr(self, "drop_state", "") == "over":
+            self.set_drop("maybe")
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        key = bytes(event.mimeData().data(APP_MIME)).decode("utf-8")
+        self.set_drop("")
+        event.acceptProposedAction()
+        target = None if getattr(self.channel, "is_desktop", False) else self.channel.id
+        window, view = self.window_, self.view
+        QTimer.singleShot(
+            0, lambda: (window.move_app(key, target), view.after_change())
+        )  # (after the drop: cards may be rebuilt)
+
+    def drop_words(self) -> str:
+        if getattr(self.channel, "is_desktop", False):
+            return f"Drop to take {self.view.dragging_name} off its channel"
+        return f"Drop to move {self.view.dragging_name} here"
+
+    def drop_color(self) -> str:
+        return self._tint()
+
+    def set_drop(self, state: str) -> None:
+        self.drop_state = state
+        show_drop(self)
 
     def refresh_badge(self) -> None:
         """The OBS badge: shown while a recording app records this channel's own device."""
@@ -1154,6 +1401,8 @@ class ChannelCard(hud.Panel):
             mute = self.mutes[mix_id]
             mute.setChecked(bool(self.channel.mutes.get(mix_id)))
             mute.setText("Muted" if mute.isChecked() else "Mute")
+            mute.tone = "danger" if mute.isChecked() else hud.mix_tone(mix_id)  # 0.15.0-beta.6: a muted mix is red
+            mute.update()
             label = self.engine.mixer.mix(mix_id).label
             mute.setToolTip(f"{'Unmute' if mute.isChecked() else 'Mute'} {self.channel.label} in {label}")
             mute.setAccessibleName(f"Mute {self.channel.label} in {label}")
@@ -1182,11 +1431,14 @@ class ChannelCard(hud.Panel):
 
 
 LIT_HOLD = 0.6  # seconds a card stays lit after its sound stops (so speech does not flicker it)
-MASTER_W = 236  # Master out's width: a large dial and its two buttons
+MASTER_W = 300  # 0.15.0-beta.6: Headphones and Stream, each with where it goes (it was 236: one dial and two buttons a mix)
 
 
 class MasterCard(hud.Panel):
-    """Master out: a large dial for each mix, its mute (with its shortcut) and where it goes."""
+    """0.15.0-beta.6: the right-hand column as one block per mix, HEADPHONES (Listen) and STREAM (Broadcast): where it goes at
+    the top (the Listen device picker; the name OBS uses, with Copy), its dial, a light saying whether the level is fine, the
+    limiter is catching peaks or it is too loud (the limiter's button went to Settings › Audio: it stays on), its mute (the
+    whole block turns red when muted) and, for Headphones, Hear my stream."""
 
     def __init__(self, view: "ConsoleView") -> None:
         super().__init__(hud.TEXT, edge=hud.EDGE_HI)
@@ -1196,48 +1448,84 @@ class MasterCard(hud.Panel):
         self.engine = view.window_.engine
         self.dials: dict = {}
         self.mutes: dict = {}
-        self.limiters: dict = {}
         self.dests: dict = {}
+        self.blocks: dict = {}
+        self.states: dict = {}
+        self.muted_lines: dict = {}
+        self.watches: dict = {}
+        self.level_states: dict = {}
+        self.copy_buttons: dict = {}
+        self.listen_device = None
+        self.copy_button = None
+        self.hear_button = None
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(16, 14, 16, 16)
+        outer.setContentsMargins(14, 14, 14, 14)
         outer.setSpacing(10)
-        head = QHBoxLayout()
-        head.setSpacing(10)
-        head.addWidget(_label("MASTER OUT", font=hud.hud_font(15, 600, 10)))
-        head.addStretch(1)
-        outer.addLayout(head)
         mixes = self.engine.mixer.mixes
-        size = 176 if len(mixes) <= 2 else 132
+        size = 128 if len(mixes) <= 2 else 96
         for mix in mixes:
-            box = QVBoxLayout()
-            box.setSpacing(6)
+            block = hud.Panel(hud.mix_color(mix.id), edge=hud.EDGE)
+            box = QVBoxLayout(block)
+            box.setContentsMargins(14, 12, 14, 12)
+            box.setSpacing(7)
+            head = QHBoxLayout()
+            title = {MONITOR: "HEADPHONES", STREAM: "STREAM"}.get(mix.id, mix.label.upper())
+            head.addWidget(_label(title, font=hud.hud_font(15, 600, 8)))
+            head.addStretch(1)
+            tag_color = {MONITOR: hud.LISTEN_TEXT, STREAM: hud.CAST_TEXT}.get(mix.id, hud.RECORD_TEXT)
+            head.addWidget(_label(f"{mix.label.upper()} MIX", font=hud.mono_font(10, 600), color=tag_color))
+            box.addLayout(head)
+            if mix.id == MONITOR:
+                where = hud.HudButton("Default output ▾", "listen", height=28)
+                where.setFont(hud.mono_font(10.5, 500))
+                where.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+                where.clicked.connect(self._listen_menu)
+                box.addWidget(where)
+                self.listen_device = where
+                self.dests[mix.id] = where
+            else:
+                line = QHBoxLayout()
+                line.setSpacing(8)
+                dest = _label("", font=hud.text_font(12), color=hud.TEXT2, shrink=True)
+                line.addWidget(dest, 1)
+                copy = hud.HudButton("Copy", hud.mix_tone(mix.id), height=24)
+                copy.clicked.connect(lambda _c=False, mix_id=mix.id: self._copy_name(mix_id))
+                line.addWidget(copy)
+                box.addLayout(line)
+                self.dests[mix.id] = dest
+                self.copy_buttons[mix.id] = copy
+                if mix.id == STREAM:
+                    self.copy_button = copy
             dial = Dial(mix.label, hud.mix_color(mix.id), size=size, big=True)
             dial.changed.connect(partial(self._on_level, mix.id))
             box.addWidget(dial, 0, Qt.AlignmentFlag.AlignHCenter)
-            line = QHBoxLayout()
-            line.setSpacing(8)
+            state = _label("", font=hud.mono_font(10.5, 700))
+            box.addWidget(state, 0, Qt.AlignmentFlag.AlignHCenter)
+            muted_line = _label("", font=hud.hud_font(10.5, 700, 10), color=hud.MUTE)
+            muted_line.hide()
+            box.addWidget(muted_line, 0, Qt.AlignmentFlag.AlignHCenter)
             keys = {MONITOR: "Ctrl+Shift+L", STREAM: "Ctrl+Shift+B"}.get(mix.id, "")
-            mute = hud.HudButton("Mute", hud.mix_tone(mix.id), checkable=True, height=26)
+            mute = hud.HudButton("Mute", hud.mix_tone(mix.id), checkable=True, height=30)
             mute.setAccessibleName(f"Mute {mix.label}")
             mute.setToolTip(f"Mute {mix.label}" + (f" ({keys})" if keys else ""))
-            mute.clicked.connect(
-                lambda _c=False, mix_id=mix.id, b=mute: self._on_mute(mix_id, b.isChecked())
-            )  # (state read back: PySide gives a partial no argument)
-            line.addWidget(mute)
-            limiter = hud.HudButton("Limiter", hud.mix_tone(mix.id), checkable=True, height=26)
-            limiter.solid = False
-            limiter.setAccessibleName(f"Limiter on {mix.label}")
-            limiter.setToolTip(f"Limiter on {mix.label}: stops peaks from clipping")
-            limiter.clicked.connect(lambda _c=False, mix_id=mix.id, b=limiter: self._on_limiter(mix_id, b.isChecked()))
-            line.addWidget(limiter)  # 0.14.0-beta.2: back (beta.1 had it only on the hidden old card)
-            box.addLayout(line)
-            dest = _label("", font=hud.text_font(11.5), color=hud.DIM, shrink=True)
-            box.addWidget(dest)
-            outer.addLayout(box)
+            mute.clicked.connect(lambda _c=False, mix_id=mix.id, b=mute: self._on_mute(mix_id, b.isChecked()))
+            box.addWidget(mute)
+            if mix.id == MONITOR:
+                hear = hud.HudButton("Hear my stream", "cast", checkable=True, height=30)
+                hear.setToolTip(
+                    "Play the Broadcast mix in your headphones, so you hear exactly what your audience hears (Ctrl+H)"
+                )
+                hear.clicked.connect(lambda _c=False: self.window_.toggle_hear_broadcast())
+                box.addWidget(hear)
+                self.hear_button = hear
+            outer.addWidget(block)
             self.dials[mix.id] = dial
             self.mutes[mix.id] = mute
-            self.limiters[mix.id] = limiter
-            self.dests[mix.id] = dest
+            self.blocks[mix.id] = block
+            self.states[mix.id] = state
+            self.muted_lines[mix.id] = muted_line
+            self.watches[mix.id] = health.LevelWatch()
+            self.level_states[mix.id] = "ok"
         outer.addStretch(1)
         self.sync()
 
@@ -1249,11 +1537,67 @@ class MasterCard(hud.Panel):
         self.engine.set_master_mute(mix_id, on)
         self.view.after_change(rebuild=False)
 
-    def _on_limiter(self, mix_id: str, on: bool) -> None:
-        self.engine.set_limiter(mix_id, on)
-        label = self.engine.mixer.mix(mix_id).label
-        self.window_.say(f"Limiter on {label}: {'on, peaks cannot clip' if on else 'off'}.")
-        self.view.after_change(rebuild=False)
+    def _copy_name(self, mix_id: str = STREAM) -> None:
+        mix = self.engine.mixer.mix(mix_id)
+        QGuiApplication.clipboard().setText(mix.source_description)
+        self.window_.say(f"Copied “{mix.source_description}”. Choose it as the microphone in OBS or your recording app.")
+
+    def _listen_menu(self) -> None:
+        """Where the Listen mix plays. 0.14.0-beta.3: "Your normal output" really is the system default ("" — beta.1 and beta.2
+        sent None, which is "no output", so Listen went silent while the menu ticked "normal output"); "None" is back; stereo
+        devices come first, and a device with more than two channels is marked, as the old picker did."""
+        menu = self.build_listen_menu()
+        menu.exec(self.listen_device.mapToGlobal(self.listen_device.rect().bottomLeft()))
+        menu.deleteLater()
+
+    def build_listen_menu(self) -> QMenu:
+        engine = self.engine
+        mix = engine.mixer.mix(MONITOR)
+        menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+        default_name = listen_default_name(engine)
+        default = menu.addAction(
+            f"Your normal output ({default_name})" if default_name else "Your normal output (system default)"
+        )
+        default.setCheckable(True)
+        default.setChecked(mix.device == "")
+        default.setToolTip("Follow the system's default output, whatever it is set to")
+        default.triggered.connect(lambda _c=False: self._set_listen(""))
+        menu.addSeparator()
+        for sink in sorted(listen_sinks(engine), key=lambda d: d.channels > 2):
+            multi = sink.channels > 2
+            text = short_device_name(sink.description) + (f"  [{sink.channels} channels]" if multi else "")
+            action = menu.addAction(text)
+            action.setCheckable(True)
+            action.setChecked(sink.name == mix.device)
+            tip = sink.description
+            if multi:
+                tip += (
+                    f"\n{sink.channels}-channel device: Sluice plays into its first two channels, which may not be your "
+                    "headphones. If a stereo entry for the same hardware exists, use that."
+                )
+            action.setToolTip(tip)
+            action.triggered.connect(lambda _c=False, name=sink.name: self._set_listen(name))
+        menu.addSeparator()
+        none = menu.addAction("None (Listen plays nowhere)")
+        none.setCheckable(True)
+        none.setChecked(mix.device is None)
+        none.triggered.connect(lambda _c=False: self._set_listen(None))
+        return menu
+
+    def _set_listen(self, device: Optional[str]) -> None:
+        engine = self.window_.engine
+        engine.set_mix_device(MONITOR, device)
+        self.window_.repopulate_devices()
+        self.view.sync()
+        picked = next((d for d in engine.sinks if d.name == device), None) if device else None
+        if picked is not None and picked.channels > 2:  # 0.14.0-beta.3: said in the window too (it was only in the log)
+            self.window_.say(
+                f"{short_device_name(picked.description)} has {picked.channels} channels: Sluice plays into the first two, which "
+                "may not be your headphones. If you hear nothing, pick a stereo entry for the same hardware."
+            )
+        elif device is None:
+            self.window_.say("Listen plays nowhere now: you hear nothing from Sluice. Pick an output to hear it again.")
 
     def sync(self) -> None:
         engine = self.engine
@@ -1266,17 +1610,70 @@ class MasterCard(hud.Panel):
             mute = self.mutes[mix.id]
             mute.setChecked(bool(mix.mute))
             mute.setText("Muted" if mix.mute else "Mute")
-            self.limiters[mix.id].setChecked(bool(mix.limiter))
+            mute.tone = "danger" if mix.mute else hud.mix_tone(mix.id)
+            mute.update()
+            dest = self.dests[mix.id]
             if mix.id == MONITOR:
-                where = "to " + listen_text(engine, lower=True, short=True)
+                dest.setText(listen_text(engine, short=True) + " ▾")
+                dest.setToolTip(f"Listen plays to {listen_text(engine, lower=True)}. Click to choose another output.")
             else:
-                where = "OBS picks " + mix.source_description
-            self.dests[mix.id].setText(where)
-            self.dests[mix.id].setToolTip(where)
+                who = "OBS uses " if mix.id == STREAM else "Apps use "
+                dest.setText(who + mix.source_description)
+                dest.setToolTip(f"Choose “{mix.source_description}” in OBS (or any recording app) as its microphone")
+                copy = self.copy_buttons.get(mix.id)
+                if copy is not None:
+                    copy.setToolTip(f"Copy “{mix.source_description}”, the name to choose in OBS or your recording app")
+            line = self.muted_lines[mix.id]
+            block = self.blocks[mix.id]
+            if mix.mute:
+                line.setText(
+                    "STREAM MUTED · NOTHING GOES OUT"
+                    if mix.id == STREAM
+                    else "HEADPHONES MUTED"
+                    if mix.id == MONITOR
+                    else f"{mix.label.upper()} MUTED"
+                )
+                line.show()
+                self.states[mix.id].hide()
+                block.edge = hud.MUTE
+            else:
+                line.hide()
+                self.states[mix.id].show()
+                block.edge = hud.EDGE
+                self._show_level(mix.id, self.level_states.get(mix.id, "ok"), force=True)
+            block.update()
+        if self.hear_button is not None:
+            self.hear_button.setChecked(engine.hear_broadcast)
+            self.hear_button.setText("Hearing my stream" if engine.hear_broadcast else "Hear my stream")
+
+    def _show_level(self, mix_id: str, state: str, force: bool = False) -> None:
+        if not force and self.level_states.get(mix_id) == state:
+            return
+        self.level_states[mix_id] = state
+        label = self.states[mix_id]
+        label.setText(health.LEVEL_WORDS[state])
+        _recolor(label, {"ok": hud.LIVE, "limit": hud.WARN, "loud": hud.MUTE}[state])
+        mix = self.engine.mixer.mix(mix_id)
+        label.setToolTip(
+            {
+                "ok": f"{mix.label} is at a good level.",
+                "limit": f"The limiter on {mix.label} is catching peaks so they don't clip. Fine now and then.",
+                "loud": f"{mix.label} is too loud: "
+                + ("the limiter is working most of the time. " if mix.limiter else "it is clipping. ")
+                + "Turn this dial or the loudest channel down.",
+            }[state]
+        )
 
     def push(self, levels: dict) -> None:
+        now = time.monotonic()
         for mix_id, dial in self.dials.items():
-            dial.push(levels.get(f"mix:{mix_id}", 0.0))
+            peak = levels.get(f"mix:{mix_id}", 0.0)
+            dial.push(peak)
+            watch = self.watches[mix_id]
+            watch.push(peak, now)
+            mix = self.engine.mixer.mix(mix_id)
+            if mix is not None and not mix.mute:
+                self._show_level(mix_id, watch.state(bool(mix.limiter), now))
 
 
 class AddCard(hud.Panel):
@@ -1290,6 +1687,8 @@ class AddCard(hud.Panel):
         outer.setContentsMargins(16, 16, 16, 16)
         outer.setSpacing(12)
         outer.addStretch(1)
+        self.drop_state = ""
+        self.setAcceptDrops(True)  # 0.15.0-beta.6: an app dropped here gets a new channel of its own
         add = hud.HudButton("+ Add channel · Ctrl N", "accent", height=44)
         add.setToolTip("Add a channel for another app or group of apps (Ctrl+N)")
         add.clicked.connect(lambda _c=False: self.window_.add_channel())
@@ -1314,14 +1713,42 @@ class AddCard(hud.Panel):
         bar = getattr(self.window_, "apps_bar", None)
         found = bar._outside()[:4] if bar is not None else []
         if not found:
-            self.apps_box.addWidget(_label("None right now.", font=hud.mono_font(10, 500), color=hud.FAINT))
+            self.apps_box.addWidget(_label("None right now.", font=hud.mono_font(10.5, 500), color=hud.DIM))
         for key, name, playing in found:
-            button = hud.HudButton(name, height=28)
+            button = _DragButton(name, key, self.view, height=28)
             button.setFont(hud.mono_font(10.5, 500))
             button.icon_painter = _light_painter(hud.LIVE if playing else hud.EDGE_HI)
             button.setToolTip(f"{name}: {'playing now' if playing else 'played recently'}. Click to choose its channel.")
             button.clicked.connect(lambda _c=False, key=key, b=button: self._assign_menu(key, b))
             self.apps_box.addWidget(button)
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if event.mimeData().hasFormat(APP_MIME):
+            self.set_drop("over")
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, _event) -> None:  # noqa: N802
+        if self.drop_state == "over":
+            self.set_drop("maybe")
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        key = bytes(event.mimeData().data(APP_MIME)).decode("utf-8")
+        self.set_drop("")
+        event.acceptProposedAction()
+        window, view = self.window_, self.view
+        QTimer.singleShot(0, lambda: (window.move_app(key, None, new_channel=True), view.after_change()))
+
+    def drop_color(self) -> str:
+        return hud.accent()
+
+    def drop_words(self) -> str:
+        return f"Drop to make a new channel for {self.view.dragging_name}"
+
+    def set_drop(self, state: str) -> None:
+        self.drop_state = state
+        show_drop(self)
 
     def _assign_menu(self, key: str, button) -> None:
         menu = QMenu(self)
@@ -1332,6 +1759,39 @@ class AddCard(hud.Panel):
     def _assign(self, key: str, channel_id: str) -> None:
         self.window_.apps_bar._assign(key, channel_id)
         self.view.after_change()
+
+
+class _DragButton(hud.HudButton):
+    """0.15.0-beta.6: an app in Unassigned signals: click for "Put on…", or drag it onto a card."""
+
+    def __init__(self, text: str, key: str, view, height: int = 28) -> None:
+        super().__init__(text, height=height)
+        self.key, self.view, self._press = key, view, None
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._press = event.position().toPoint()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        from PySide6.QtCore import QMimeData
+        from PySide6.QtGui import QDrag
+        from PySide6.QtWidgets import QApplication
+
+        if self._press is None or (event.position().toPoint() - self._press).manhattanLength() < QApplication.startDragDistance():
+            return super().mouseMoveEvent(event)
+        self._press = None
+        self.setDown(False)
+        drag = QDrag(self)
+        data = QMimeData()
+        data.setData(APP_MIME, self.key.encode("utf-8"))
+        drag.setMimeData(data)
+        drag.setPixmap(self.grab())
+        self.view.begin_drag(self.text(), None)
+        try:
+            drag.exec(Qt.DropAction.MoveAction)
+        finally:
+            self.view.end_drag()
 
 
 def _light_painter(color: str):
@@ -1452,6 +1912,18 @@ class ConsoleView(_Floor):
         return chosen or mixes
 
     # ---------------------------------------------------------------- building
+    def rebuild_all(self) -> None:
+        """0.15.0-beta.6: build everything again (the text size changed): the top row too, not only the cards."""
+        layout = self.layout()
+        index = layout.indexOf(self.you)
+        old = self.you
+        self.you = YouBand(self)
+        layout.insertWidget(index, self.you)
+        old.hide()
+        old.deleteLater()
+        self.rebuild()
+        self.window_._update_raw_mic()
+
     def rebuild(self) -> None:
         while self.grid.count():
             item = self.grid.takeAt(0)
@@ -1484,6 +1956,25 @@ class ConsoleView(_Floor):
             self.grid.addWidget(card, i // columns, i % columns)
         for c in range(columns):
             self.grid.setColumnStretch(c, 1)
+
+    dragging_from = None
+    dragging_name = ""
+
+    def begin_drag(self, name: str, from_channel) -> None:
+        """0.15.0-beta.6: an app chip is being dragged: every card it could go to shows a dashed outline."""
+        self.dragging_name, self.dragging_from = name, from_channel
+        for card in self.cards:
+            card.set_drop("" if card.channel is from_channel else "maybe")
+        if self.add_card is not None:
+            self.add_card.set_drop("maybe")
+
+    def end_drag(self) -> None:
+        self.dragging_name, self.dragging_from = "", None
+        for card in list(self.cards) + ([self.add_card] if self.add_card is not None else []):
+            try:
+                card.set_drop("")
+            except RuntimeError:  # (a card replaced while dropping)
+                pass
 
     def after_change(self, rebuild: bool = True) -> None:
         """After the console changed something: the rest of the window follows (and the cards, when channels changed)."""

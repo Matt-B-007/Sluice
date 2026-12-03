@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The tour (0.13.1, House Standard): five short steps, skippable, replayable from Help > Show the tour. It starts by itself
+"""The tour (0.13.1, House Standard; 0.15.0-beta.6: three steps, offered, never started by itself): short steps, skippable, replayable from Help > Show the tour. It starts by itself
 only on a new install (never after an update: there it is offered in What's new and Help), and it takes the place of the
 first-run hint of earlier versions, with the same two set-up buttons on the steps they belong to."""
 
@@ -8,18 +8,13 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
-STEPS = (
+STEPS = (  # 0.15.0-beta.6: three steps (the welcome screen does the rest); the tour no longer starts by itself
     (
-        "Channels",
-        "Each card is a channel: a group of apps (Game, Browser, Music...) or your microphone. Sluice puts each app on "
-        "its channel by itself, and remembers it.",
+        "Channels and the two mixes",
+        "Each card is a channel: a group of apps (Game, Browser, Music...) or your microphone. Every channel has a dial for "
+        "each mix: Listen is what you hear in your headphones, Broadcast is what your stream gets. Hear my stream, under "
+        "Headphones, lets you listen to exactly what your audience hears. Drag an app's chip onto another card to move it.",
         "apps",
-    ),
-    (
-        "Listen and Broadcast",
-        "Every channel has a dial for each mix. Listen is what you hear in your headphones. Broadcast is what your "
-        "stream gets. Hear Broadcast lets you listen to exactly what your audience hears.",
-        None,
     ),
     (
         "Leave your apps on Default",
@@ -30,15 +25,9 @@ STEPS = (
     ),
     (
         "Effects",
-        "Your microphone's effects (noise and echo reducers, EQ, compressor, limiter) are under FX on its card, and in the voice chain at the top. "
-        "Each can be switched off or removed.",
+        "Your microphone's effects (noise and echo reducers, EQ, compressor, limiter) are under FX on its card, and in the "
+        "voice chain at the top. Each can be switched off or removed.",
         "microphone",
-    ),
-    (
-        "Desktop and your apps",
-        "Every app plays on the Desktop channel until you put it on a channel of its own. The Add channel card shows the apps "
-        "making sound: click one to put it on a channel.",
-        None,
     ),
 )
 SEEN = "tour"
@@ -108,9 +97,8 @@ class Tour(QDialog):
 def remember(window) -> None:
     """The tour (and so the first-run hint it replaces) has been seen: it does not start by itself again."""
     mixer = window.engine.mixer
-    for hint in (SEEN, "firstrun"):
-        if hint not in mixer.hints_seen:
-            mixer.hints_seen.append(hint)
+    if SEEN not in mixer.hints_seen:  # 0.15.0-beta.6: only the tour (the welcome screen closes with Start mixing)
+        mixer.hints_seen.append(SEEN)
     if hasattr(window, "save_settings"):
         window.save_settings()
     if hasattr(window, "_update_first_run"):
@@ -118,7 +106,7 @@ def remember(window) -> None:
 
 
 def should_start(window) -> bool:
-    """Only on a new install: no settings file before this start, not the demo, not seen."""
+    """Whether a new install would have started the tour (0.15.0-beta.6: it no longer starts by itself; kept for reports)."""
     return (
         getattr(window, "config_file", None) is not None
         and not getattr(window, "_config_existed", True)

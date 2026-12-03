@@ -290,6 +290,7 @@ def test_help_menu_saves_a_bug_report(ui, tmp_path, monkeypatch):
         "What's new",
         "Keyboard shortcuts",
         "Show the tour",
+        "Run setup again",  # 0.15.0-beta.6: the welcome screen again
         "About Sluice",
         "Sluice",
         "I heard a glitch",
@@ -528,7 +529,9 @@ def test_menu_bar_has_the_usual_menus_in_the_usual_order(ui):
         "A click opens the window (double-click: the On Air panel)",
         "Keep the On Air panel open when I click elsewhere",
         "Audio",
-        "Audio buffer",
+        "Delay (audio buffer)",  # 0.15.0-beta.6: the buffer in ms of delay; the master limiters moved here from the Master column
+        "Limiter on your headphones (Listen)",
+        "Limiter on your stream (Broadcast)",
         "Controllers",
         "MIDI controllers and Stream Deck…",
         "Updates",
@@ -545,6 +548,7 @@ def test_menu_bar_has_the_usual_menus_in_the_usual_order(ui):
         "Broadcast dials only",
         "Both (every mix)",
         "Show levels as",
+        "Text size",  # 0.15.0-beta.6
         "Appearance",
         "Accent colour",
         "Dial readout…",
