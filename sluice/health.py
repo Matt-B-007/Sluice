@@ -126,15 +126,26 @@ class LevelWatch:
             self.samples.popleft()
 
     def state(self, limiter: bool, now: float) -> str:
-        recent = [p for t, p in self.samples if now - t <= WATCH_SECONDS]
-        if not recent:
+        # one pass over the readings (0.15.0-beta.8: it was several, 30 times a second for each mix)
+        total = hot = hot_recent = clip_recent = 0
+        for t, p in self.samples:
+            age = now - t
+            if age > WATCH_SECONDS:
+                continue
+            total += 1
+            if p >= LIMIT_PEAK:
+                hot += 1
+                if age <= 1.5:
+                    hot_recent += 1
+            if p >= CLIP_PEAK and age <= 1.5:
+                clip_recent += 1
+        if not total:
             return "ok"
         if not limiter:
-            return "loud" if any(p >= CLIP_PEAK for t, p in self.samples if now - t <= 1.5) else "ok"
-        hot = sum(1 for p in recent if p >= LIMIT_PEAK)
-        if len(recent) >= 10 and hot / len(recent) >= LOUD_SHARE:
+            return "loud" if clip_recent else "ok"
+        if total >= 10 and hot / total >= LOUD_SHARE:
             return "loud"
-        if sum(1 for t, p in self.samples if now - t <= 1.5 and p >= LIMIT_PEAK) >= LIMIT_READINGS:
+        if hot_recent >= LIMIT_READINGS:
             return "limit"
         return "ok"
 
@@ -144,3 +155,44 @@ LEVEL_WORDS = {
     "limit": "▲  LIMITING PEAKS",
     "loud": "■  TOO LOUD: TURN IT DOWN",
 }
+
+
+_RATES: dict = {"at": -99.0, "rates": {}}
+
+
+def parse_pactl_rates(text: str) -> dict:
+    """{device name: sample rate} from ``pactl list short sinks`` or ``sources`` ("37<TAB>name<TAB>PipeWire<TAB>float32le 2ch
+    48000Hz<TAB>SUSPENDED")."""
+    import re
+
+    out = {}
+    for line in text.splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 4:
+            found = re.search(r"(\d+)Hz", parts[3])
+            if found:
+                out[parts[1]] = int(found.group(1))
+    return out
+
+
+def device_rates(now: float, run=None) -> dict:
+    """0.15.0-beta.8: each device's sample rate as PipeWire runs it (pactl reads it from the device's format; the properties
+    Sluice read in beta.6 and beta.7 did not say it on a beta tester's system: "rate not reported"). Read at most every 10 s."""
+    if now - _RATES["at"] < 10.0:
+        return _RATES["rates"]
+    import subprocess
+
+    rates: dict = {}
+    for kind in ("sinks", "sources"):
+        try:
+            if run is not None:
+                text = run(kind)
+            else:
+                text = subprocess.run(
+                    ["pactl", "list", "short", kind], capture_output=True, text=True, timeout=2.0, check=False
+                ).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        rates.update(parse_pactl_rates(text))
+    _RATES["at"], _RATES["rates"] = now, rates
+    return rates

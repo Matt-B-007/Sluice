@@ -375,7 +375,9 @@ def test_every_shortcut_survived_the_move(two):
             if action.shortcut().toString():
                 keys[action.text().replace("&", "")] = action.shortcut().toString()
     assert keys["Add channel…"] == "Ctrl+N" and keys["Refresh devices and apps"] == "F5"
-    assert keys["Mute my microphone"] == "Ctrl+M" and keys["Hear Broadcast"] == "Ctrl+H"  # 0.11.6: away from Ctrl+Shift+B
+    assert (
+        keys["Mute my microphone"] == "Ctrl+M" and keys["Hear my stream"] == "Ctrl+H"
+    )  # 0.11.6: away from Ctrl+Shift+B (0.15.0-beta.8: renamed from Hear Broadcast)
     assert keys["Mute Listen"] == "Ctrl+Shift+L" and keys["Mute Broadcast"] == "Ctrl+Shift+B"
     assert keys["Full screen"] == "F11" and keys["Keyboard shortcuts"] == "F1" and keys["Save settings"] == "Ctrl+S"
     assert (

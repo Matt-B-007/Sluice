@@ -158,7 +158,7 @@ class MenusMixin:
                 mixer_menu, text, partial(self.toggle_mix_mute, mix.id), shortcut or None, checkable=True
             )
         # H for hear: kept away from Ctrl+Shift+B (Mute Broadcast), which does nearly the opposite
-        self.hear_action = self._action(mixer_menu, "&Hear Broadcast", self.toggle_hear_broadcast, "Ctrl+H", checkable=True)
+        self.hear_action = self._action(mixer_menu, "&Hear my stream", self.toggle_hear_broadcast, "Ctrl+H", checkable=True)
         mixer_menu.aboutToShow.connect(self._refresh_mixer_menu)
 
         # Window: which dials show, the desktop widgets, and the window itself. (0.14.0: the console is the only layout; Ctrl+1,
@@ -237,6 +237,8 @@ class MenusMixin:
         self.widgets_menu.setToolTipsVisible(True)
         self.widgets_menu.aboutToShow.connect(self._fill_widgets_menu)
         self.widgets_toggle_action = self._action(view_menu, "Show or hide &my widgets", self.toggle_my_widgets, "Ctrl+Shift+W")
+        # 0.15.0-beta.8: the On Air panel from the window too (it opened only from the tray icon)
+        self.on_air_action = self._action(view_menu, "&On Air panel", lambda: self.toggle_on_air_panel(), "Ctrl+Shift+O")
         self.widgets_toggle_action.setToolTip("Closes the desktop widgets that are open, or opens again the ones you had")
         heading(view_menu, "Window")
         self.fullscreen_action = self._action(view_menu, "F&ull screen", self.toggle_fullscreen, "F11", checkable=True)
@@ -294,13 +296,13 @@ class MenusMixin:
         self.launcher_action = self._action(
             settings_menu, "Add Sluice to the &applications menu", self.toggle_launcher, checkable=True
         )
-        # 0.15.0: what a click on the tray icon opens (a double-click opens the other), and the On Air panel's pin
+        # 0.15.0: what a click on the tray icon opens (beta.8: a middle-click opens the other), and the On Air panel's pin
         heading(settings_menu, "Tray icon")
         tray_group = QActionGroup(self)
         self.tray_click_actions = {}
         for key, text in (
-            ("panel", "A click opens the &On Air panel (double-click: the window)"),
-            ("window", "A click opens the &window (double-click: the On Air panel)"),
+            ("panel", "A click opens the &On Air panel (middle-click: the window)"),
+            ("window", "A click opens the &window (middle-click: the On Air panel)"),
         ):
             action = self._action(settings_menu, text, partial(self.set_tray_click, key), checkable=True)
             action.setActionGroup(tray_group)

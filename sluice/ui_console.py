@@ -831,7 +831,7 @@ class YouBand(QWidget):
         row.setSpacing(14)
         # the microphone
         self.mic_panel = hud.Panel(hud.LIVE)
-        self.mic_panel.setMinimumWidth(380)  # 0.14.0-beta.2: its words no longer get cut off in a narrow window
+        self.mic_panel.setFixedWidth(380)  # 0.14.0-beta.2: at least 380; 0.15.0-beta.8: a set width (see _fit_mic_panel)
         mic = QHBoxLayout(self.mic_panel)
         mic.setContentsMargins(18, 14, 18, 14)
         mic.setSpacing(18)
@@ -945,6 +945,7 @@ class YouBand(QWidget):
             module = ChainModule(i, effect)
             module.clicked.connect(lambda _c=False: self.view.open_effects(self._mic_strip()))
             self.modules_row.addWidget(module, 1)
+            module.update_live(getattr(self, "_last_db", -90.0))  # (0.15.0-beta.8: a rebuilt module shows its value at once)
             self.modules.append(module)
         if len(effects_left) > len(shown):
             more = hud.HudButton(f"+{len(effects) - len(shown)}", height=86)
@@ -981,8 +982,25 @@ class YouBand(QWidget):
             return effects
         return effects[: max(0, (room - 44) // per)]
 
+    HEADLINES = ("LIVE ON STREAM", "NOT ON STREAM", "STREAM MUTED", "UNPLUGGED", "MUTED")
+
+    def _fit_mic_panel(self) -> None:
+        """0.15.0-beta.8: the mic panel's width comes from the widest headline it can show and the window's width, never from
+        the headline it shows now: muting ("LIVE ON STREAM" -> "MUTED") narrowed it by 57 px and slid the voice chain over."""
+        from PySide6.QtGui import QFontMetrics
+
+        metrics = QFontMetrics(hud.hud_font(26, 700, 8))
+        widest = max(metrics.horizontalAdvance(h) for h in self.HEADLINES) + 6
+        wanted = 150 + 18 + 36 + widest
+        health = self.health.width() if self.health.isVisible() else 0
+        room = self.width() - 240 - health - 2 * 14
+        width = max(380, min(wanted, room))
+        if self.mic_panel.width() != width or self.mic_panel.minimumWidth() != width:
+            self.mic_panel.setFixedWidth(width)
+
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
+        self._fit_mic_panel()
         strip = self._mic_strip()
         effects = list(strip.channel.effects) if strip is not None else []
         shown = len(self._shown_effects(effects))
@@ -1082,6 +1100,7 @@ class YouBand(QWidget):
         text = "MICROPHONE · " + ("MUTED" if muted else f"{max(-90, db):.1f} DB".replace("-", "\u2212"))
         if text != self.mic_line.text():
             self.mic_line.setText(text)
+        self._last_db = db
         for module in self.modules:
             module.update_live(db)
 
@@ -1658,6 +1677,7 @@ class MasterCard(hud.Panel):
             return
         on = self.engine.hear_broadcast
         hear.setChecked(on)
+        hear.setFont(hud.hud_font(10.5 if self.mode == "medium" else 12, 600, 4 if self.mode == "medium" else 10))
         if self.mode == "compact":
             hear.setText("Hearing" if on else "Hear")
         elif self.mode == "medium":

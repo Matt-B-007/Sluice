@@ -242,7 +242,7 @@ class MixStrip(QFrame):
         self.hear: Optional[QPushButton] = None
         self.add_button: Optional[QPushButton] = None
         if mix.kind == MONITOR:
-            self.hear = QPushButton("Hear Broadcast")
+            self.hear = QPushButton("Hear my stream")
             self.hear.setObjectName("quiet")
             self.hear.setCheckable(True)
             self.hear.setFixedHeight(40)

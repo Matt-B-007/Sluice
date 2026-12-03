@@ -412,9 +412,7 @@ class SettingsWindow(QDialog):
         group = QButtonGroup(self)
         for action in w.close_actions.values():
             self._bind(closing, action, group)
-        minimizing = self._group(
-            custom, "When I minimize the window", "Hiding in the tray needs the tray icon (closing: Keep running in the tray)."
-        )
+        minimizing = self._group(custom, "When I minimize the window", "Hiding in the tray needs a system tray on your desktop.")
         group = QButtonGroup(self)
         for action in w.minimize_actions.values():
             self._bind(minimizing, action, group)
@@ -426,7 +424,10 @@ class SettingsWindow(QDialog):
             self._bind(clicks, action, group)
         column.addWidget(self.run_custom)
         tray = self._group(
-            column, "On Air panel", "The On Air panel has your mic, what OBS hears, and Mute Broadcast. Drag it to move it."
+            column,
+            "On Air panel",
+            "The On Air panel has your mic, what OBS hears, Hear my stream and Mute stream, in a small window. Open it with "
+            "the On Air button in the top bar, Ctrl+Shift+O, or a middle-click on the tray icon. Drag it to move it.",
         )
         self._bind(tray, w.pin_action)
         menu = self._group(column, "Applications menu")

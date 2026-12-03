@@ -497,7 +497,18 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self.needs_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.needs_button.clicked.connect(self.show_needs)
         self.needs_button.setToolTip("Nothing needs a look.\nClick to open.")
+        self._needs_width_set = False  # 0.15.0-beta.8: one width for both texts (set once it is styled; see update_needs)
         self.raw_mic_button = self.needs_button  # (the name 0.15.0 used)
+        # 0.15.0-beta.8: the On Air panel from the window (it opened only from the tray icon, and on KDE not even there)
+        self.on_air_button = QPushButton("On Air")
+        self.on_air_button.setObjectName("onairbtn")
+        self.on_air_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.on_air_button.setToolTip(
+            "Open the On Air panel: your mic, what OBS hears and Mute stream, in a small window (Ctrl+Shift+O)"
+        )
+        self.on_air_button.setAccessibleName("On Air panel")
+        self.on_air_button.clicked.connect(self._on_air_from_button)
+        row.addWidget(self.on_air_button)
         row.addWidget(self.needs_button)
 
         self.status_chip = QFrame()
@@ -658,6 +669,7 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         compact = self._plan.step == "compact"
         self.live_chip.setVisible(not compact)
         self.show_label.setVisible(not compact)
+        self.on_air_button.setVisible(not compact)  # (still in View › On Air panel and Ctrl+Shift+O)
         self.rate_label.setVisible(not compact)
         self.status_divider.setVisible(not compact)
         self._outer.setContentsMargins(*self._margins_for(self._plan.step))
@@ -973,7 +985,7 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             "Pick Sluice in your streaming app",
             "In OBS, add an Audio Input Capture and choose \u201cSluice: Broadcast\u201d: your mic and your apps together, "
             "after the effects you set up. Discord and games use Sluice: Mic, your default microphone, by themselves.\n\n"
-            "To check it yourself, press \u201cHear Broadcast\u201d on the Listen card.",
+            "To check it yourself, press \u201cHear my stream\u201d under Headphones.",
         )
 
     def first_run_demo(self) -> None:
@@ -1508,7 +1520,14 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         items = self.needs_items()
         count = len(items)
         warn = count > 0
-        text = f"\u25b2  {count} need{'s' if count == 1 else ''} a look" if warn else "\u25cf  All good"
+        shown = str(count) if count <= 9 else "9+"  # (the button keeps one width: beta.8)
+        text = f"\u25b2  {shown} need{'s' if count == 1 else ''} a look" if warn else "\u25cf  All good"
+        if not self._needs_width_set:
+            self.needs_button.ensurePolished()
+            metrics = self.needs_button.fontMetrics()
+            longest = max(metrics.horizontalAdvance(t) for t in ("\u25b2  9+ need a look", "\u25cf  All good"))
+            self.needs_button.setFixedWidth(longest + 30)
+            self._needs_width_set = True
         if text != self.needs_button.text() or self.needs_button.property("warn") != warn:
             self.needs_button.setText(text)
             self.needs_button.setProperty("warn", warn)
@@ -1518,10 +1537,16 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         changes = len(self.changes.items)
         if changes:
             tip += f"\n{changes} recent change{'s' if changes != 1 else ''} you can undo."
-        self.needs_button.setToolTip(tip + "\nClick to open.")
-        self.needs_button.setAccessibleName(text.replace("\u25b2", "").replace("\u25cf", "").strip())
+        tip += "\nClick to open."
+        if tip != self.needs_button.toolTip():  # (0.15.0-beta.8: only when it changed; this runs twice a second)
+            self.needs_button.setToolTip(tip)
+            self.needs_button.setAccessibleName(text.replace("\u25b2", "").replace("\u25cf", "").strip())
         if self.needs_panel is not None and self.needs_panel.isVisible():
             self.needs_panel.refresh()
+
+    def _on_air_from_button(self) -> None:
+        button = self.on_air_button
+        self.toggle_on_air_panel(button.mapToGlobal(button.rect().center()))
 
     def show_needs(self) -> None:
         from .ui_needs import NeedsPanel
@@ -2045,7 +2070,7 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             return
         if self.engine.mixer.close_action in ("minimize", "tray") and not self._quitting and not self._closed and not saving:
             event.ignore()
-            if self.tray_active:
+            if self.tray_active and self.engine.mixer.close_action == "tray":  # (beta.8: the icon is there in both cases)
                 self.hide()
                 self.say("Sluice is still running in the system tray.")
             else:
@@ -2096,6 +2121,8 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
 
     def showEvent(self, event) -> None:
         efficiency.startup_mark("window shown")  # 0.12.6 (only the first time counts)
+        if not getattr(self, "_needs_width_set", True):  # 0.15.0-beta.8: the needs button's one width, once it is styled
+            self.update_needs()
         # 0.15.0-beta.6: the tour no longer starts by itself: the welcome screen offers it, as do Help and What's new
         if self.suspend_watcher is not None and not getattr(self, "_suspend_watched", False) and self.windowHandle() is not None:
             self.suspend_watcher.watch(self.windowHandle())

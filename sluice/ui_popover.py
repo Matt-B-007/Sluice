@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The On Air panel (0.14.0's tray popover), for while you stream with the main window closed: the microphone's ring and mute,
-what OBS hears (each channel's Broadcast level as a segmented slider that also shows the sound now), Hear Broadcast, Mute
+what OBS hears (each channel's Broadcast level as a segmented slider that also shows the sound now), Hear my stream, Mute
 Broadcast and Open console.
 
-0.15.0: a click on the tray icon opens it or the main window (Settings › General; a double-click opens the other). It can be
+0.15.0: a click on the tray icon opens it or the main window (Settings › General; beta.8: a middle-click opens the other, and the top bar has an On Air button). It can be
 dragged and opens where it was left (per screen), it can be pinned so a click elsewhere leaves it open, it has a "Back to the
 tray" button, and its outline is your accent colour. It no longer closes itself the moment it opens: on KDE Wayland it lost the
 focus as it appeared and hid at once, so the tray click seemed to do nothing (a 0.14.0-beta.5 report). If it still cannot stay
@@ -17,7 +17,7 @@ from functools import partial
 from typing import Optional
 
 from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QPen
+from PySide6.QtGui import QColor, QCursor, QFontMetrics, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 
 from . import ui_hud as hud
@@ -208,6 +208,7 @@ class TrayPopover(QWidget):
         words = QVBoxLayout()
         words.addStretch(1)
         self.mic_title = _label("", font=hud.hud_font(22, 700, 10))
+        self.mic_title.setMinimumWidth(QFontMetrics(hud.hud_font(22, 700, 10)).horizontalAdvance("LIVE ON STREAM") + 6)
         self.mic_sub = _label("", color=hud.DIM)
         words.addWidget(self.mic_title)
         words.addWidget(self.mic_sub)
@@ -222,11 +223,11 @@ class TrayPopover(QWidget):
         self.values: dict = {}
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
-        self.hear = hud.HudButton("Hear broadcast", "cast", checkable=True, height=38)
-        self.hear.setToolTip("Play the Broadcast mix on your output (Ctrl+H)")
+        self.hear = hud.HudButton("Hear my stream", "cast", checkable=True, height=38)
+        self.hear.setToolTip("Hear my stream: play the Broadcast mix in your headphones, as your audience hears it (Ctrl+H)")
         self.hear.clicked.connect(lambda _c=False: (self.window_.toggle_hear_broadcast(), self.sync()))
-        self.mute = hud.HudButton("Mute broadcast", "danger", checkable=True, height=38)
-        self.mute.setToolTip("Mute everything OBS hears from Sluice (Ctrl+Shift+B)")
+        self.mute = hud.HudButton("Mute stream", "cast", checkable=True, height=38)
+        self.mute.setToolTip("Mute stream: nothing from Sluice goes out to OBS (Ctrl+Shift+B)")
         self.mute.clicked.connect(lambda _c=False: (self.window_.toggle_mix_mute(STREAM), self.sync()))
         buttons.addWidget(self.hear)
         buttons.addWidget(self.mute)
@@ -289,21 +290,30 @@ class TrayPopover(QWidget):
         muted = engine.mic_muted
         self.ring.muted = muted
         self.ring.update()
-        self.mic_title.setText("MUTED" if muted else "MIC LIVE")
-        _recolor(self.mic_title, hud.MUTE_TEXT if muted else hud.TEXT)
+        # 0.15.0-beta.8: the same words and colours as the main window's mic panel
+        from types import SimpleNamespace
+
+        from .ui_console import mic_headline
+
+        mic_channel = next((c for c in engine.mixer.channels if c.id == "mic"), None)
+        title, color = mic_headline(engine, SimpleNamespace(channel=mic_channel))
+        self.mic_title.setText(title)
+        _recolor(self.mic_title, color)
         self.mic_sub.setText("Nobody hears you · Ctrl+M" if muted else "Tap the ring or Ctrl+M to mute")
         cast = engine.mixer.mix(STREAM)
         off = bool(cast.mute)
-        self.air.setText("■ BROADCAST MUTED" if off else "■ ON AIR")
+        self.air.setText("■ STREAM MUTED · NOTHING GOES OUT" if off else "■ ON AIR")
         _recolor(
             self.air,
             hud.MUTE_TEXT if off else hud.CAST_TEXT,
             f" background: {'#2a1214' if off else '#1a120a'}; border: 1px solid {hud.MUTE if off else '#5a3a1a'}; padding: 2px 10px;",
         )
         self.hear.setChecked(engine.hear_broadcast)
-        self.hear.setText("Monitoring" if engine.hear_broadcast else "Hear broadcast")
+        self.hear.setText("Hearing my stream" if engine.hear_broadcast else "Hear my stream")
         self.mute.setChecked(off)
-        self.mute.setText("Unmute broadcast" if off else "Mute broadcast")
+        self.mute.setText("Unmute stream" if off else "Mute stream")
+        self.mute.tone = "danger" if off else "cast"  # (red only while the stream is muted, as in the main window)
+        self.mute.update()
         for channel in engine.mixer.channels:
             slider = self.sliders.get(channel.id)
             if slider is None:

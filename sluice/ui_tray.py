@@ -106,10 +106,11 @@ class TrayMixin:
         return self._tray is not None and self._tray.isVisible()
 
     def _update_tray(self) -> None:
-        """Show the tray icon exactly while the close setting is 'tray' (and the desktop has a tray)."""
+        """Show the tray icon whenever the desktop has a tray (0.15.0-beta.8: it was only while closing went to the tray, so with
+        the window kept in the taskbar the On Air panel had no way in). Closing and minimizing still do what is chosen."""
         from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
-        want = self.engine.mixer.close_action == "tray" and not self._closed and QSystemTrayIcon.isSystemTrayAvailable()
+        want = not self._closed and QSystemTrayIcon.isSystemTrayAvailable()
         if not want:
             if self._tray is not None:
                 self._tray.hide()
@@ -130,7 +131,7 @@ class TrayMixin:
                 action = menu.addAction(f"Mute {mix.label}", partial(self.toggle_mix_mute, mix.id))
                 action.setCheckable(True)
                 self._tray_mutes[mix.id] = action
-            self._tray_hear = menu.addAction("Hear Broadcast", self.toggle_hear_broadcast)
+            self._tray_hear = menu.addAction("Hear my stream", self.toggle_hear_broadcast)
             self._tray_hear.setCheckable(True)
             menu.addSeparator()
             menu.addAction("Quit", self.quit_app)
@@ -229,14 +230,16 @@ class TrayMixin:
         self._tray_hear.setChecked(self.engine.hear_broadcast)
 
     def _on_tray_activated(self, reason) -> None:
-        """0.15.0: a click opens what Settings › General says (the window by default since beta.3, or the On Air panel); a double-click opens
-        the other. If the panel cannot stay open on this desktop, a click opens the window, so the icon always opens something."""
+        """0.15.0: a click opens what Settings › General says (the window by default since beta.3, or the On Air panel).
+        0.15.0-beta.8: a middle-click opens the other (it was a double-click, which KDE's tray never sends); a double-click still
+        does where a desktop sends one. If the panel cannot stay open on this desktop, the window opens instead."""
         from PySide6.QtWidgets import QSystemTrayIcon
 
-        if reason not in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
+        reasons = QSystemTrayIcon.ActivationReason
+        if reason not in (reasons.Trigger, reasons.DoubleClick, reasons.MiddleClick):
             return
         panel_first = getattr(self.engine.mixer, "tray_click", "window") == "panel"
-        want_panel = panel_first == (reason == QSystemTrayIcon.ActivationReason.Trigger)
+        want_panel = panel_first == (reason == reasons.Trigger)
         popover = getattr(self, "_popover", None)
         if want_panel and popover is not None and popover.failed:
             want_panel = False
@@ -246,11 +249,16 @@ class TrayMixin:
         if popover is not None and popover.isVisible() and not popover.pin.isChecked():
             popover.hide()
         if self.isVisible() and not self.isMinimized() and self.isActiveWindow():
-            self.hide()
+            if self.engine.mixer.close_action == "tray":
+                self.hide()
+            else:
+                self.showMinimized()
         else:
             self.bring_to_front()
 
-    def toggle_on_air_panel(self) -> None:
+    def toggle_on_air_panel(self, anchor=None) -> None:
+        """Open or close the On Air panel: near the tray icon, or near ``anchor`` (a point on screen: the top bar's On Air
+        button, 0.15.0-beta.8), or at the top right of the screen when there is neither."""
         popover = getattr(self, "_popover", None)
         if popover is not None and popover.isVisible():
             popover.hide()
@@ -261,8 +269,9 @@ class TrayMixin:
             from .ui_popover import TrayPopover
 
             popover = self._popover = TrayPopover(self)
-        geometry = self._tray.geometry() if self._tray is not None else None
-        anchor = geometry.center() if geometry is not None and geometry.isValid() and not geometry.isEmpty() else None
+        if anchor is None:
+            geometry = self._tray.geometry() if self._tray is not None and self._tray.isVisible() else None
+            anchor = geometry.center() if geometry is not None and geometry.isValid() and not geometry.isEmpty() else None
         popover.show_near(anchor)
 
     def hide_to_tray(self) -> None:
@@ -323,7 +332,7 @@ class TrayMixin:
         self.no_tray_note.setVisible(not self._tray_possible())
         for key, action in getattr(self, "minimize_actions", {}).items():
             action.setChecked(bool(self.engine.mixer.minimize_to_tray) == key)
-            action.setEnabled(key is False or in_tray)
+            action.setEnabled(key is False or self._tray_possible())  # (0.15.0-beta.8: the tray icon no longer needs closing)
 
     def run_mode(self) -> str:
         """0.15.0-beta.6: Settings › General's answer to "How should Sluice run?" for the current settings."""

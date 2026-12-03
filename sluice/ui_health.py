@@ -82,15 +82,22 @@ class HealthPanel(hud.Panel):
         self.details_link.clicked.connect(lambda _c=False: self.open_details())
         head.addWidget(self.details_link)
         box.addLayout(head)
-        line = QHBoxLayout()
+        line_box = QWidget()  # 0.15.0-beta.8: one height, Fix button or not (it grew 15 px and pushed the cards down)
+        line_box.setFixedHeight(32)
+        line = QHBoxLayout(line_box)
+        line.setContentsMargins(0, 0, 0, 0)
         self.title = _label(health.TITLES["ok"], font=hud.hud_font(19, 700, 6))
         line.addWidget(self.title, 1)
         self.fix = hud.HudButton("", "warn", checkable=True, height=26)
+        self.fix.setFixedHeight(28)
+        keep = self.fix.sizePolicy()
+        keep.setRetainSizeWhenHidden(False)
+        self.fix.setSizePolicy(keep)
         self.fix.setChecked(True)
         self.fix.clicked.connect(lambda _c=False: self._fix())
         self.fix.hide()
         line.addWidget(self.fix)
-        box.addLayout(line)
+        box.addWidget(line_box)
         stats = QHBoxLayout()
         for key, name in (("delay", "DELAY"), ("quality", "QUALITY"), ("crackles", "CRACKLES")):
             widget, value = _stat(name)
@@ -107,16 +114,21 @@ class HealthPanel(hud.Panel):
         obs.addWidget(self.obs_line, 1)
         box.addLayout(obs)
         self.details = None
-        self.refresh()
+        self.refresh(force=True)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
             self.open_details()
         super().mouseReleaseEvent(event)
 
-    def refresh(self) -> None:
-        engine = self.window_.engine
+    def refresh(self, force: bool = False) -> None:
+        """0.15.0-beta.8: at most once a second (it ran with every tick of the window's timer) unless ``force``."""
         now = time.monotonic()
+        engine = self.window_.engine
+        sig = (engine.crackles.total, int(engine.io.blocksize))  # (a new crackle or delay shows at once)
+        if not force and sig == getattr(self, "_sig", None) and now - getattr(self, "_refreshed", -99.0) < 1.0:
+            return
+        self._refreshed, self._sig = now, sig
         io = engine.io
         frames, rate = int(io.blocksize), int(io.sample_rate or 48000)
         state = engine.health_state()
@@ -157,7 +169,7 @@ class HealthPanel(hud.Panel):
         self.fix.setChecked(True)
         if self.offer is not None:
             self.window_.apply_delay(self.offer)
-            self.refresh()
+            self.refresh(force=True)
 
     def open_details(self) -> None:
         if self.details is None:
@@ -391,18 +403,26 @@ def device_rates(engine) -> list:
     from .ui_base import short_device_name
 
     out = []
+    if getattr(engine.io, "demo", False) or engine.system.__class__.__name__ == "MockSystem":
+        known = {}
+    else:
+        known = health.device_rates(time.monotonic())
+
+    def rate_of(device) -> int:
+        return int(getattr(device, "rate", 0) or 0) or int(known.get(device.name, 0) or 0)
+
     sources = {d.name: d for d in getattr(engine, "sources", []) or []}
     for channel in engine.mixer.channels:
         for name in channel.devices:
             device = sources.get(engine.resolve_source(name) or name) if hasattr(engine, "resolve_source") else sources.get(name)
             if device is not None and not device.monitor:
-                out.append((short_device_name(device.description), "mic", int(getattr(device, "rate", 0) or 0)))
+                out.append((short_device_name(device.description), "mic", rate_of(device)))
     listen = engine.mixer.mix(MONITOR)
     if listen is not None:
         sink_name = engine.resolve_mix_sink(listen) if hasattr(engine, "resolve_mix_sink") else None
         sink = next((d for d in getattr(engine, "sinks", []) or [] if d.name == sink_name), None)
         if sink is not None:
-            out.append((short_device_name(sink.description), "headphones", int(getattr(sink, "rate", 0) or 0)))
+            out.append((short_device_name(sink.description), "headphones", rate_of(sink)))
     seen, unique = set(), []
     for row in out:
         if row[:2] not in seen:

@@ -481,7 +481,7 @@ def input_levels(device: str, channels: int, seconds: float = LISTEN_SECONDS, po
     except subprocess.TimeoutExpired:
         process.kill()
         data, _ = process.communicate()
-    samples, how = _samples(data, channels)
+    samples, how, data_inputs = _samples_by_input(data, channels)
     if samples is None:
         return f"(no sound came from it while the report was made{': ' + how if how else ''})"
     peaks = np.nan_to_num(np.abs(samples), nan=0.0, posinf=0.0).max(axis=0)  # (one odd value must not hide the rest)
@@ -493,7 +493,7 @@ def input_levels(device: str, channels: int, seconds: float = LISTEN_SECONDS, po
     lines = []
     for start in range(0, channels, 2):
         pair = names[start : start + 2]
-        levels = " / ".join(db(float(v)) for v in peaks[start : start + 2])
+        levels = " / ".join("data" if start + i in data_inputs else db(float(v)) for i, v in enumerate(peaks[start : start + 2]))
         note = "   <- Sluice uses this pair" if start == 0 else ""
         lines.append(f"  {'/'.join(pair):<12} {levels}{note}")
     loudest = int(np.argmax(peaks))
@@ -514,41 +514,53 @@ def input_levels(device: str, channels: int, seconds: float = LISTEN_SECONDS, po
 
 
 def _samples(data: bytes, channels: int) -> tuple:
-    """(samples as floats from -1 to 1, shaped frames x channels, or None; how they were read). 0.15.0-beta.5: a beta report
-    showed "771 dB": PipeWire 1.6 wrote whole numbers (PCM) in a WAV file although floats were asked for, and read as floats
-    their bits made nonsense. The WAV header says what the samples are; with no header, floats are tried and then whole
-    numbers when the floats cannot be sound (sound stays between -1 and 1)."""
+    """(samples as floats from -1 to 1, shaped frames x channels, or None; how they were read). See ``_samples_by_input``."""
+    samples, how, _data = _samples_by_input(data, channels)
+    return samples, how
+
+
+def _samples_by_input(data: bytes, channels: int) -> tuple:
+    """(samples, how they were read, the inputs that carry data rather than sound). 0.15.0-beta.5: the WAV header says what the
+    samples are. 0.15.0-beta.8: with no header they are the floats Sluice asked pw-record for, judged input by input: an input
+    whose values cannot be sound (an Elgato Wave XLR has some) is marked as data and set to silence, instead of making the
+    whole recording be read as whole numbers (beta.6 and beta.7 reports: "-0 dB" on every input with sound). Whole numbers are
+    tried only when nearly every input looks wrong as floats."""
     import numpy as np
 
     body, fmt = _wav_parts(data)
-    kinds = []
     if fmt is not None:
         tag, header_channels, bits = fmt
         channels = header_channels or channels
         kind = {(3, 32): "f32", (3, 64): "f64", (1, 16): "s16", (1, 24): "s24", (1, 32): "s32"}.get((tag, bits))
         if kind is None:
-            return None, f"a WAV file with samples Sluice does not read (format {tag}, {bits} bits)"
-        kinds = [kind]
+            return None, f"a WAV file with samples Sluice does not read (format {tag}, {bits} bits)", []
+        kinds, where = [kind], "a WAV file"
     else:
-        kinds = ["f32", "s32"]
+        kinds, where = ["f32", "s32"], "raw samples"
     for kind in kinds:
         samples = _decode(body, kind, channels)
         if samples is None:
             continue
-        where = "a WAV file" if fmt is not None else "raw samples"
-        odd = 0
+        data_inputs: list = []
+        note = ""
         if kind in ("f32", "f64"):
-            # 0.15.0-beta.7: judged by nearly all the samples, not every one: a beta.6 report had one odd value make Sluice
-            # read real floats as whole numbers, and every input with sound then read "-0 dB" (a float's bits as a whole
-            # number are near full scale whenever the sample is negative)
-            bad = ~np.isfinite(samples) | (np.abs(np.nan_to_num(samples, nan=0.0, posinf=9.0, neginf=9.0)) > 2.0)
-            odd = int(bad.sum())
-            if fmt is None and odd > max(2, samples.size // 1000):
-                continue  # not floats: try whole numbers
+            with np.errstate(invalid="ignore"):
+                bad = ~np.isfinite(samples) | (np.abs(np.nan_to_num(samples, nan=0.0, posinf=9.0, neginf=9.0)) > 1.5)
+            share = bad.mean(axis=0) if len(samples) else np.zeros(channels)
+            data_inputs = [i for i in range(channels) if share[i] > 0.01]
+            active = [i for i in range(channels) if np.any(samples[:, i] != 0)]  # (silent inputs say nothing either way)
+            if fmt is None and active and len([i for i in data_inputs if i in active]) > len(active) * 0.75:
+                continue  # nearly every input with something on it looks wrong as floats: try whole numbers
+            odd = int(bad[:, [i for i in range(channels) if i not in data_inputs]].sum()) if len(data_inputs) < channels else 0
             samples = np.where(bad, 0.0, samples)
-        note = f"; {odd} odd value{'s' if odd != 1 else ''} set aside" if odd else ""
-        return samples, f"{where}, {kind}, {channels} channels{note}"
-    return None, ""
+            for i in data_inputs:
+                samples[:, i] = 0.0
+            if odd:
+                note += f"; {odd} odd value{'s' if odd != 1 else ''} set aside"
+            if data_inputs:
+                note += f"; {len(data_inputs)} input{'s' if len(data_inputs) != 1 else ''} carry data, not sound"
+        return samples, f"{where}, {kind}, {channels} channels{note}", data_inputs
+    return None, "", []
 
 
 def _decode(body: bytes, kind: str, channels: int):

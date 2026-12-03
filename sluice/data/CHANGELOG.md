@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.15.0-beta.8
+From a beta tester's report on beta.7 and their questions.
+
+**The On Air panel**
+- **It could not be opened.** It opened only from the tray icon, the tray icon was there only while closing the window
+  went to the tray, and its double-click is something KDE's tray never sends. Now:
+  - an **On Air** button in the top bar, *Window › On Air panel* and **Ctrl+Shift+O** open it from the window;
+  - the **tray icon is there whenever the desktop has a tray**, whatever closing and minimizing do (they still do what you
+    chose; minimizing can hide in the tray on its own now);
+  - a **middle-click** on the tray icon opens the panel (or the window, if you swapped them); a double-click still does
+    where a desktop sends one.
+- It **matches the main window**: the mic's headline (LIVE ON STREAM, MUTED, NOT ON STREAM, STREAM MUTED), "Hear my stream",
+  and "Mute stream", red only while the stream is muted ("■ STREAM MUTED · NOTHING GOES OUT").
+
+**Nothing jumps**
+- Muting the mic slid the voice chain 57 px (the mic panel's width followed "LIVE ON STREAM" or "MUTED"); the Fix button made
+  Audio health 15 px taller and pushed the cards down; "▲ 2 need a look" pushed the Show switch over. The mic panel's width
+  now comes from the widest headline it can show, Audio health keeps one height, and the needs button one width (it says
+  "9+" past nine).
+
+**Fixed**
+- **The report's microphone levels, a third time** ("-0 dB" on most inputs again in beta.7, though it now said the reading
+  disagreed with the card): an input that carries something other than sound (an Elgato Wave XLR has some) still made Sluice
+  read all of them as whole numbers. With no WAV header the samples are the floats Sluice asked for, judged input by input:
+  an input that cannot be sound reads "data", and the rest read right. Whole numbers are tried only when nearly every input
+  with something on it looks wrong.
+- **"Rate not reported" for every device** in Audio health's details: the device properties Sluice read did not say it on
+  that system. The rate is read from the device's running format (as pactl shows it), every 10 s at most.
+- A voice-chain box rebuilt (the window resized) was blank until the next level reading; it shows its value at once.
+- At 860 px high, Headphones' "Hear my stream" was cut to "HEAR MY ST…": it reads "Hear stream" in that layout.
+
+**Changed**
+- **"Hear my stream" everywhere**: the menu (Ctrl+H), the tray menu and the On Air panel said "Hear Broadcast", "Hear
+  broadcast" or "Monitoring".
+- Audio health redraws at most once a second, at once on a new crackle or a delay change; the needs button changes its
+  tooltip only when it changes; the level lights check each reading in one pass. (Measured: a window tick costs about what it
+  did in beta.5; beta.7's report covered only 78 s after start-up with sound playing, which raised its CPU figure.)
+- Settings and the README say middle-click, and how to open the On Air panel.
+
+**Tests**
+- New: tests/test_015_beta8.py (nothing in the top row or top bar moves when you mute, it crackles, a warning comes or the
+  stream is muted; the On Air button, menu item and shortcut; the tray icon with closing set to the taskbar, and a
+  middle-click; one name for Hear my stream; an input that carries data; rates from pactl).
+- Changed, because the names and menus changed on purpose: test_ui_smoke and test_mic_mute_and_voice expect "Hear my stream"
+  (it was Hear Broadcast), the tray-click choices saying middle-click, and On Air panel under the Window menu's Desktop.
+
 ## 0.15.0-beta.7
 From a beta tester's two reports on beta.6, and a second look at it at their window size, at the smallest window and at the
 Larger text size.

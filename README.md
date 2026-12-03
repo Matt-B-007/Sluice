@@ -47,18 +47,28 @@ An open-source virtual audio mixer for Linux (PipeWire). Put your mic, games, mu
   Sluice an icon and an entry in your launcher, so you can start it like any other app.
 - **Hardware control**: drive faders and mutes from a **Stream Deck** (or any button that can run a command) and from
   **MIDI** faders, knobs and pads. See *Controllers* below (*Settings › Controllers*).
-- **Hear what your audience hears**: the *Hear Broadcast* button on the Listen mix plays the Broadcast mix in your
+- **Hear what your audience hears**: the *Hear my stream* button under Headphones plays the Broadcast mix in your
   own output so you can check it, and *Listen* returns when you turn it off. It always starts off.
 - Peak meters everywhere, a limiter on each mix, and your layout is saved to `~/.config/sluice/config.json`.
 
 ![Effects window: the Noise Gate's sliders and graph, with your voice live](docs/effects.png)
 
-The On Air panel (a double-click on the tray icon, or a click if you choose it), and Settings › Appearance (the accent colour and the sixteen dial readouts):
+The On Air panel (the On Air button in the top bar, Ctrl+Shift+O, or a middle-click on the tray icon), and Settings › Appearance (the accent colour and the sixteen dial readouts):
 
 ![On Air panel](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.15.0-beta.7
+## What's new in 0.15.0-beta.8
+
+- **The On Air panel opens from the window**: an **On Air** button in the top bar, *Window › On Air panel* and Ctrl+Shift+O.
+  The tray icon is there whenever your desktop has a tray, and a middle-click on it opens the panel (KDE sends no
+  double-click).
+- **Nothing jumps**: muting your mic, a crackle or a warning no longer moves the top row or the top bar.
+- **"Hear my stream"** is the one name for it everywhere, and the On Air panel matches the main window.
+- **The report reads each microphone input on its own** (an input that carries data no longer spoils the rest), and
+  Audio health reads your devices' sample rates.
+
+### In beta.7
 
 - **Headphones and Stream always fit**: the blocks get smaller in a short window, down to the smallest one.
 - **Report a problem opens at once** and gathers the details in the background; the report has Audio health and Needs a
@@ -359,8 +369,10 @@ extension for it), the menu says so and Sluice minimizes to the taskbar instead,
 **When I minimize the window:** **Keep it in the taskbar** (the default since 0.15.0-beta.3, as in any app) or **Hide it in
 the tray** (with the tray icon on).
 
-**A click on the tray icon** opens the window; a double-click opens the **On Air panel** (your microphone, what OBS hears
-with a slider per channel, Hear and Mute Broadcast). *Settings › General › Tray icon* swaps the two. Drag the panel anywhere: it
+**A click on the tray icon** opens the window; a middle-click opens the **On Air panel** (your microphone, what OBS hears
+with a slider per channel, Hear my stream and Mute stream). *Settings › General › Tray icon click* swaps the two. The panel
+also opens from the **On Air** button in the top bar, *Window › On Air panel* and Ctrl+Shift+O, tray or not; the tray icon is
+there whenever your desktop has a tray. Drag the panel anywhere: it
 opens there next time (on each screen). **Pin** keeps it open when you click elsewhere; × or Escape puts it back in the tray.
 If the panel cannot stay open on your desktop, the click opens the window instead, so the icon always opens something.
 
@@ -445,7 +457,7 @@ keyboard shortcuts.
 | **? (Help)** | Report a problem, What's new, Keyboard shortcuts (F1 or ?), Show the tour, About Sluice; then I heard a glitch (Ctrl+Shift+G), the Discord and the GitHub page |
 
 The quick mutes have keys everywhere in the window: Mute my mic (Ctrl+M), Listen (Ctrl+Shift+L), Broadcast (Ctrl+Shift+B),
-Hear Broadcast (Ctrl+H), Add channel (Ctrl+N). Settings are saved automatically a few seconds after every change and when
+Hear my stream (Ctrl+H), On Air panel (Ctrl+Shift+O), Add channel (Ctrl+N). Settings are saved automatically a few seconds after every change and when
 you quit (see *Saving*). **Import settings** checks the file, keeps your current settings as `config.before-import.json`, and
 takes effect the next time Sluice starts; quitting does not overwrite the imported file.
 

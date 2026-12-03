@@ -518,15 +518,15 @@ def test_menu_bar_has_the_usual_menus_in_the_usual_order(ui):
         "Mute my microphone",
         "Mute Listen",
         "Mute Broadcast",
-        "Hear Broadcast",
+        "Hear my stream",  # 0.15.0-beta.8: one name everywhere (it was Hear Broadcast)
     ]
     assert _texts(_menu(win, "Settings")) == [
         "Startup and background",
         "Running in the background",
         "Add Sluice to the applications menu",
         "Tray icon",
-        "A click opens the On Air panel (double-click: the window)",
-        "A click opens the window (double-click: the On Air panel)",
+        "A click opens the On Air panel (middle-click: the window)",  # 0.15.0-beta.8: KDE sends no double-click
+        "A click opens the window (middle-click: the On Air panel)",
         "Keep the On Air panel open when I click elsewhere",
         "Audio",
         "Delay (audio buffer)",  # 0.15.0-beta.6: the buffer in ms of delay; the master limiters moved here from the Master column
@@ -556,6 +556,7 @@ def test_menu_bar_has_the_usual_menus_in_the_usual_order(ui):
         "Reduce effects",
         "Desktop",
         "Show or hide my widgets",  # 0.15.0: Desktop widgets, Full screen and Hide to tray are in the File menu
+        "On Air panel",  # 0.15.0-beta.8: from the window too (Ctrl+Shift+O)
         "Window",
         "Reset window size",
     ]
@@ -571,7 +572,7 @@ def test_menu_bar_has_the_usual_menus_in_the_usual_order(ui):
 def test_mixer_menu_toggles_follow_the_real_state(ui):
     win, _, engine = ui
     menu = _menu(win, "Mixer")
-    hear = next(a for a in menu.actions() if a.text().replace("&", "") == "Hear Broadcast")
+    hear = next(a for a in menu.actions() if a.text().replace("&", "") == "Hear my stream")
     mute_listen = next(a for a in menu.actions() if a.text().replace("&", "") == "Mute Listen")
     win._refresh_mixer_menu()
     assert not hear.isChecked() and not mute_listen.isChecked()
@@ -1175,7 +1176,7 @@ def test_the_tray_menu_has_every_quick_control(ui, tray):
         "Mute my microphone",
         "Mute Listen",
         "Mute Broadcast",
-        "Hear Broadcast",
+        "Hear my stream",  # 0.15.0-beta.8
         "Quit",
     ]
     win._tray_mutes["stream"].trigger()

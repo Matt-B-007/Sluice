@@ -717,6 +717,9 @@ QPushButton#warnpill { color: $warn; background: transparent; border: 1px solid 
 QPushButton#needspill { color: $live_fg; background: transparent; border: 1px solid $border; border-radius: 8px; padding: 0 14px;
     min-height: 32px; max-height: 32px; font-weight: 600; font-size: 13px; }
 QPushButton#needspill:hover { border-color: $hover; }
+QPushButton#onairbtn { color: $text; background: transparent; border: 1px solid $border; border-radius: 8px; padding: 0 14px;
+    min-height: 32px; max-height: 32px; font-weight: 600; font-size: 13px; }
+QPushButton#onairbtn:hover { border-color: $hover; }
 QPushButton#needspill[warn="true"] { color: #1b1300; background: $warn; border-color: $warn; font-weight: 700; }
 QPushButton#danger:hover { background: $mute; }
 QLabel { background: transparent; }
