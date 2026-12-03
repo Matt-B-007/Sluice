@@ -726,7 +726,45 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             "layout": "\n".join(parts),
             "channels": self._channels_summary(),
             "mic_inputs": self._mic_inputs(),
+            "mic_meters": self._mic_meters(),
+            "health": self._health_summary(),
+            "needs": self._needs_summary(),
         }
+
+    def _mic_meters(self) -> dict:
+        """0.15.0-beta.7: each microphone device's card meter when the report was made (the report checks its own reading
+        against it)."""
+        peaks = getattr(self.engine, "last_levels", {}) or {}
+        out = {}
+        for channel in self.engine.mixer.channels:
+            for device in channel.devices:
+                name = self.engine.resolve_source(device)
+                if name and isinstance(peaks, dict):
+                    out[name] = float(peaks.get(f"in:{channel.id}", 0.0) or 0.0)
+        return out
+
+    def _health_summary(self) -> str:
+        """0.15.0-beta.7: the Audio health panel's words, for the report."""
+        try:
+            from .ui_health import health_report
+
+            return health_report(self.engine)
+        except Exception as exc:  # noqa: BLE001 - the report must still be written
+            return f"(could not read: {exc})"
+
+    def _needs_summary(self) -> str:
+        """0.15.0-beta.7: what "needs a look" lists, and the session's changes, for the report."""
+        import time as _time
+
+        from .ui_needs import ago
+
+        lines = [f"Needs a look: {i.title}: {i.line}" for i in self.needs_items()] or ["Needs a look: nothing"]
+        now = _time.monotonic()
+        lines += [f"Changed {ago(now - c.at)}: {c.text}" for c in self.changes.items] or ["No changes this session"]
+        ignored = self.engine.ignored_warnings()
+        if ignored:
+            lines.append(f"Ignored warnings: {len(ignored)}")
+        return "\n".join(lines)
 
     def _channels_summary(self) -> str:
         """0.15.0-beta.3: each channel's apps and devices, its mutes and levels, and its meter now, for the bug report (it is

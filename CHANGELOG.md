@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.15.0-beta.7
+From a beta tester's two reports on beta.6, and a second look at it at their window size, at the smallest window and at the
+Larger text size.
+
+**Fixed**
+- **The Stream block was out of view.** beta.6's right-hand column was 673 px high: in a 1680×860 window the Stream block's
+  dial and Mute were below the edge (the column had to be scrolled), and at 1000×680 the whole block was out of sight. The
+  blocks now take the layout that fits the column's height: tall (128 px dials), medium (smaller dials, Mute and Hear side by
+  side) or compact (the dial beside its controls). Both blocks fit, Mute included, down to the smallest window.
+- **The report's microphone levels were wrong again** ("-0 dB" on most inputs, and "the loudest input is AUX6"): one odd
+  value made Sluice read real floats as whole numbers, and read that way any input with sound looks like full scale. The
+  format is judged by nearly all the samples now, and odd values are set aside (the report says how many). When the report's
+  reading is near full scale while the card's meter is quiet, it says the two do not match.
+- **Report a problem took seconds to open, and could open behind the window**: it gathered the whole report first (pactl,
+  pw-top three times, listening to each microphone…), freezing Sluice with nothing on screen. It opens at once now and
+  gathers the details in the background (the window and the self-check are read at the click); you can write the summary
+  meanwhile. Save, Copy and the settings box use what was gathered (each gathered everything again); Gather again is a
+  button.
+- **Larger text broke the dials**: at 130%, "BROADCAST" ran into "100%". The text inside a dial or the mic's ring keeps its
+  normal size; the mic's level line wraps instead of being cut off.
+- **LIMITING PEAKS lit with the limiter idle**: it lit from -1.4 dB, under the limiter's -1 dB. It lights from -1.1 dB now,
+  and only for more than one peak.
+
+**Changed**
+- **Only a mute that takes something off your stream is red**: Broadcast mutes, a recording's, and Stream. A Listen mute is
+  the usual filled blue, with a grey ring on its dial, and muting Headphones gives its block a blue edge. (The Mic's Listen is
+  muted by default, so beta.6 made every new setup look alarming.)
+- **The report has two new sections**: Audio health (the delay, the crackles, the devices' rates) and Needs a look with the
+  session's changes.
+
+**Tests**
+- New: tests/test_015_beta7.py (both blocks fully in view at four window sizes, dial text at Larger, the colours of the
+  mutes, the limiter light, floats with odd values and whole numbers, the meter check, taking the settings out, Report a
+  problem opening before the report is gathered and gathering once).
+- Changed: beta.6's limiter-light test pushes two peaks where it pushed one (one stray peak is not limiting now).
+
 ## 0.15.0-beta.6
 From a UX review with a beta tester: keep the look, make it easier.
 

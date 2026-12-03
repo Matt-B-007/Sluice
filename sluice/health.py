@@ -23,7 +23,9 @@ CRACKLE_PER_MINUTE = 2  # this many in a minute (or CRACKLE_PER_5_MIN in five): 
 CRACKLE_PER_5_MIN = 4
 LOWER_AFTER_SECONDS = 1800.0  # a raised delay is offered back down after 30 minutes without a crackle
 DEFAULT_FRAMES = 512
-LIMIT_PEAK = 0.85  # a master's peak at or above this (about -1.4 dBFS; the limiter's ceiling is -1 dBFS): the limiter works
+LIMIT_PEAK = 0.88  # a master's peak at or above this (-1.1 dBFS; the limiter's ceiling is -1 dBFS): the limiter works.
+# (0.15.0-beta.7: it was 0.85, -1.4 dB, so loud but fine sound lit LIMITING PEAKS with the limiter idle)
+LIMIT_READINGS = 2  # ...in at least this many readings of the last 1.5 s (one stray peak is not limiting)
 CLIP_PEAK = 0.99  # with the limiter off: clipping
 WATCH_SECONDS = 3.0  # how far back the level light looks
 LOUD_SHARE = 0.6  # limiting this share of the last few seconds: too loud, not just a peak
@@ -132,7 +134,7 @@ class LevelWatch:
         hot = sum(1 for p in recent if p >= LIMIT_PEAK)
         if len(recent) >= 10 and hot / len(recent) >= LOUD_SHARE:
             return "loud"
-        if any(p >= LIMIT_PEAK for t, p in self.samples if now - t <= 1.5):
+        if sum(1 for t, p in self.samples if now - t <= 1.5 and p >= LIMIT_PEAK) >= LIMIT_READINGS:
             return "limit"
         return "ok"
 

@@ -14,6 +14,7 @@ import json
 import platform
 import re
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Optional
@@ -449,7 +450,7 @@ def stream_routes(streams_text: str, devices_text: str, header: str, target: str
 LISTEN_SECONDS = 0.8  # how long the report listens to each microphone device
 
 
-def input_levels(device: str, channels: int, seconds: float = LISTEN_SECONDS, popen=None) -> str:
+def input_levels(device: str, channels: int, seconds: float = LISTEN_SECONDS, popen=None, meter: Optional[float] = None) -> str:
     """0.15.0-beta.3: the loudest level on each input of a microphone device over a moment, by pairs, so a report shows which
     pair of a multi-input interface (the Elgato Wave XLR has 18) has the voice. Sluice takes a microphone from the first two."""
     import subprocess
@@ -496,6 +497,13 @@ def input_levels(device: str, channels: int, seconds: float = LISTEN_SECONDS, po
         note = "   <- Sluice uses this pair" if start == 0 else ""
         lines.append(f"  {'/'.join(pair):<12} {levels}{note}")
     loudest = int(np.argmax(peaks))
+    used = float(max(peaks[:2])) if len(peaks) else 0.0
+    if meter is not None and used >= 0.7 and meter < 0.03:  # 0.15.0-beta.7: near full scale here, quiet on the card
+        lines.append(
+            f"  These do not match the card's meter ({db(meter) if meter >= 1e-5 else 'silent'} when the report was made): "
+            "this reading may be wrong."
+        )
+        return "\n".join(lines + [f"  (read as {how})"])
     if channels > 2 and peaks[loudest] >= 1e-3 and loudest >= 2:
         lines.append(
             f"  The loudest input is {names[loudest]}, not one Sluice uses: the microphone may be on another pair "
@@ -527,11 +535,19 @@ def _samples(data: bytes, channels: int) -> tuple:
         samples = _decode(body, kind, channels)
         if samples is None:
             continue
-        finite = np.isfinite(samples).all()
-        if fmt is None and kind == "f32" and (not finite or np.abs(samples).max(initial=0.0) > 4.0):
-            continue  # not floats: try whole numbers
         where = "a WAV file" if fmt is not None else "raw samples"
-        return samples, f"{where}, {kind}, {channels} channels"
+        odd = 0
+        if kind in ("f32", "f64"):
+            # 0.15.0-beta.7: judged by nearly all the samples, not every one: a beta.6 report had one odd value make Sluice
+            # read real floats as whole numbers, and every input with sound then read "-0 dB" (a float's bits as a whole
+            # number are near full scale whenever the sample is negative)
+            bad = ~np.isfinite(samples) | (np.abs(np.nan_to_num(samples, nan=0.0, posinf=9.0, neginf=9.0)) > 2.0)
+            odd = int(bad.sum())
+            if fmt is None and odd > max(2, samples.size // 1000):
+                continue  # not floats: try whole numbers
+            samples = np.where(bad, 0.0, samples)
+        note = f"; {odd} odd value{'s' if odd != 1 else ''} set aside" if odd else ""
+        return samples, f"{where}, {kind}, {channels} channels{note}"
     return None, ""
 
 
@@ -544,7 +560,8 @@ def _decode(body: bytes, kind: str, channels: int):
         return None
     raw = body[:usable]
     if kind == "f32":
-        values = np.frombuffer(raw, dtype="<f4").astype(np.float64)
+        with np.errstate(invalid="ignore", over="ignore"):  # (whole numbers tried as floats give NaN bit patterns)
+            values = np.frombuffer(raw, dtype="<f4").astype(np.float64)
     elif kind == "f64":
         values = np.frombuffer(raw, dtype="<f8")
     elif kind == "s16":
@@ -763,7 +780,26 @@ def set_window_source(source) -> None:
     _window_source = source
 
 
+_snapshot = threading.local()  # 0.15.0-beta.7: what the window said when Report a problem was clicked (see take_snapshot)
+
+
+def take_snapshot() -> dict:
+    """What has to be read on the window's own thread, at once: the window and the self-check (it asks Qt about the tray).
+    The rest of the report (pactl, pw-top, listening to the microphones...) can then be gathered in the background."""
+    from .diagnose import report as diagnose_report
+
+    window = _window_info()
+    try:
+        check = diagnose_report(engine_line=False)[0]
+    except Exception as exc:  # noqa: BLE001
+        check = f"(could not run: {exc})"
+    return {"window": window, "diagnose": check}
+
+
 def _window_info() -> dict:
+    taken = getattr(_snapshot, "value", None)
+    if taken is not None:
+        return dict(taken.get("window") or {})
     try:
         return dict(_window_source()) if _window_source is not None else {}
     except Exception as exc:  # the report must still be written
@@ -830,9 +866,18 @@ def header() -> str:
     )
 
 
-def build_report(log_lines: int = LOG_LINES, include_settings: bool = True) -> str:
+def build_report(log_lines: int = LOG_LINES, include_settings: bool = True, snapshot: Optional[dict] = None) -> str:
     """The bug report. ``include_settings`` False (the Report dialog's choice) leaves the settings file out: it names your
-    channels, devices and apps."""
+    channels, devices and apps. ``snapshot`` (take_snapshot, 0.15.0-beta.7): what the window said, so this can run in the
+    background."""
+    _snapshot.value = snapshot
+    try:
+        return _build_report(log_lines, include_settings, snapshot)
+    finally:
+        _snapshot.value = None
+
+
+def _build_report(log_lines: int, include_settings: bool, snapshot: Optional[dict]) -> str:
     from .diagnose import report as diagnose_report
 
     try:
@@ -857,10 +902,17 @@ def build_report(log_lines: int = LOG_LINES, include_settings: bool = True) -> s
     info = _window_info()
     if info.get("channels"):  # 0.15.0-beta.3: there even when the settings are left out (names and levels only)
         parts.append(_section("Channels (apps and devices on each, dials, and the meter now)", info["channels"]))
+    if info.get("health"):  # 0.15.0-beta.7
+        parts.append(_section("Audio health (the panel in the top row)", info["health"]))
+    if info.get("needs"):
+        parts.append(_section("Needs a look, and the changes this session (with Undo)", info["needs"]))
     if info.get("mic_inputs"):
         listened = []
         for device, count in info["mic_inputs"]:
-            listened.append(f"{device} ({count} inputs):\n" + _safe(lambda d=device, c=count: input_levels(d, c)))
+            meter = (info.get("mic_meters") or {}).get(device)
+            listened.append(
+                f"{device} ({count} inputs):\n" + _safe(lambda d=device, c=count, m=meter: input_levels(d, c, meter=m))
+            )
         parts.append(
             _section(
                 "Microphone inputs (the loudest level on each input over a moment; talk while making the report)",
@@ -868,10 +920,13 @@ def build_report(log_lines: int = LOG_LINES, include_settings: bool = True) -> s
             )
         )
 
-    try:
-        parts.append(_section("Self-check (sluice --diagnose)", diagnose_report(engine_line=False)[0]))
-    except Exception as exc:
-        parts.append(_section("Self-check (sluice --diagnose)", f"(could not run: {exc})"))
+    if snapshot is not None and snapshot.get("diagnose"):
+        parts.append(_section("Self-check (sluice --diagnose)", snapshot["diagnose"]))
+    else:
+        try:
+            parts.append(_section("Self-check (sluice --diagnose)", diagnose_report(engine_line=False)[0]))
+        except Exception as exc:
+            parts.append(_section("Self-check (sluice --diagnose)", f"(could not run: {exc})"))
 
     parts.append(_section("PipeWire", _run(["pipewire", "--version"])))
     parts.append(_section("WirePlumber", _run(["wireplumber", "--version"])))
@@ -1027,3 +1082,15 @@ def write_report(path: Optional[Path] = None) -> Path:
             pass
         _tidy(path.parent)
     return path
+
+
+def without_settings(text: str) -> str:
+    """0.15.0-beta.7: the same report with the settings file's section emptied (the Report window's box, without gathering the
+    whole report again)."""
+    start = text.find("===== Settings (")
+    if start < 0:
+        return text
+    head_end = text.find("\n", start)
+    following = text.find("\n===== ", head_end)
+    end = following if following >= 0 else len(text)
+    return text[: head_end + 1] + "(left out: chosen when the report was made)\n" + text[end:]

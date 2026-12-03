@@ -58,7 +58,15 @@ The On Air panel (a double-click on the tray icon, or a click if you choose it),
 ![On Air panel](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.15.0-beta.6
+## What's new in 0.15.0-beta.7
+
+- **Headphones and Stream always fit**: the blocks get smaller in a short window, down to the smallest one.
+- **Report a problem opens at once** and gathers the details in the background; the report has Audio health and Needs a
+  look, and reads multi-input microphones right.
+- **Calmer colours**: only a mute that takes something off your stream is red. Dials keep their text readable at every
+  text size, and the limiter light waits for the limiter.
+
+### In beta.6
 
 From a UX review: the same look, easier to use.
 

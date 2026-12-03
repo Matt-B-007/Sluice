@@ -73,6 +73,8 @@ class Dial(QWidget):
         self._idle = 0
         self._dirty = True
         self._base = None  # the parts that only change with the size, colour or state, drawn once (see _base_layer)
+        self.mute_color = hud.MUTE  # 0.15.0-beta.7: a Listen dial mutes in grey (only what leaves your stream is red)
+        self.caption_optional = False  # 0.15.0-beta.7: leave the mix's name out when it does not fit (Master's small dials)
         self._base_key = None
         self.setFixedSize(size, size)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -82,6 +84,14 @@ class Dial(QWidget):
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return self.size()
+
+    def set_size(self, size: int) -> None:
+        """0.15.0-beta.7: a new size (the Master column's blocks get smaller in a short window)."""
+        if size != self.width():
+            self.setFixedSize(size, size)
+            self._base = None
+            self._dirty = True
+            self.update()
 
     # ------------------------------------------------------------------ values
     def set_db(self, db: float) -> None:
@@ -292,6 +302,9 @@ class Dial(QWidget):
         while QFontMetricsF(font).horizontalAdvance(caption) > room and pixels > 10:
             pixels -= 0.5
             font = hud.hud_font(pixels, 600, 2)
+        fits = QFontMetricsF(font).horizontalAdvance(caption) <= room
+        if not fits and self.caption_optional:  # 0.15.0-beta.7: a small Master dial: its block's title names the mix
+            caption = ""
         p.setFont(font)
         p.setPen(QColor(color))
         h = max(13.0, 10 * k)
@@ -362,13 +375,19 @@ class Dial(QWidget):
         self._set, self._set_key = pixmap, key
         return pixmap
 
-    def paintEvent(self, _event) -> None:  # noqa: N802
+    def paintEvent(self, event) -> None:  # noqa: N802
+        """0.15.0-beta.7: the text inside a dial keeps its size whatever Text size says (it has to fit the ring: at Larger,
+        "BROADCAST" ran into "100%")."""
+        with hud.unscaled():
+            self._paint(event)
+
+    def _paint(self, _event) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         side = min(self.width(), self.height())
         k = side / 120.0
         c = QPointF(self.width() / 2, self.height() / 2)
-        color = hud.MUTE if self.muted else self.color
+        color = self.mute_color if self.muted else self.color
         reduce = hud.reduce()
         p.drawPixmap(0, 0, self._base_layer(k, c, color))
         rings = [(47, 52, self.live), (39.5, 44.5, self.live2)] if self.stereo else [(43, 51, self.live)]
@@ -414,7 +433,7 @@ class Dial(QWidget):
         if not reduce and not self.muted:
             p.setPen(hud.qcolor(color, 0.35))
             p.drawText(QRectF(c.x() - 40 * k, c.y() - 21 * k + 1, 80 * k, 22 * k), int(Qt.AlignmentFlag.AlignCenter), text)
-        p.setPen(QColor(hud.MUTE_TEXT if self.muted else hud.TEXT))
+        p.setPen(QColor((hud.TEXT2 if self.mute_color != hud.MUTE else hud.MUTE_TEXT) if self.muted else hud.TEXT))
         p.drawText(QRectF(c.x() - 40 * k, c.y() - 21 * k, 80 * k, 22 * k), int(Qt.AlignmentFlag.AlignCenter), text)
         p.setFont(hud.mono_font(max(UNIT_MIN_PX, 7 * k), 500))  # 0.15.0-beta.6: at least 10 px
         p.setPen(QColor(hud.DIM))

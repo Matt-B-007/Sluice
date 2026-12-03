@@ -10,7 +10,9 @@ from __future__ import annotations
 from pathlib import Path
 from urllib.parse import quote
 
-from PySide6.QtCore import QUrl
+import threading
+
+from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -32,10 +34,24 @@ GITHUB_TITLE_MAX = 120
 GITHUB_STORY_MAX = 1500  # characters of the story in the link (GitHub's limit on a link is about 8,000 once encoded)
 
 
+class _Gathered(QObject):
+    """Carries the finished report from the background thread to the window."""
+
+    done = Signal(str)
+
+
 class ReportDialog(QDialog):
+    """0.15.0-beta.7: it opens at once and gathers the details in the background (the window and the self-check are read at
+    the click, the slow commands after): it gathered everything first, which froze Sluice for seconds with nothing on screen,
+    and then KDE could open it behind the window. Save, Copy and the settings box use what was gathered."""
+
     def __init__(self, window) -> None:
         super().__init__(window)
         self.window_ = window
+        self.body = ""  # the gathered report, with the settings file in it (the box takes it out)
+        self._thread = None
+        self._gathered = _Gathered(self)
+        self._gathered.done.connect(self._got)
         self.setWindowTitle("Report a problem")
         self.resize(720, 640)
         layout = QVBoxLayout(self)
@@ -56,7 +72,7 @@ class ReportDialog(QDialog):
         self.settings_box = QCheckBox("Include my settings file (it names your channels, devices and apps)")
         self.settings_box.setToolTip("Adds your settings file to the report, so a problem with them can be seen")
         self.settings_box.setAccessibleName("Include my settings file")
-        self.settings_box.toggled.connect(lambda _on: self.refresh())
+        self.settings_box.toggled.connect(lambda _on: self.show_body())
         layout.addWidget(self.settings_box)
         layout.addWidget(QLabel("Details that will be included"))
         self.preview = QPlainTextEdit()
@@ -68,6 +84,7 @@ class ReportDialog(QDialog):
         self.save_button = self._button(main, "Save to file…", self.save, primary=True, tip="Save the report as a text file")
         self.copy_button = self._button(main, "Copy report", self.copy, tip="Copy the whole report, to paste it anywhere")
         self._button(main, "Open log folder", window.open_log_folder, tip="Open the folder where Sluice keeps its logs")
+        self.again_button = self._button(main, "Gather again", self.refresh, tip="Gather the details again, as they are now")
         main.addStretch(1)
         layout.addLayout(main)
         send = QHBoxLayout()
@@ -95,6 +112,12 @@ class ReportDialog(QDialog):
         layout.addLayout(row)
         self.saved_path: Path | None = None
         self.refresh()
+        QTimer.singleShot(0, self._to_front)
+
+    def _to_front(self) -> None:
+        self.raise_()
+        self.activateWindow()
+        self.summary.setFocus(Qt.FocusReason.ActiveWindowFocusReason)
 
     @staticmethod
     def _button(row: QHBoxLayout, text: str, slot, primary: bool = False, tip: str = "") -> QPushButton:
@@ -114,14 +137,62 @@ class ReportDialog(QDialog):
             top.append(f"Summary: {self.summary.text().strip()}")
         if self.story.toPlainText().strip():
             top.append("What happened, and what was expected:\n" + self.story.toPlainText().strip())
-        body = report.anonymize(report.build_report(include_settings=self.settings_box.isChecked()))
-        return ("\n\n".join(top) + "\n\n" if top else "") + body
+        self.wait()
+        return ("\n\n".join(top) + "\n\n" if top else "") + self._shown_body()
+
+    def _shown_body(self) -> str:
+        body = self.body if self.settings_box.isChecked() else report.without_settings(self.body)
+        return report.anonymize(body)
 
     def refresh(self) -> None:
+        """Gather the details (again): the window's part now, the rest in the background."""
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self.body = ""
+        self._ready(False)
+        self.preview.setPlainText("Gathering the details… (about 5 seconds; you can write the summary meanwhile)")
         try:
-            self.preview.setPlainText(report.anonymize(report.build_report(include_settings=self.settings_box.isChecked())))
-        except Exception as exc:  # noqa: BLE001 - the preview must never stop the dialog
-            self.preview.setPlainText(f"(The report could not be built: {type(exc).__name__}: {exc})")
+            snapshot = report.take_snapshot()
+        except Exception as exc:  # noqa: BLE001 - the window must open whatever happens
+            snapshot = {"window": {}, "diagnose": f"(could not run: {exc})"}
+        signal = self._gathered.done
+
+        def gather() -> None:
+            try:
+                text = report.build_report(include_settings=True, snapshot=snapshot)
+            except Exception as exc:  # noqa: BLE001 - the preview must never stop the dialog
+                text = f"(The report could not be built: {type(exc).__name__}: {exc})"
+            try:
+                signal.emit(text)
+            except RuntimeError:  # (the window was closed meanwhile)
+                pass
+
+        self._thread = threading.Thread(target=gather, name="sluice-report", daemon=True)
+        self._thread.start()
+
+    def wait(self, timeout: float = 60.0) -> None:
+        """Until the details are gathered (Save and Copy are off until then; tests call this)."""
+        thread = self._thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout)
+        if not self.body:
+            from PySide6.QtCore import QCoreApplication
+
+            QCoreApplication.processEvents()
+
+    def _got(self, text: str) -> None:
+        self.body = text
+        self.show_body()
+        self._ready(True)
+
+    def show_body(self) -> None:
+        if self.body:
+            self.preview.setPlainText(self._shown_body())
+
+    def _ready(self, ready: bool) -> None:
+        for button in (self.save_button, self.copy_button, self.again_button):
+            button.setEnabled(ready)
+        self.save_button.setToolTip("Save the report as a text file" if ready else "Gathering the details…")
 
     # ------------------------------------------------------------------ keeping it
     def save(self) -> None:

@@ -96,6 +96,17 @@ class FitLabel(QLabel):
         p.end()
 
 
+def _empty(layout) -> None:
+    """Take every item out of a layout (and the layouts inside it) without deleting the widgets."""
+    while layout.count():
+        item = layout.takeAt(0)
+        inner = item.layout()
+        if inner is not None:
+            _empty(inner)
+            inner.setParent(None)
+            inner.deleteLater()
+
+
 def _label(text: str, *, font=None, color: str = hud.TEXT, wrap: bool = False, shrink: bool = False) -> QLabel:
     label = ElideLabel(text) if shrink else QLabel(text)
     label.setProperty("hudfont", font)
@@ -465,7 +476,11 @@ class MicRing(QPushButton):
         self.history = self.history[1:] + [0.0 if self.muted else self.level]
         self.update()
 
-    def paintEvent(self, _event) -> None:  # noqa: N802
+    def paintEvent(self, event) -> None:  # noqa: N802
+        with hud.unscaled():  # 0.15.0-beta.7: "LIVE" fits the ring at any Text size
+            self._paint(event)
+
+    def _paint(self, _event) -> None:  # noqa: N802
         import math
 
         p = QPainter(self)
@@ -826,7 +841,9 @@ class YouBand(QWidget):
         text = QVBoxLayout()
         text.setSpacing(6)
         text.addStretch(1)
-        self.mic_line = _label("MICROPHONE", font=hud.mono_font(10.5, 500), color=hud.DIM, shrink=True)
+        self.mic_line = _label(
+            "MICROPHONE", font=hud.mono_font(10.5, 500), color=hud.DIM, wrap=True
+        )  # (0.15.0-beta.7: wraps: at Larger text it was cut off)
         self.mic_title = FitLabel("LIVE ON STREAM")  # 0.15.0-beta.6: drawn smaller in a narrow window
         self.mic_title.setProperty("hudfont", hud.hud_font(26, 700, 8))
         self.mic_title.setStyleSheet(_css(hud.hud_font(26, 700, 8), hud.TEXT))
@@ -1135,6 +1152,8 @@ class ChannelCard(hud.Panel):
             column = QVBoxLayout()
             column.setSpacing(6)
             dial = Dial(mix.label, hud.mix_color(mix.id), size=size)
+            if mix.id == MONITOR:
+                dial.mute_color = CALM_MUTE
             dial.changed.connect(partial(self._on_level, mix.id))
             column.addWidget(dial, 0, Qt.AlignmentFlag.AlignHCenter)
             mute = hud.HudButton("Mute", hud.mix_tone(mix.id), checkable=True, height=26)
@@ -1401,7 +1420,9 @@ class ChannelCard(hud.Panel):
             mute = self.mutes[mix_id]
             mute.setChecked(bool(self.channel.mutes.get(mix_id)))
             mute.setText("Muted" if mute.isChecked() else "Mute")
-            mute.tone = "danger" if mute.isChecked() else hud.mix_tone(mix_id)  # 0.15.0-beta.6: a muted mix is red
+            # 0.15.0-beta.7: red only when it takes this channel off your stream (Broadcast, a recording); a Listen mute is the
+            # usual filled blue (the Mic's Listen is muted by default: beta.6 made every new setup look alarming)
+            mute.tone = "danger" if (mute.isChecked() and mix_id != MONITOR) else hud.mix_tone(mix_id)
             mute.update()
             label = self.engine.mixer.mix(mix_id).label
             mute.setToolTip(f"{'Unmute' if mute.isChecked() else 'Mute'} {self.channel.label} in {label}")
@@ -1430,6 +1451,7 @@ class ChannelCard(hud.Panel):
             self.update()
 
 
+CALM_MUTE = "#5d6878"  # 0.15.0-beta.7: a muted Listen dial's ring (grey: only a mute that leaves your stream is red)
 LIT_HOLD = 0.6  # seconds a card stays lit after its sound stops (so speech does not flicker it)
 MASTER_W = 300  # 0.15.0-beta.6: Headphones and Stream, each with where it goes (it was 236: one dial and two buttons a mix)
 
@@ -1458,67 +1480,74 @@ class MasterCard(hud.Panel):
         self.listen_device = None
         self.copy_button = None
         self.hear_button = None
+        self.parts: dict = {}
+        self.mode = ""
         outer = QVBoxLayout(self)
         outer.setContentsMargins(14, 14, 14, 14)
         outer.setSpacing(10)
         mixes = self.engine.mixer.mixes
-        size = 128 if len(mixes) <= 2 else 96
         for mix in mixes:
             block = hud.Panel(hud.mix_color(mix.id), edge=hud.EDGE)
             box = QVBoxLayout(block)
             box.setContentsMargins(14, 12, 14, 12)
             box.setSpacing(7)
-            head = QHBoxLayout()
-            title = {MONITOR: "HEADPHONES", STREAM: "STREAM"}.get(mix.id, mix.label.upper())
-            head.addWidget(_label(title, font=hud.hud_font(15, 600, 8)))
-            head.addStretch(1)
+            title = _label(
+                {MONITOR: "HEADPHONES", STREAM: "STREAM"}.get(mix.id, mix.label.upper()), font=hud.hud_font(15, 600, 8)
+            )
             tag_color = {MONITOR: hud.LISTEN_TEXT, STREAM: hud.CAST_TEXT}.get(mix.id, hud.RECORD_TEXT)
-            head.addWidget(_label(f"{mix.label.upper()} MIX", font=hud.mono_font(10, 600), color=tag_color))
-            box.addLayout(head)
+            tag = _label(f"{mix.label.upper()} MIX", font=hud.mono_font(10, 600), color=tag_color)
             if mix.id == MONITOR:
                 where = hud.HudButton("Default output ▾", "listen", height=28)
                 where.setFont(hud.mono_font(10.5, 500))
                 where.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
                 where.clicked.connect(self._listen_menu)
-                box.addWidget(where)
                 self.listen_device = where
                 self.dests[mix.id] = where
+                dest_parts = [where]
             else:
-                line = QHBoxLayout()
-                line.setSpacing(8)
                 dest = _label("", font=hud.text_font(12), color=hud.TEXT2, shrink=True)
-                line.addWidget(dest, 1)
                 copy = hud.HudButton("Copy", hud.mix_tone(mix.id), height=24)
                 copy.clicked.connect(lambda _c=False, mix_id=mix.id: self._copy_name(mix_id))
-                line.addWidget(copy)
-                box.addLayout(line)
                 self.dests[mix.id] = dest
                 self.copy_buttons[mix.id] = copy
                 if mix.id == STREAM:
                     self.copy_button = copy
-            dial = Dial(mix.label, hud.mix_color(mix.id), size=size, big=True)
+                dest_parts = [dest, copy]
+            dial = Dial(mix.label, hud.mix_color(mix.id), size=128, big=True)
+            dial.caption_optional = True
+            if mix.id == MONITOR:
+                dial.mute_color = CALM_MUTE
             dial.changed.connect(partial(self._on_level, mix.id))
-            box.addWidget(dial, 0, Qt.AlignmentFlag.AlignHCenter)
-            state = _label("", font=hud.mono_font(10.5, 700))
-            box.addWidget(state, 0, Qt.AlignmentFlag.AlignHCenter)
-            muted_line = _label("", font=hud.hud_font(10.5, 700, 10), color=hud.MUTE)
+            state = _label("", font=hud.mono_font(10.5, 700), shrink=True)
+            muted_line = _label("", font=hud.hud_font(10.5, 700, 10), color=hud.MUTE, shrink=True)
             muted_line.hide()
-            box.addWidget(muted_line, 0, Qt.AlignmentFlag.AlignHCenter)
             keys = {MONITOR: "Ctrl+Shift+L", STREAM: "Ctrl+Shift+B"}.get(mix.id, "")
             mute = hud.HudButton("Mute", hud.mix_tone(mix.id), checkable=True, height=30)
             mute.setAccessibleName(f"Mute {mix.label}")
             mute.setToolTip(f"Mute {mix.label}" + (f" ({keys})" if keys else ""))
             mute.clicked.connect(lambda _c=False, mix_id=mix.id, b=mute: self._on_mute(mix_id, b.isChecked()))
-            box.addWidget(mute)
+            hear = None
             if mix.id == MONITOR:
                 hear = hud.HudButton("Hear my stream", "cast", checkable=True, height=30)
+                hear.setAccessibleName("Hear my stream")
                 hear.setToolTip(
-                    "Play the Broadcast mix in your headphones, so you hear exactly what your audience hears (Ctrl+H)"
+                    "Hear my stream: play the Broadcast mix in your headphones, so you hear exactly what your audience hears "
+                    "(Ctrl+H)"
                 )
                 hear.clicked.connect(lambda _c=False: self.window_.toggle_hear_broadcast())
-                box.addWidget(hear)
                 self.hear_button = hear
             outer.addWidget(block)
+            self.parts[mix.id] = {
+                "box": box,
+                "title": title,
+                "tag": tag,
+                "dest": dest_parts,
+                "dial": dial,
+                "state": state,
+                "muted": muted_line,
+                "mute": mute,
+                "hear": hear,
+            }
             self.dials[mix.id] = dial
             self.mutes[mix.id] = mute
             self.blocks[mix.id] = block
@@ -1527,7 +1556,114 @@ class MasterCard(hud.Panel):
             self.watches[mix.id] = health.LevelWatch()
             self.level_states[mix.id] = "ok"
         outer.addStretch(1)
+        self.arrange("tall" if len(mixes) <= 2 else "medium", 128 if len(mixes) <= 2 else 100)
         self.sync()
+
+    # ---------------------------------------------------------------- 0.15.0-beta.7: fitting the window's height
+    # (layout, dial size), roomiest first
+    MODES = (("tall", 128), ("medium", 112), ("medium", 100), ("medium", 88), ("medium", 80), ("compact", 96), ("compact", 80))
+
+    def arrange(self, mode: str, size: int = 0) -> None:
+        """Lay each block out for ``mode``: "tall" (a 128 px dial, a row each), "medium" (a 100 px dial, Mute and Hear side by
+        side) or "compact" (an 80 px dial beside its controls). beta.6 had only the tall one, 673 px high: in an 860 px window
+        the Stream block was below the edge, and at 1000x680 out of sight."""
+        size = size or {"tall": 128, "medium": 100, "compact": 80}[mode]
+        if (mode, size) == (self.mode, getattr(self, "dial_size", 0)):
+            return
+        self.mode, self.dial_size = mode, size
+        tall = mode == "tall"
+        for mix_id, part in self.parts.items():
+            part["dial"].set_size(size)
+            part["dial"].caption_optional = size < 120  # (a small dial: the block's title names the mix)
+            part["mute"].setFixedHeight(30 if tall else 26)
+            if part["hear"] is not None:
+                part["hear"].setFixedHeight(30 if tall else 26)
+            for widget in part["dest"]:
+                if isinstance(widget, QPushButton):
+                    widget.setFixedHeight(
+                        (28 if widget is self.listen_device else 24) if tall else 24 if widget is self.listen_device else 22
+                    )
+            if mode == getattr(self, "_laid_out", ""):
+                continue
+            box = part["box"]
+            _empty(box)
+            hear = part["hear"]
+            buttons = QHBoxLayout()
+            buttons.setSpacing(8)
+            buttons.addWidget(part["mute"], 1)
+            if hear is not None:
+                buttons.addWidget(hear, 1)
+            dest = QHBoxLayout()
+            dest.setSpacing(8)
+            for i, widget in enumerate(part["dest"]):
+                dest.addWidget(widget, 1 if i == 0 else 0)
+            if mode == "compact":
+                part["tag"].hide()
+                box.setSpacing(5)
+                box.setContentsMargins(10, 8, 10, 8)
+                row = QHBoxLayout()
+                row.setSpacing(8)
+                row.addWidget(part["dial"], 0, Qt.AlignmentFlag.AlignVCenter)
+                side = QVBoxLayout()
+                side.setSpacing(4)
+                side.addWidget(part["title"])
+                side.addLayout(dest)
+                side.addWidget(part["state"])
+                side.addWidget(part["muted"])
+                side.addLayout(buttons)
+                row.addLayout(side, 1)
+                box.addLayout(row)
+                continue
+            part["tag"].show()
+            box.setSpacing(7 if mode == "tall" else 3)
+            box.setContentsMargins(14, 12, 14, 12) if mode == "tall" else box.setContentsMargins(12, 8, 12, 8)
+            head = QHBoxLayout()
+            head.addWidget(part["title"])
+            head.addStretch(1)
+            head.addWidget(part["tag"])
+            box.addLayout(head)
+            box.addLayout(dest)
+            box.addWidget(part["dial"], 0, Qt.AlignmentFlag.AlignHCenter)
+            box.addWidget(part["state"], 0, Qt.AlignmentFlag.AlignHCenter)
+            box.addWidget(part["muted"], 0, Qt.AlignmentFlag.AlignHCenter)
+            if mode == "tall":
+                box.addWidget(part["mute"])
+                if hear is not None:
+                    box.addWidget(hear)
+            else:
+                box.addLayout(buttons)
+        self._laid_out = mode
+        self.sync_hear()
+        for part in self.parts.values():
+            part["box"].invalidate()
+            part["box"].activate()
+            part["box"].parentWidget().updateGeometry()
+        self.layout().invalidate()
+        self.layout().activate()
+        self.updateGeometry()
+
+    def fit(self, height: int) -> None:
+        """Take the roomiest layout that fits ``height`` (the column's visible height); the smallest one otherwise (the column
+        scrolls then)."""
+        modes = self.MODES if len(self.parts) <= 2 else self.MODES[2:]
+        for mode, size in modes:
+            self.arrange(mode, size)
+            if self.sizeHint().height() <= height:
+                return
+        self.arrange(*modes[-1])
+
+    def sync_hear(self) -> None:
+        hear = self.hear_button
+        if hear is None:
+            return
+        on = self.engine.hear_broadcast
+        hear.setChecked(on)
+        if self.mode == "compact":
+            hear.setText("Hearing" if on else "Hear")
+        elif self.mode == "medium":
+            hear.setText("Hearing" if on else "Hear stream")
+        else:
+            hear.setText("Hearing my stream" if on else "Hear my stream")
 
     def _on_level(self, mix_id: str, db: float) -> None:
         self.engine.set_master(mix_id, db)
@@ -1610,7 +1746,8 @@ class MasterCard(hud.Panel):
             mute = self.mutes[mix.id]
             mute.setChecked(bool(mix.mute))
             mute.setText("Muted" if mix.mute else "Mute")
-            mute.tone = "danger" if mix.mute else hud.mix_tone(mix.id)
+            loud = mix.id != MONITOR  # 0.15.0-beta.7: muting Headphones is not an alarm; muting the stream is
+            mute.tone = "danger" if (mix.mute and loud) else hud.mix_tone(mix.id)
             mute.update()
             dest = self.dests[mix.id]
             if mix.id == MONITOR:
@@ -1634,17 +1771,16 @@ class MasterCard(hud.Panel):
                     else f"{mix.label.upper()} MUTED"
                 )
                 line.show()
+                _recolor(line, hud.MUTE if loud else hud.LISTEN_TEXT)
                 self.states[mix.id].hide()
-                block.edge = hud.MUTE
+                block.edge = hud.MUTE if loud else hud.LISTEN
             else:
                 line.hide()
                 self.states[mix.id].show()
                 block.edge = hud.EDGE
                 self._show_level(mix.id, self.level_states.get(mix.id, "ok"), force=True)
             block.update()
-        if self.hear_button is not None:
-            self.hear_button.setChecked(engine.hear_broadcast)
-            self.hear_button.setText("Hearing my stream" if engine.hear_broadcast else "Hear my stream")
+        self.sync_hear()
 
     def _show_level(self, mix_id: str, state: str, force: bool = False) -> None:
         if not force and self.level_states.get(mix_id) == state:
@@ -1869,6 +2005,7 @@ class ConsoleView(_Floor):
         self.master_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.master_scroll.setStyleSheet("QScrollArea { background: transparent; }")
         self.master_scroll.setFixedWidth(MASTER_W + 12)
+        self.master_scroll.viewport().installEventFilter(self)  # 0.15.0-beta.7: its height picks the blocks' layout
         body.addWidget(self.master_scroll)
         outer.addLayout(body, 1)
 
@@ -1901,6 +2038,18 @@ class ConsoleView(_Floor):
         super().resizeEvent(event)
         if self.cards and self.columns_for(self.width()) != getattr(self, "_columns", 0):
             self._place()
+        self.fit_master()
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.Resize and watched is self.master_scroll.viewport():
+            self.fit_master()
+        return super().eventFilter(watched, event)
+
+    def fit_master(self) -> None:
+        """0.15.0-beta.7: the Headphones and Stream blocks take the layout that fits the column's height."""
+        master = getattr(self, "master", None)
+        if master is not None and self.master_scroll.viewport().height() > 50:
+            master.fit(self.master_scroll.viewport().height())
 
     # ---------------------------------------------------------------- which mixes
     def shown_mixes(self) -> list:
@@ -1938,6 +2087,7 @@ class ConsoleView(_Floor):
         self.cards = [ChannelCard(self, strip, i + 1) for i, strip in enumerate(strips)]
         self.master = MasterCard(self)
         self.master_scroll.setWidget(self.master)
+        self.fit_master()
         self.add_card = AddCard(self)
         self._place()
         self.you.rebuild_chain()

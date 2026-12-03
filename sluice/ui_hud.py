@@ -141,6 +141,20 @@ def set_text_size(key: str) -> None:
     TEXT_SCALE = TEXT_SIZES.get(key, 1.0)
 
 
+class unscaled:  # noqa: N801 - used as ``with hud.unscaled():``
+    """0.15.0-beta.7: text drawn inside a fixed space (a dial's ring) at its normal size, whatever Text size says."""
+
+    def __enter__(self):
+        global TEXT_SCALE
+        self._was, TEXT_SCALE = TEXT_SCALE, 1.0
+        return self
+
+    def __exit__(self, *_exc) -> bool:
+        global TEXT_SCALE
+        TEXT_SCALE = self._was
+        return False
+
+
 def _px(pixels: float) -> int:
     return max(1, round(pixels * TEXT_SCALE))
 

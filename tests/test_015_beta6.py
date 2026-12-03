@@ -98,12 +98,15 @@ def test_the_level_light_says_ok_limiting_or_too_loud():
         w.push(0.4, i * 0.05)
     assert w.state(True, 1.5) == "ok"
     w.push(0.9, 1.55)
-    assert w.state(True, 1.55) == "limit"
+    assert w.state(True, 1.55) == "ok"  # (0.15.0-beta.7: one stray peak is not limiting)
+    w.push(0.9, 1.57)
+    assert w.state(True, 1.57) == "limit"
     for i in range(60):
         w.push(0.9, 1.6 + i * 0.05)
     assert w.state(True, 4.6) == "loud"
     w2 = health.LevelWatch()
     w2.push(1.0, 0.0)
+    w2.push(1.0, 0.05)
     assert w2.state(False, 0.1) == "loud" and w2.state(True, 0.1) == "limit"
 
 
@@ -161,7 +164,7 @@ def test_master_is_headphones_and_stream_with_a_light_each(win, engine, qapp):
     engine.set_master_mute(STREAM, True)
     master.sync()
     assert master.muted_lines[STREAM].text() == "STREAM MUTED · NOTHING GOES OUT" and master.blocks[STREAM].edge == hud.MUTE
-    assert master.mutes[STREAM].tone == "danger"
+    assert master.mutes[STREAM].tone == "danger"  # (muting the stream is red; muting Headphones is not: beta.7)
     engine.set_master_mute(STREAM, False)
 
 
