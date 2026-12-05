@@ -543,6 +543,7 @@ def test_closed_windows_and_menus_do_not_pile_up(win, qapp, monkeypatch):
     """beta.1: each opening of a channel's menu, and each Listen / Both switch, left widgets behind."""
     from PySide6.QtWidgets import QApplication
 
+    earlier = [w for w in QApplication.topLevelWidgets() if w is not win]  # other tests' windows: not counted
     card = win.console.cards[0]
     card.strip.menu.exec = lambda *_a, **_k: None  # (the menu is not opened on the test screen)
     for _ in range(2):
@@ -550,7 +551,7 @@ def test_closed_windows_and_menus_do_not_pile_up(win, qapp, monkeypatch):
         win.set_focus_mix("monitor")
         win.set_focus_mix("both")
     flush(qapp)
-    before = len(QApplication.allWidgets())
+    before = widgets_of_this_test(qapp, earlier)
     for _ in range(3):
         card = win.console.cards[0]
         card.strip.menu.exec = lambda *_a, **_k: None
@@ -558,7 +559,19 @@ def test_closed_windows_and_menus_do_not_pile_up(win, qapp, monkeypatch):
         win.set_focus_mix("monitor")
         win.set_focus_mix("both")
         flush(qapp)
-    assert len(QApplication.allWidgets()) == before
+    assert widgets_of_this_test(qapp, earlier) == before
+
+
+def widgets_of_this_test(qapp, earlier) -> int:
+    """The widgets alive that this test made: every top-level widget (with everything inside it) that was not there when
+    the test started. (0.15.0-beta.10: the test counted every widget in the program, so widgets that earlier tests left
+    for Python's garbage collector, deleted whenever it ran, made the count fall in the middle: 1369 against 1496.)"""
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    flush(qapp)
+    known = {id(w) for w in earlier}
+    tops = [w for w in QApplication.topLevelWidgets() if id(w) not in known]
+    return sum(1 + len(w.findChildren(QWidget)) for w in tops)
 
 
 def test_desktop_widgets_follow_the_console_even_with_an_old_widget_look_saved(win):

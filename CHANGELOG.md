@@ -92,7 +92,12 @@ channels one by one).
 - **The rust job ran out of time** (Rust checks, then all the tests twice: with the engine and without). Nothing hung: a
   full garbage collection after every test took 99 of the run's 233 seconds, walking every object the run holds. The
   tests now collect only when memory has grown by 256 MB since the last collection, and set aside the objects every test
-  shares; a run takes about half as long (126 s here) and peaks at 0.7 GB (0.54 GB before). No test changed.
+  shares; a run takes about half as long (126 s here) and peaks at 0.7 GB (0.54 GB before).
+- **One test counted every widget in the program** (the one that checks closed menus and windows do not pile up). With
+  the collection after every test gone, widgets earlier tests had left behind were collected in the middle of it, and
+  the count fell (1369 against 1496 on GitHub). It now counts only the widgets it made itself, and still fails when a menu
+  or a widget inside the window is left behind (checked by leaking one of each). Every test also passed with Python
+  collecting very often and with it not collecting at all, so no other test depends on when it does.
 - Tests changed on purpose for the update pill: the House Standard test now checks that the pill sits beside the version,
   before the gap (it checked that it was last, at the far right); two menu tests have the menu's new words ("at start and
   every hour").
