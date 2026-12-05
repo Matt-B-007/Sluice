@@ -1,5 +1,66 @@
 # Changelog
 
+## 0.15.0-beta.9
+A second look, two things for OBS, and three fixes from a look at beta.8 at the tester's window size.
+
+**New: the Clean look**
+- *Settings › Appearance › Look* (also *Window › Look*, and a fourth question on the welcome screen): **Console**, the look
+  Sluice has had since 0.14, or **Clean**. It is shown at once; nothing restarts. An existing set-up keeps Console.
+- Clean does exactly what Console does, drawn more quietly:
+  - rounded panels with neutral outlines (an outline is coloured only by an alarm: a muted stream, a warning); each
+    channel's colour is in its badge, drawn as a small app icon;
+  - words as a sentence in one typeface ("Live on stream"), channel and effect names as you wrote them;
+  - round icon buttons under each dial for the mutes (their names are in the tooltip and for screen readers);
+  - dials with the level as a smooth arc and the sound right now as a brighter inner arc with a soft fill (red where it
+    clips, amber past 100%, two arcs for stereo);
+  - the voice chain as boxes with each effect's name, On or Off and a switch (the graphs stay in the Effects window);
+  - capsule buttons, the Show choice as one track with a raised pill, and Headphones and Stream as two cards of their own.
+- **Glass** (*Appearance › Glass*, 0 to 100%): at 0% the panels are solid. Higher shows a background behind the window's
+  content, frosted under every panel. Sluice draws the background and the blur itself, so it is the same on KDE, GNOME,
+  Wayland and X11. A dark tint stays behind the words at every strength (white text keeps 4.5:1 or better at 100%).
+- **Background** (*Appearance › Background*): **Aurora** (the default), **Midnight**, **Graphite**, or **your own picture**,
+  which Sluice darkens and softens (the file is not changed). Sluice's own are quiet on purpose: none uses the blue, orange,
+  red or green that mean something on the dials, and their colour changes slowly, so every card sits on about the same shade.
+- The dial readouts belong to the Console look; Appearance says so when Clean is chosen. The accent colour, text size,
+  smoothness and Reduce effects work in both.
+
+**New: OBS's own sound**
+- **Set up your apps › OBS › Hear OBS's music and sounds.** Music or sounds added as a source in OBS (a start page, alerts)
+  reach your stream inside OBS, but you do not hear them. The card now says how: the source's Audio Monitoring to *Monitor
+  and Output*, OBS's Monitoring Device on *Default*, and the Listen dial of OBS's channel in Sluice, with live checks (OBS
+  is playing; it has a channel; that channel is not in Broadcast; you can hear it) and a button for each thing that is not
+  right.
+- **Give OBS a channel**: OBS's own sound goes on a channel named OBS, **muted in Broadcast** from the start (OBS has that
+  sound already: in Broadcast, a stream that records Sluice: Broadcast gets it twice, and Hear my stream plays it to you
+  twice). The same when you drag OBS onto "new channel".
+- **Needs a look** says so when a channel OBS plays into is in Broadcast, with **Mute in Broadcast** (and Undo in the list
+  of changes) or Ignore.
+
+**Fixed**
+- **An empty box under Stream.** The Headphones and Stream column reached the bottom of the window whatever was in it; at
+  1680×960 that left an empty box about 100 px high. The column ends just below Stream.
+- **A muted Listen looked switched on**: a solid blue "MUTED" (the Mic card always has one, so that you do not hear
+  yourself). It is dark with blue words now, in both looks, on the cards and on Headphones. Only a mute that takes something
+  off your stream is red.
+- **Chat's card looked like an alarm.** The colour the fifth channel gets (Chat, in the usual set-up) was a pink-red, close
+  to the red of a muted stream. It is lime; a channel saved with the old colour gets the new one. Colours you chose are kept.
+- **Welcome screen**: with a fourth question the card can be taller than the window; the two-line hints under "How should
+  Sluice run?" keep both their lines (they were cut through the middle) and the card scrolls.
+
+**Changed**
+- The report says which look is in use (and how much glass over which background).
+- README: Appearance (both looks, Glass, Background) and Setting up your apps (hearing OBS's music).
+
+**Tests**
+- New: tests/test_015_beta9.py (the looks' settings and their saving; capitals as a sentence; quiet backgrounds and white
+  text on the clearest glass; no channel colour near the mute red, and the old one replaced; the column ends below Stream;
+  a muted Listen is calm and a muted Broadcast red in both looks; the Clean look shown at once and back; it fits the smallest
+  window and nothing moves on a mute; glass, strength 0 solid, dialogs solid; your own picture darkened, a bad file; Settings
+  and the welcome screen; the Clean dial; the report; OBS's channel, the fix with Undo and Ignore, the card's new part).
+- Changed, because the menus changed on purpose: test_ui_smoke expects *Look* and *Background (Clean look)* in the Window
+  menu.
+- tests/conftest.py puts the Console look back after each test (the look is kept by the program as a whole).
+
 ## 0.15.0-beta.8
 From a beta tester's report on beta.7 and their questions.
 

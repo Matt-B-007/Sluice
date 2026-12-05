@@ -550,6 +550,8 @@ def test_menu_bar_has_the_usual_menus_in_the_usual_order(ui):
         "Show levels as",
         "Text size",  # 0.15.0-beta.6
         "Appearance",
+        "Look",  # 0.15.0-beta.9: Console or Clean
+        "Background (Clean look)",
         "Accent colour",
         "Dial readout…",
         "Smoothness",  # 0.14.0-beta.3

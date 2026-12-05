@@ -115,6 +115,27 @@ def qapp():
     return app
 
 
+@pytest.fixture(autouse=True)
+def _console_look_after_each_test():
+    """0.15.0-beta.9: the look is kept by the program as a whole (sluice.looks), so a test that chose the Clean look puts the
+    Console look back for the tests after it."""
+    yield
+    import sys
+
+    from sluice import looks
+
+    if (looks.look(), looks.glass(), looks.wallpaper(), looks.picture()) != (
+        looks.DEFAULT_LOOK,
+        0.0,
+        looks.DEFAULT_WALLPAPER,
+        "",
+    ):
+        looks.set_look(looks.DEFAULT_LOOK, looks.DEFAULT_GLASS, looks.DEFAULT_WALLPAPER, "")
+    hud = sys.modules.get("sluice.ui_hud")
+    if hud is not None and hud.CLEAN:
+        hud.apply_look()
+
+
 @pytest.fixture
 def clap_room():
     """A function ``clap_room(rt60, noise_db, seed=0)``: four seconds of microphone signal (2, n) with one clap in a

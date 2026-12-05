@@ -382,6 +382,8 @@ class Dial(QWidget):
             self._paint(event)
 
     def _paint(self, _event) -> None:
+        if hud.CLEAN:  # 0.15.0-beta.9
+            return self._paint_clean()
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         side = min(self.width(), self.height())
@@ -446,3 +448,92 @@ class Dial(QWidget):
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawEllipse(c, 60 * k - 1, 60 * k - 1)
         p.end()
+
+
+def _paint_clean(self) -> None:
+    """0.15.0-beta.9, the Clean look's dial: a thin track, the level as a smooth arc with a dot (past 100% in amber), the sound
+    right now as a brighter inner arc (red where it clips; two arcs for stereo) and a soft fill that grows with it; the
+    percent large, the dB and the mix's name small. The dial readouts belong to the Console look."""
+    p = QPainter(self)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    side = min(self.width(), self.height())
+    k = side / 120.0
+    c = QPointF(self.width() / 2, self.height() / 2)
+    color = self.mute_color if self.muted else self.color
+    round_cap = Qt.PenCapStyle.RoundCap
+    solid = Qt.PenStyle.SolidLine
+
+    def arc(radius: float, start: float, end: float, pen: QPen) -> None:
+        """An arc from ``start`` to ``end`` (0 to 1 around the dial)."""
+        box = QRectF(c.x() - radius, c.y() - radius, 2 * radius, 2 * radius)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawArc(box, int((-135 - 270 * start) * 16), int(-270 * (end - start) * 16))
+
+    r = 48 * k
+    arc(r, 0.0, 1.0, QPen(QColor(hud.SEG_OFF), 6 * k, solid, round_cap))
+    pos = hud.db_to_pos(self.db)
+    if pos > 0.001:
+        arc(r, 0.0, pos, QPen(hud.qcolor(color, 0.75 if self.muted else 1.0), 6 * k, solid, round_cap))
+        if pos > hud.NORMAL_AT + 0.002 and not self.muted:  # the boost past 100% in amber
+            arc(r, hud.NORMAL_AT, pos, QPen(QColor(hud.WARN), 6 * k, solid, round_cap))
+    # the sound right now
+    levels = [self.live, self.live2] if self.stereo else [self.live]
+    loudest = 0.0 if self.muted else max(0.0, min(1.0, max(levels)))
+    if loudest > 0.01:
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(hud.qcolor(color, 0.05 + 0.14 * loudest))
+        p.drawEllipse(c, (33 if self.stereo else 37) * k, (33 if self.stereo else 37) * k)
+        zero = hud.db_to_pos(0.0)
+        width = (2.6 if self.stereo else 4) * k
+        for index, level in enumerate(levels):
+            level = max(0.0, min(1.0, level))
+            if level <= 0.01:
+                continue
+            radius = (41.5 - 4.2 * index if self.stereo else 41) * k
+            arc(radius, 0.0, min(level, zero), QPen(hud.qcolor(color, 0.95), width, solid, round_cap))
+            if level > zero:  # over 0 dB: it clips
+                arc(radius, zero, level, QPen(QColor(hud.MUTE), width, solid, round_cap))
+        if self.peak > 0.02:  # the highest it has just been
+            a = math.radians(135 + 270 * max(0.0, min(1.0, self.peak)))
+            p.setPen(QPen(QColor(hud.TEXT), 1.6 * k, solid, round_cap))
+            p.drawLine(
+                QPointF(c.x() + 39 * k * math.cos(a), c.y() + 39 * k * math.sin(a)),
+                QPointF(c.x() + 43 * k * math.cos(a), c.y() + 43 * k * math.sin(a)),
+            )
+    # the 100% mark
+    a = math.radians(135 + 270 * hud.NORMAL_AT)
+    p.setPen(QPen(QColor(hud.DIM), 1.5 * k))
+    p.drawLine(
+        QPointF(c.x() + 53 * k * math.cos(a), c.y() + 53 * k * math.sin(a)),
+        QPointF(c.x() + 57 * k * math.cos(a), c.y() + 57 * k * math.sin(a)),
+    )
+    # the dot where it is set
+    a = math.radians(135 + 270 * pos)
+    dot = QPointF(c.x() + r * math.cos(a), c.y() + r * math.sin(a))
+    p.setPen(QPen(QColor(24, 26, 34), 2 * k))
+    p.setBrush(QColor(hud.TEXT))
+    p.drawEllipse(dot, 5.5 * k, 5.5 * k)
+    big, unit = hud.level_parts(self.db)
+    centre = int(Qt.AlignmentFlag.AlignCenter)
+    p.setFont(hud.text_font((13 if self.muted else 21 if self.big else 19) * k, 600))
+    p.setPen(QColor((hud.TEXT2 if self.mute_color != hud.MUTE else hud.MUTE_TEXT) if self.muted else hud.TEXT))
+    p.drawText(QRectF(c.x() - 44 * k, c.y() - 16 * k, 88 * k, 26 * k), centre, "Muted" if self.muted else hud.case(big))
+    small = hud.text_font(max(UNIT_MIN_PX, 8.5 * k), 500)
+    p.setFont(small)
+    p.setPen(QColor(hud.DIM))
+    if not self.muted and unit:
+        p.drawText(QRectF(c.x() - 40 * k, c.y() + 9 * k, 80 * k, 14 * k), centre, hud.case(unit))
+    caption = self.caption[:1].upper() + self.caption[1:].lower()
+    room = 62 * k  # (the opening at the bottom of the ring)
+    if QFontMetricsF(small).horizontalAdvance(caption) <= room or not self.caption_optional:
+        caption = QFontMetricsF(small).elidedText(caption, Qt.TextElideMode.ElideRight, room)
+        p.drawText(QRectF(c.x() - 40 * k, c.y() + 34 * k, 80 * k, 14 * k), centre, caption)
+    if self.hasFocus():
+        p.setPen(QPen(QColor(hud.TEXT), 1, Qt.PenStyle.DotLine))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(c, 60 * k - 1, 60 * k - 1)
+    p.end()
+
+
+Dial._paint_clean = _paint_clean

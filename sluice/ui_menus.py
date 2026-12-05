@@ -11,12 +11,13 @@ from __future__ import annotations
 
 import logging
 from functools import partial
+from pathlib import Path
 
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import QDialog, QLabel, QMenu, QMessageBox, QWidgetAction
 
-from . import ui_dialog
+from . import looks, ui_dialog
 
 from .model import BUFFER_CHOICES, MONITOR, STREAM
 from .ui_base import DISCORD_URL, PROJECT_URL, default_size
@@ -198,6 +199,30 @@ class MenusMixin:
             self.text_size_actions[key] = action
         size_menu.aboutToShow.connect(self._refresh_view_menu)
         heading(view_menu, "Appearance")
+        # 0.15.0-beta.9: the look (Console or Clean) and, for Clean, the background under its glass
+        look_menu = view_menu.addMenu("&Look")
+        look_menu.setToolTipsVisible(True)
+        look_group = QActionGroup(self)
+        self.look_actions = {}
+        for key, text, tip in (
+            (looks.CONSOLE, "&Console", "Cut corners, capitals and glowing dials: the look Sluice has had since 0.14"),
+            (looks.CLEAN, "C&lean", "Rounded panels, plain type and round mute buttons; it can be glass (Settings › Appearance)"),
+        ):
+            action = self._action(look_menu, text, partial(self.set_look, key), checkable=True)
+            action.setToolTip(tip)
+            action.setActionGroup(look_group)
+            self.look_actions[key] = action
+        look_menu.aboutToShow.connect(self._refresh_view_menu)
+        wall_menu = view_menu.addMenu("&Background (Clean look)")
+        wall_group = QActionGroup(self)
+        self.wallpaper_actions = {}
+        for key in looks.WALLPAPER_KEYS:
+            slot = self.use_wallpaper_picture if key == looks.PICTURE else partial(self.set_wallpaper, key)
+            action = self._action(wall_menu, looks.WALLPAPER_NAMES[key], slot, checkable=True)
+            action.setActionGroup(wall_group)
+            self.wallpaper_actions[key] = action
+        self.choose_picture_action = self._action(wall_menu, "&Choose a picture\u2026", self.choose_wallpaper_picture)
+        wall_menu.aboutToShow.connect(self._refresh_view_menu)
         self.accent_menu = view_menu.addMenu("&Accent colour")
         accent_group = QActionGroup(self)
         self.accent_actions = {}
@@ -514,6 +539,13 @@ class MenusMixin:
             action.setChecked(key == self.engine.mixer.smoothness)
         for key, action in getattr(self, "accent_actions", {}).items():
             action.setChecked(self.engine.mixer.accent == key)
+        for key, action in getattr(self, "look_actions", {}).items():
+            action.setChecked(self.engine.mixer.look == key)
+        for key, action in getattr(self, "wallpaper_actions", {}).items():
+            action.setChecked(self.engine.mixer.wallpaper == key)
+            action.setEnabled(self.engine.mixer.look == looks.CLEAN)
+        if hasattr(self, "choose_picture_action"):
+            self.choose_picture_action.setEnabled(self.engine.mixer.look == looks.CLEAN)
 
     def _fill_widgets_menu(self) -> None:
         """Small windows to leave on the desktop: tick one to show it, untick to close it."""
@@ -675,6 +707,48 @@ class MenusMixin:
         self._refresh_update_menu()
 
     # ------------------------------------------------------------------ what the menu items do
+    def use_wallpaper_picture(self) -> None:
+        """0.15.0-beta.9: Background › My own picture: the picture chosen before; with none yet (or the file gone), ask for
+        one."""
+        from PySide6.QtGui import QImageReader
+
+        picture = self.engine.mixer.wallpaper_picture
+        if picture and Path(picture).is_file() and QImageReader(picture).canRead():
+            self.set_wallpaper(looks.PICTURE)
+            self._refresh_view_menu()
+            self._refresh_open_settings()
+        else:
+            self.choose_wallpaper_picture()
+
+    def choose_wallpaper_picture(self) -> None:
+        """0.15.0-beta.9: Background › Choose a picture: pick the file. Sluice darkens and softens it, so the dials and words
+        over it stay easy to read; the file itself is not changed. Cancelling keeps the background there was."""
+        from PySide6.QtGui import QImageReader
+        from PySide6.QtWidgets import QFileDialog
+
+        mixer = self.engine.mixer
+        start = str(Path(mixer.wallpaper_picture).parent) if mixer.wallpaper_picture else str(Path.home())
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Choose a background picture", start, "Pictures (*.png *.jpg *.jpeg *.webp *.bmp);;All files (*)"
+        )
+        if not path:
+            self._refresh_view_menu()  # (the tick goes back to the background in use)
+            self._refresh_open_settings()
+            return
+        if not QImageReader(path).canRead():
+            self.say("That file is not a picture Sluice can read. The background stays as it was.")
+            self._refresh_view_menu()
+            self._refresh_open_settings()
+            return
+        self.set_wallpaper(looks.PICTURE, path)
+        self._refresh_view_menu()
+        self._refresh_open_settings()
+
+    def _refresh_open_settings(self) -> None:
+        settings = getattr(self, "settings_window", None)
+        if settings is not None and settings.isVisible():
+            settings.refresh()
+
     def set_text_size(self, key: str) -> None:
         """0.15.0-beta.6: Settings › Appearance › Text size: every console font 100%, 115% or 130%, at once."""
         from . import ui_hud

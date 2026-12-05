@@ -30,9 +30,9 @@ class HudSlider(QWidget):
 
     changed = Signal(float)
 
-    def __init__(self, name: str, color: str = hud.CAST) -> None:
+    def __init__(self, name: str, color: Optional[str] = None) -> None:
         super().__init__()
-        self.name, self.color = name, color
+        self.name, self.color = name, color or hud.CAST
         self.db = 0.0
         self.live = 0.0
         self.muted = False
@@ -257,7 +257,7 @@ class TrayPopover(QWidget):
         for channel in self.engine.mixer.channels[:8]:
             row = QHBoxLayout()
             row.setSpacing(10)
-            name = _label(channel.label.upper(), font=hud.hud_font(11, 600, 12), shrink=True)
+            name = _label(hud.caps(channel.label), font=hud.hud_font(11, 600, 12), shrink=True)
             name.setFixedWidth(72)
             row.addWidget(name)
             link = _LinkMark()
@@ -330,7 +330,7 @@ class TrayPopover(QWidget):
         words = health.TITLES[state] + f" · {engine.crackles.total} CRACKLES" if hasattr(engine, "crackles") else ""
         warnings = list(getattr(engine, "raw_mic", {}) or {})
         if warnings and hasattr(engine, "warning_brief"):
-            words = "▲ " + engine.warning_brief(warnings[0])[0].upper()
+            words = "▲ " + hud.caps(engine.warning_brief(warnings[0])[0])
         self.health.setText(words)
 
     def _tick(self) -> None:

@@ -169,6 +169,8 @@ class AppSetupPage(QWidget):
                 if check.button:
                     row.addWidget(self._button(*check.button))
                 box.addLayout(row)
+        for section in getattr(card, "sections", []):  # 0.15.0-beta.9: a further part (OBS: hearing its music and sounds)
+            box.addWidget(self._section(section))
         if card.switch and hasattr(self.window_, card.switch) and not (card.modes and mode != app_setup.OBS_ONE):
             # (OBS's switch is about one source: it is shown with those steps only)
             holder = QFrame()
@@ -179,6 +181,42 @@ class AppSetupPage(QWidget):
             self.settings._bind(inner, getattr(self.window_, card.switch))
             self._bound += self.settings.bound[before:]
             box.addWidget(holder)
+        return frame
+
+    def _section(self, section) -> QFrame:
+        frame = QFrame()
+        frame.setObjectName("setupsection")
+        frame.setAccessibleName(section.title)
+        box = QVBoxLayout(frame)
+        box.setContentsMargins(0, 8, 0, 0)
+        box.setSpacing(10)
+        box.addWidget(_label(section.title, "setuptitle"))
+        if section.intro:
+            box.addWidget(_label(section.intro, "rowhint"))
+        for number, (what, where) in enumerate(section.steps, 1):
+            row = QHBoxLayout()
+            row.setSpacing(12)
+            dot = QLabel(str(number))
+            dot.setObjectName("stepnum")
+            dot.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            dot.setFixedSize(24, 24)
+            row.addWidget(dot, 0, Qt.AlignmentFlag.AlignTop)
+            text = QVBoxLayout()
+            text.setSpacing(2)
+            text.addWidget(_label(what, "rowname"))
+            text.addWidget(_label(where, "rowhint"))
+            row.addLayout(text, 1)
+            box.addLayout(row)
+        if section.checks:
+            box.addWidget(_label("Checked live", "setupsub"))
+            for check in section.checks:
+                row = QHBoxLayout()
+                row.setSpacing(10)
+                row.addWidget(_label(MARK[check.ok], MARK_NAME[check.ok], False))
+                row.addWidget(_label(check.text, "setupline"), 1)
+                if check.button:
+                    row.addWidget(self._button(*check.button))
+                box.addLayout(row)
         return frame
 
     def _modes(self, card, mode: str) -> QHBoxLayout:
@@ -211,7 +249,9 @@ class AppSetupPage(QWidget):
 
     def act(self, token: str, button: QPushButton = None) -> None:
         """What a button on the page does: "show:obs" opens that card, "copy:<name>" copies a device name, "mic:<app>" gives a
-        voice app Sluice: Mic, "assign:<channel>:<app>" and "pick:<app>" put an app on a channel."""
+        voice app Sluice: Mic, "assign:<channel>:<app>" and "pick:<app>" put an app on a channel; "obschannel:" gives OBS's own
+        sound a channel (muted in Broadcast), "obsmute:<channel>" mutes one in Broadcast, "obslisten:<channel>" unmutes its
+        Listen."""
         kind, _, rest = token.partition(":")
         engine = self.window_.engine
         if kind == "show":
@@ -226,6 +266,16 @@ class AppSetupPage(QWidget):
         elif kind == "assign":
             channel, _, app = rest.partition(":")
             engine.assign_app(app, channel)
+            self.window_.refresh_sources() if hasattr(self.window_, "refresh_sources") else None
+            self.refresh(force=True)
+        elif kind == "obschannel":  # 0.15.0-beta.9: OBS's own sound on a channel of its own, not in Broadcast
+            self.window_.make_obs_channel()
+            self.refresh(force=True)
+        elif kind == "obsmute":
+            self.window_.mute_obs_in_broadcast(rest)
+            self.refresh(force=True)
+        elif kind == "obslisten":
+            engine.set_mute(rest, "monitor", False)
             self.window_.refresh_sources() if hasattr(self.window_, "refresh_sources") else None
             self.refresh(force=True)
         elif kind == "pick" and button is not None:

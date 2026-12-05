@@ -8,10 +8,22 @@ from __future__ import annotations
 import math
 from typing import Optional
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import QFrame, QPushButton, QSizePolicy, QWidget
+from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QImage,
+    QImageReader,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+    QRadialGradient,
+)
+from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QSizePolicy, QWidget
 
+from . import looks
 from .model import MAX_DB, MIN_DB
 
 # The colours that carry a meaning stay the same whatever accent is chosen.
@@ -34,6 +46,7 @@ MUTE_TEXT = "#ff8a8a"
 LIVE = "#3ddc84"
 LIVE_TEXT = "#7ef0ad"
 WARN = "#f2b84b"
+CLEAN = False  # 0.15.0-beta.9: the Clean look is in use (``apply_look``); the colours above are then Clean's
 
 # The six accents (Settings > Appearance). None is near Listen blue, Broadcast orange, muted red or live green.
 ACCENTS = {
@@ -108,6 +121,40 @@ RECORD = "#5eead4"  # 0.14.0-beta.2: the Recording mix in mint (it was violet, n
 RECORD_TEXT = "#99f6e4"
 
 
+def apply_look() -> None:
+    """0.15.0-beta.9: take the colours of the look in use (``looks.set_look``). Everything drawn reads them when it paints;
+    what was built with a colour (a label) is built again by the window (``set_look`` there)."""
+    global CLEAN
+    globals().update(looks.palette())
+    CLEAN = looks.clean()
+    _backdrop.update(key=None)
+
+
+def case(text):
+    """Capitals as a sentence in the Clean look ("LIVE ON STREAM" becomes "Live on stream"); unchanged in the Console look."""
+    return looks.sentence(text) if CLEAN else text
+
+
+def heading_css(size: Optional[float] = None, weight: int = 700, spacing: float = 3.0) -> str:
+    """A heading's font as a style sheet: Chakra Petch with wide letters in the Console look, plain Inter in the Clean look."""
+    family = "Inter" if CLEAN else "Chakra Petch"
+    css = f"font-family: '{family}'; font-weight: {weight};"
+    if size is not None:
+        css += f" font-size: {size:g}px;"
+    return css + (" letter-spacing: 0px;" if CLEAN else f" letter-spacing: {spacing:g}px;")
+
+
+def caps(text: str) -> str:
+    """A name in capitals in the Console look; as it is written in the Clean look (a channel's or an effect's own name)."""
+    return text if CLEAN else text.upper()
+
+
+def alarm(color) -> bool:
+    """Is this one of the colours that warn (a mute that leaves the stream, a warning)? In the Clean look only those colour a
+    panel's outline."""
+    return color in (MUTE, WARN)
+
+
 def mix_color(mix_id: str) -> str:
     return {"monitor": LISTEN, "stream": CAST}.get(mix_id, RECORD)
 
@@ -160,7 +207,13 @@ def _px(pixels: float) -> int:
 
 
 def hud_font(pixels: float, weight: int = 600, spacing: float = 14.0) -> QFont:
-    """Chakra Petch, in capitals' spacing (``spacing`` is the letter spacing in percent)."""
+    """Chakra Petch, in capitals' spacing (``spacing`` is the letter spacing in percent). Clean look: Inter, as written."""
+    if CLEAN:
+        font = QFont("Inter")
+        font.setPixelSize(_px(pixels * 1.02))
+        font.setWeight(QFont.Weight(min(weight, 600)))
+        font.setStyleHint(QFont.StyleHint.SansSerif)
+        return font
     font = QFont("Chakra Petch")
     font.setPixelSize(_px(pixels))
     font.setWeight(QFont.Weight(weight))
@@ -170,6 +223,12 @@ def hud_font(pixels: float, weight: int = 600, spacing: float = 14.0) -> QFont:
 
 
 def mono_font(pixels: float, weight: int = 600) -> QFont:
+    if CLEAN:  # (one typeface in the Clean look)
+        font = QFont("Inter")
+        font.setPixelSize(_px(pixels * 1.05))
+        font.setWeight(QFont.Weight(min(weight, 500)))
+        font.setStyleHint(QFont.StyleHint.SansSerif)
+        return font
     font = QFont("JetBrains Mono")
     font.setPixelSize(_px(pixels))
     font.setWeight(QFont.Weight(weight))
@@ -188,9 +247,14 @@ def text_font(pixels: float, weight: int = 500) -> QFont:
 
 
 def chamfer(rect: QRectF, cut: float) -> QPainterPath:
-    """The console's shape: a rectangle with its top-left and bottom-right corners cut off."""
+    """The console's shape: a rectangle with its top-left and bottom-right corners cut off. Clean look: rounded corners; a
+    control (48 px high or less) is a capsule."""
     path = QPainterPath()
     x, y, w, h = rect.x(), rect.y(), rect.width(), rect.height()
+    if CLEAN:
+        radius = min(h / 2 if h <= 48 else (24.0 if cut >= 10 else 16.0), w / 2, h / 2)
+        path.addRoundedRect(rect, radius, radius)
+        return path
     cut = min(cut, w / 3, h / 3)
     path.moveTo(x + cut, y)
     path.lineTo(x + w, y)
@@ -203,8 +267,8 @@ def chamfer(rect: QRectF, cut: float) -> QPainterPath:
 
 
 def glow_line(p: QPainter, a: QPointF, b: QPointF, color: str, width: float = 2.0, glow: float = 6.0) -> None:
-    """A line with a soft halo (no halo with Reduce effects)."""
-    if not _reduce and glow > 0:
+    """A line with a soft halo (no halo with Reduce effects, nor in the Clean look)."""
+    if not _reduce and glow > 0 and not CLEAN:
         for scale, alpha in ((3.0, 0.08), (2.0, 0.16)):
             p.setPen(QPen(qcolor(color, alpha), width + glow * scale / 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             p.drawLine(a, b)
@@ -217,18 +281,24 @@ def paint_panel(
     rect: QRectF,
     *,
     cut: float = 14.0,
-    edge: str = EDGE,
+    edge: Optional[str] = None,
     bar: Optional[str] = None,
     bar_width: float = 48.0,
-    fill: str = PANEL,
+    fill: Optional[str] = None,
+    glass: Optional[bool] = None,
 ) -> None:
     """A console panel: the cut-corner shape, a 1 px edge and (``bar``) a short glowing bar on top. (0.14.0-beta.4: the faint
-    grid inside panels is gone; it made the console look busy.)"""
+    grid inside panels is gone; it made the console look busy.) ``edge`` and ``fill`` are the look's own when not given.
+    Clean look: a rounded panel with no bar, its outline coloured only by an alarm colour; with glass, the blurred background
+    under it (``glass``: True when the caller has drawn that itself, False for a solid panel whatever the strength)."""
+    if CLEAN:
+        _paint_clean_panel(p, rect, cut, edge, fill, glass)
+        return
     path = chamfer(rect.adjusted(0.5, 0.5, -0.5, -0.5), cut)
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.fillPath(path, QColor(fill))
-    p.setPen(QPen(QColor(edge), 1))
+    p.fillPath(path, QColor(fill or PANEL))
+    p.setPen(QPen(QColor(edge or EDGE), 1))
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawPath(path)
     if bar:
@@ -237,10 +307,179 @@ def paint_panel(
     p.restore()
 
 
+# ------------------------------------------------------------------ 0.15.0-beta.9: the Clean look's glass
+_backdrop = {"owner": None, "key": None, "sharp": None, "frost": None, "source": None, "source_key": None}
+_WALL_W, _WALL_H = 480, 270  # the background is drawn small (it is all soft) and stretched to the window
+
+
+def _wallpaper_source() -> QPixmap:
+    """The background in use, small: one of Sluice's own or the person's picture, darkened and softened (a picture that
+    cannot be read: Aurora)."""
+    key = (looks.wallpaper(), looks.picture())
+    if _backdrop["source_key"] == key and _backdrop["source"] is not None:
+        return _backdrop["source"]
+    pm = QPixmap(_WALL_W, _WALL_H)
+    image = QImage()
+    if looks.wallpaper() == looks.PICTURE and looks.picture():
+        reader = QImageReader(looks.picture())  # read small: a photograph of many megapixels would hold the window up
+        reader.setAutoTransform(True)
+        size = reader.size()
+        if size.isValid() and size.width() > 0 and size.height() > 0:
+            scale = max(2.0 * _WALL_W / size.width(), 2.0 * _WALL_H / size.height())
+            if scale < 1.0:
+                reader.setScaledSize(QSize(max(1, round(size.width() * scale)), max(1, round(size.height() * scale))))
+        image = reader.read()
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    if not image.isNull():
+        # softened: drawn small and (later) stretched; darkened and greyed, so no colour in it competes with the dials
+        scaled = image.scaled(
+            _WALL_W, _WALL_H, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation
+        )
+        p.drawImage(QPoint((_WALL_W - scaled.width()) // 2, (_WALL_H - scaled.height()) // 2), scaled)
+        grey = scaled.convertToFormat(QImage.Format.Format_Grayscale8)
+        p.setOpacity(0.45)
+        p.drawImage(QPoint((_WALL_W - grey.width()) // 2, (_WALL_H - grey.height()) // 2), grey)
+        p.setOpacity(1.0)
+        p.fillRect(0, 0, _WALL_W, _WALL_H, QColor(12, 14, 22, 168))
+    else:
+        name = looks.wallpaper() if looks.wallpaper() in looks.WALLPAPERS else looks.DEFAULT_WALLPAPER
+        _name, top, mid, bottom, fields = looks.WALLPAPERS[name]
+        base = QLinearGradient(0, 0, _WALL_W * 0.4, _WALL_H)
+        base.setColorAt(0, QColor(top))
+        base.setColorAt(0.5, QColor(mid))
+        base.setColorAt(1, QColor(bottom))
+        p.fillRect(0, 0, _WALL_W, _WALL_H, base)
+        p.setPen(Qt.PenStyle.NoPen)
+        for fx, fy, fr, color in fields:
+            centre = QPointF(fx * _WALL_W, fy * _WALL_H)
+            radius = fr * _WALL_W
+            field = QRadialGradient(centre, radius)
+            field.setColorAt(0, qcolor(color, 0.9))
+            field.setColorAt(0.5, qcolor(color, 0.45))
+            field.setColorAt(1, qcolor(color, 0.0))
+            p.setBrush(field)
+            p.drawEllipse(centre, radius, radius)
+    p.end()
+    _backdrop.update(source=pm, source_key=key)
+    return pm
+
+
+def backdrop(owner: QWidget) -> dict:
+    """The background for this window's content at its size, sharp and frosted (made again only when the size, the
+    background or the picture changes)."""
+    key = (owner.width(), owner.height(), looks.wallpaper(), looks.picture())
+    if _backdrop["key"] != key or _backdrop["owner"] is not owner:
+        w, h = max(1, owner.width()), max(1, owner.height())
+        smooth = Qt.TransformationMode.SmoothTransformation
+        free = Qt.AspectRatioMode.IgnoreAspectRatio
+        source = _wallpaper_source()
+        sharp = source.scaled(w, h, free, smooth)
+        small = source.scaled(max(1, _WALL_W // 12), max(1, _WALL_H // 12), free, smooth)  # the frost: a real blur, quick
+        small = small.scaled(_WALL_W // 3, _WALL_H // 3, free, smooth)
+        _backdrop.update(owner=owner, key=key, sharp=sharp, frost=small.scaled(w, h, free, smooth))
+    return _backdrop
+
+
+def release_backdrop(owner: QWidget) -> None:
+    if _backdrop["owner"] is owner:
+        _backdrop.update(owner=None, key=None, sharp=None, frost=None)
+
+
+def paint_wallpaper(owner: QWidget) -> None:
+    """The floor of the Clean look's window: its solid colour and, with glass, the background over it."""
+    p = QPainter(owner)
+    p.fillRect(owner.rect(), QColor(looks.CLEAN_FLOOR))
+    opacity = looks.wallpaper_opacity()
+    if opacity > 0.0:
+        p.setOpacity(opacity)
+        p.drawPixmap(0, 0, backdrop(owner)["sharp"])
+    p.end()
+
+
+def frost_under(p: QPainter, widget: Optional[QWidget], path: QPainterPath) -> bool:
+    """Paint the blurred background that lies behind ``widget`` inside ``path`` (the frost of real glass). False when there is
+    no glass or the widget is not in the main window (a dialog's panels are solid)."""
+    owner = _backdrop["owner"]
+    if looks.glass() <= 0.0 or owner is None or widget is None:
+        return False
+    try:
+        if widget is not owner and not owner.isAncestorOf(widget):
+            return False
+        at = widget.mapTo(owner, QPoint(0, 0))
+        frost = backdrop(owner)["frost"]
+    except RuntimeError:  # (the window's content has gone)
+        return False
+    p.save()
+    p.setClipPath(path, Qt.ClipOperation.IntersectClip)
+    p.setOpacity(looks.wallpaper_opacity())
+    p.drawPixmap(-at.x(), -at.y(), frost)
+    p.restore()
+    return True
+
+
+def on_glass(widget: Optional[QWidget]) -> bool:
+    """Is this widget drawn over the main window's glass (and not in a dialog, where panels are solid)?"""
+    owner = _backdrop["owner"]
+    if looks.glass() <= 0.0 or owner is None or widget is None:
+        return False
+    try:
+        return widget is owner or owner.isAncestorOf(widget)
+    except RuntimeError:
+        return False
+
+
+def _paint_clean_panel(p: QPainter, rect: QRectF, cut: float, edge, fill, glass: Optional[bool]) -> None:
+    r = rect.adjusted(0.5, 0.5, -0.5, -0.5)
+    path = chamfer(r, cut)
+    well = fill is not None and fill != PANEL
+    device = p.device()
+    widget = device if isinstance(device, QWidget) else None
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    glassy = frost_under(p, widget, path) if glass is None else bool(glass)
+    if not glassy:  # no glass (or a dialog): Clean's solid panel
+        p.fillPath(path, QColor(looks.CLEAN_WELL if well else looks.CLEAN_PANEL))
+    elif well:
+        p.fillPath(path, QColor(0, 0, 0, 55))
+    else:
+        # the tint over the frost: strong at a low strength (easy to read), lighter at the clearest
+        p.fillPath(path, QColor(24, 26, 34, looks.tint_alpha()))
+        sheen = QLinearGradient(r.topLeft(), r.bottomLeft())
+        sheen.setColorAt(0, QColor(255, 255, 255, 34))
+        sheen.setColorAt(0.5, QColor(255, 255, 255, 16))
+        sheen.setColorAt(1, QColor(255, 255, 255, 10))
+        p.fillPath(path, sheen)
+    if edge is not None and alarm(edge):
+        p.setPen(QPen(qcolor(edge, 0.8), 1.5))
+    elif glassy:
+        rim = QLinearGradient(r.topLeft(), r.bottomLeft())
+        rim.setColorAt(0, QColor(255, 255, 255, int(40 + 70 * looks.glass())))
+        rim.setColorAt(0.35, QColor(255, 255, 255, 28))
+        rim.setColorAt(1, QColor(255, 255, 255, 40))
+        p.setPen(QPen(rim, 1))
+    else:
+        p.setPen(QPen(QColor(looks.CLEAN_EDGE), 1))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(path)
+    p.restore()
+
+
+class Label(QLabel):
+    """A label that follows the look's way with capitals: in the Clean look, words given in capitals are shown as a sentence."""
+
+    def __init__(self, text: str = "") -> None:
+        super().__init__(case(text))
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        super().setText(case(text))
+
+
 class Panel(QFrame):
     """A widget drawn as a console panel; put a layout on it as usual."""
 
-    def __init__(self, bar: Optional[str] = None, *, cut: float = 14.0, edge: str = EDGE, fill: str = PANEL):
+    def __init__(self, bar: Optional[str] = None, *, cut: float = 14.0, edge: Optional[str] = None, fill: Optional[str] = None):
         super().__init__()
         self.bar = bar
         self.cut = cut
@@ -256,17 +495,22 @@ class Panel(QFrame):
         """0.14.0-beta.2: the panel is drawn once into a picture and copied after that, so a dial or meter repainting on top of it
         no longer redraws the panel behind it each time."""
         ratio = self.devicePixelRatioF()
-        key = (self.width(), self.height(), ratio, self.bar, self.edge, self.fill, self.cut, _accent, _reduce)
+        key = (self.width(), self.height(), ratio, self.bar, self.edge, self.fill, self.cut, _accent, _reduce, looks.stamp())
+        glassy = CLEAN and on_glass(self)
+        key += (glassy,)
         if getattr(self, "_cache_key", None) != key:
             pixmap = QPixmap(max(1, round(self.width() * ratio)), max(1, round(self.height() * ratio)))
             pixmap.setDevicePixelRatio(ratio)
             pixmap.fill(Qt.GlobalColor.transparent)
             painter = QPainter(pixmap)
-            paint_panel(painter, QRectF(self.rect()), cut=self.cut, edge=self.edge, bar=self.bar, fill=self.fill)
+            paint_panel(painter, QRectF(self.rect()), cut=self.cut, edge=self.edge, bar=self.bar, fill=self.fill, glass=glassy)
             painter.end()
             self._cache, self._cache_key = pixmap, key
         p = QPainter(self)
         rect = event.rect()
+        if glassy and not (self.fill is not None and self.fill != PANEL):
+            # the frost is drawn straight from the window's blurred background (it moves when the panel does)
+            frost_under(p, self, chamfer(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), self.cut))
         p.drawPixmap(
             QRectF(rect), self._cache, QRectF(rect.x() * ratio, rect.y() * ratio, rect.width() * ratio, rect.height() * ratio)
         )
@@ -283,11 +527,26 @@ class HudButton(QPushButton):
         self.cut = cut
         self.solid = True
         self.icon_painter = None  # optional callable(p, rect, color)
+        self.round = False  # 0.15.0-beta.9: a round icon toggle (a card's mutes in the Clean look)
+        self.segment = False  # one choice of a Segmented row
+        # 0.15.0-beta.9: a Listen mute. On, it is calm in every look (dark, its icon and words in soft blue): muted for you
+        # is not an alarm, and a solid blue button read as "on". Only a mute that leaves the stream is red.
+        self.calm = False
         self.setCheckable(checkable)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMinimumHeight(height)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        self.setFont(hud_font(10.5, 600, 18))
+        self.setFont(text_font(12.5, 600) if CLEAN else hud_font(10.5, 600, 18))
+
+    def restyle(self) -> None:
+        """The look changed: the look's own font again."""
+        self.setFont(text_font(12.5, 600) if CLEAN else hud_font(10.5, 600, 18))
+        self.updateGeometry()
+        self.update()
+
+    def _words(self) -> str:
+        """The button's text as the look writes it: capitals in the Console look, as a sentence in the Clean look."""
+        return case(self.text()) if CLEAN else self.text().upper()
 
     def tone_color(self) -> str:
         return {
@@ -302,7 +561,7 @@ class HudButton(QPushButton):
 
     def sizeHint(self) -> QSize:  # noqa: N802
         metrics = self.fontMetrics()
-        text = self.text().upper()
+        text = self._words()
         extra = 22 if self.icon_painter else 0
         return QSize(metrics.horizontalAdvance(text) + 28 + extra, max(self.minimumHeight(), 30))
 
@@ -313,13 +572,21 @@ class HudButton(QPushButton):
         return QSize(min(self.sizeHint().width(), 44 + extra), max(self.minimumHeight(), 30))
 
     def _shown_text(self, room: float) -> str:
-        text = self.text().upper()
+        text = self._words()
         metrics = self.fontMetrics()
         if metrics.horizontalAdvance(text) <= room:
             return text
         return metrics.elidedText(text, Qt.TextElideMode.ElideRight, max(0, int(room)))
 
     def paintEvent(self, _event) -> None:  # noqa: N802
+        if CLEAN:
+            if self.segment:
+                self._paint_segment()
+            elif self.round:
+                self._paint_round()
+            else:
+                self._paint_pill()
+            return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
@@ -327,7 +594,11 @@ class HudButton(QPushButton):
         tone = self.tone_color()
         on = self.isChecked()
         hover = self.underMouse() and self.isEnabled()
-        if on and not self.solid:
+        if on and self.calm:
+            p.fillPath(path, QColor(DEEP))
+            ink = QColor(LISTEN_TEXT)
+            edge = qcolor(LISTEN_TEXT, 0.7)
+        elif on and not self.solid:
             p.fillPath(path, QColor("#1d2836"))
             p.setPen(QPen(QColor(tone), 2))
             p.drawLine(QPointF(r.left() + self.cut, r.bottom() - 1), QPointF(r.right(), r.bottom() - 1))
@@ -368,6 +639,152 @@ class HudButton(QPushButton):
         p.end()
 
 
+def _glass_fill(r: QRectF, top: int, bottom: int) -> QLinearGradient:
+    g = QLinearGradient(r.topLeft(), r.bottomLeft())
+    g.setColorAt(0, QColor(255, 255, 255, top))
+    g.setColorAt(1, QColor(255, 255, 255, bottom))
+    return g
+
+
+def _focus_ring(p: QPainter, path: QPainterPath) -> None:
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(QColor(TEXT), 2))
+    p.drawPath(path)
+
+
+def _paint_pill(self) -> None:
+    """Clean look: a capsule with its words as written; its tone's colour fills it only when it is on (Mute, Hear stream),
+    except a muted Listen, which is calm (dark, with blue words): only a mute that leaves the stream is red."""
+    p = QPainter(self)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+    path = QPainterPath()
+    radius = min(r.height() / 2, 16)
+    path.addRoundedRect(r, radius, radius)
+    tone, on = self.tone_color(), self.isChecked()
+    hover = self.underMouse() and self.isEnabled()
+    calm = on and self.calm
+    if calm:
+        p.fillPath(path, QColor(0, 0, 0, 85))
+        ink = QColor(LISTEN_TEXT)
+    elif on:
+        g = QLinearGradient(r.topLeft(), r.bottomLeft())
+        g.setColorAt(0, QColor(tone).lighter(112))
+        g.setColorAt(1, QColor(tone))
+        p.fillPath(path, g)
+        ink = QColor(BG if self.tone in ("cast", "warn", "live", "record", "accent") else "#ffffff")
+    else:
+        p.fillPath(path, _glass_fill(r, 58 if hover else 40, 30 if hover else 16))
+        ink = QColor(TEXT)
+    if not self.isEnabled():
+        ink = QColor(FAINT)
+    if calm:
+        p.setPen(QPen(qcolor(LISTEN_TEXT, 0.55), 1.2))
+    else:
+        rim = QLinearGradient(r.topLeft(), r.bottomLeft())
+        rim.setColorAt(0, QColor(255, 255, 255, 110 if self.isEnabled() else 50))
+        rim.setColorAt(1, QColor(255, 255, 255, 28))
+        p.setPen(QPen(rim, 1))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(path)
+    if self.hasFocus():
+        _focus_ring(p, path)
+    p.setFont(self.font())
+    metrics = self.fontMetrics()
+    icon = self.icon_painter is not None
+    text = self._shown_text(r.width() - 20 - (24 if icon else 0))
+    total = metrics.horizontalAdvance(text) + ((24 if text else 16) if icon else 0)
+    x = r.center().x() - total / 2
+    if icon:
+        self.icon_painter(p, QRectF(x, r.center().y() - 8, 16, 16), ink)
+        x += 24 if text else 16
+    p.setPen(ink)
+    p.drawText(QRectF(x, r.top(), r.width(), r.height()), int(Qt.AlignmentFlag.AlignVCenter), text)
+    p.end()
+
+
+def _paint_round(self) -> None:
+    """Clean look: a round icon toggle (a card's mutes). Off: light glass. A muted Broadcast: solid red with a slash. A muted
+    Listen: a dark circle with the icon and slash in soft blue (muted for you, calm, and plainly still a button)."""
+    p = QPainter(self)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    side = min(self.width(), self.height()) - 2
+    r = QRectF((self.width() - side) / 2, (self.height() - side) / 2, side, side)
+    tone, on = self.tone_color(), self.isChecked()
+    hover = self.underMouse() and self.isEnabled()
+    calm = on and self.calm
+    if calm:
+        p.setBrush(QColor(0, 0, 0, 85))
+        p.setPen(QPen(qcolor(LISTEN_TEXT, 0.55), 1.2))
+        ink = QColor(LISTEN_TEXT)
+    elif on:
+        g = QLinearGradient(r.topLeft(), r.bottomLeft())
+        g.setColorAt(0, QColor(tone).lighter(125))
+        g.setColorAt(1, QColor(tone))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(g)
+        ink = QColor("#ffffff")
+    else:
+        p.setBrush(_glass_fill(r, 64 if hover else 46, 30 if hover else 18))
+        rim = QLinearGradient(r.topLeft(), r.bottomLeft())
+        rim.setColorAt(0, QColor(255, 255, 255, 110))
+        rim.setColorAt(1, QColor(255, 255, 255, 30))
+        p.setPen(QPen(rim, 1))
+        ink = QColor(TEXT)
+    if not self.isEnabled():
+        ink = QColor(FAINT)
+    p.drawEllipse(r)
+    if self.icon_painter is not None:
+        self.icon_painter(p, QRectF(r.center().x() - 8, r.center().y() - 8, 16, 16), ink)
+    if on:  # the slash: muted
+        inset = side * 0.29
+        p.setPen(QPen(ink, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(QPointF(r.left() + inset, r.bottom() - inset), QPointF(r.right() - inset, r.top() + inset))
+    if self.hasFocus():
+        ring = QPainterPath()
+        ring.addEllipse(r)
+        _focus_ring(p, ring)
+    p.end()
+
+
+def _paint_segment(self) -> None:
+    """Clean look: one choice of a Segmented row; the chosen one is a raised pill."""
+    p = QPainter(self)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    r = QRectF(self.rect()).adjusted(3, 3, -3, -3)
+    path = QPainterPath()
+    path.addRoundedRect(r, r.height() / 2, r.height() / 2)
+    on = self.isChecked()
+    if on:
+        p.fillPath(path.translated(0, 1.5), QColor(0, 0, 0, 60))
+        p.fillPath(path, _glass_fill(r, 80, 40))
+        p.setPen(QPen(QColor(255, 255, 255, 120), 1))
+        p.drawPath(path)
+    elif self.underMouse() and self.isEnabled():
+        p.fillPath(path, QColor(255, 255, 255, 18))
+    if self.hasFocus():
+        _focus_ring(p, path)
+    p.setFont(self.font())
+    ink = QColor("#ffffff" if on else TEXT2)
+    if not self.isEnabled():
+        ink = QColor(FAINT)
+    icon = self.icon_painter is not None
+    text = self._shown_text(r.width() - 12 - (16 if icon else 0))
+    total = p.fontMetrics().horizontalAdvance(text) + (16 if icon else 0)
+    x = r.center().x() - total / 2
+    if icon:
+        self.icon_painter(p, QRectF(x - 4, r.center().y() - 8, 16, 16), ink)
+        x += 16
+    p.setPen(ink)
+    p.drawText(QRectF(x, r.top(), r.width(), r.height()), int(Qt.AlignmentFlag.AlignVCenter), text)
+    p.end()
+
+
+HudButton._paint_pill = _paint_pill
+HudButton._paint_round = _paint_round
+HudButton._paint_segment = _paint_segment
+
+
 class Segmented(QWidget):
     """A row of HUD buttons where one is chosen (Listen / Broadcast / Both, Apply to...). Emits ``chosen(key)``."""
 
@@ -387,6 +804,7 @@ class Segmented(QWidget):
             tone = item[3] if len(item) > 3 else "accent"  # 0.14.0-beta.5: Listen blue and Broadcast orange, not the accent
             button = HudButton(text, tone, checkable=True, height=height)
             button.solid = False
+            button.segment = True
             button.setAccessibleName(text.title())
             if dot:
                 button.icon_painter = _dot_painter(dot)
@@ -395,6 +813,14 @@ class Segmented(QWidget):
             row.addWidget(button)
             self.buttons[key] = button
         self.set_current(current)
+
+    def restyle(self) -> None:
+        """The look changed: each choice in the look's font, at the width its words need."""
+        for button in self.buttons.values():
+            button.setMinimumWidth(0)
+            button.restyle()
+            button.setMinimumWidth(button.sizeHint().width())
+        self.update()
 
     def set_current(self, key: str, emit: bool = False) -> None:
         for k, button in self.buttons.items():
@@ -406,13 +832,30 @@ class Segmented(QWidget):
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if CLEAN:  # one track, the chosen choice a raised pill in it
+            r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+            path = QPainterPath()
+            path.addRoundedRect(r, r.height() / 2, r.height() / 2)
+            p.fillPath(path, QColor(255, 255, 255, 26))
+            p.setPen(QPen(QColor(255, 255, 255, 50), 1))
+            p.drawPath(path)
+            p.end()
+            return
         p.fillPath(chamfer(QRectF(self.rect()), 7), QColor(EDGE_HI))
         p.end()
 
 
-def _dot_painter(color: str):
-    def paint(p: QPainter, rect: QRectF, _ink) -> None:
+def _dot_painter(color):
+    """A small light in ``color`` (a colour, or something to call for it: a look's colours change)."""
+
+    def paint(p: QPainter, rect: QRectF, _ink, color=color) -> None:
+        color = color() if callable(color) else color
         c = rect.center()
+        if CLEAN:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(color))
+            p.drawEllipse(c, 4, 4)
+            return
         square = QRectF(c.x() - 3, c.y() - 3, 6, 6)
         if not _reduce:
             p.fillRect(square.adjusted(-2, -2, 2, 2), qcolor(color, 0.25))
@@ -422,7 +865,15 @@ def _dot_painter(color: str):
 
 
 def square_light(p: QPainter, center: QPointF, size: float, color: str, glow: bool = True) -> None:
-    """A small square indicator light."""
+    """A small square indicator light (round in the Clean look)."""
+    if CLEAN:
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(color))
+        p.drawEllipse(center, size / 2, size / 2)
+        p.restore()
+        return
     r = QRectF(center.x() - size / 2, center.y() - size / 2, size, size)
     if glow and not _reduce:
         p.fillRect(r.adjusted(-2, -2, 2, 2), qcolor(color, 0.22))

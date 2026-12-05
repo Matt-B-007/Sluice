@@ -32,12 +32,13 @@ from PySide6.QtWidgets import (
     QPushButton,
     QRadioButton,
     QScrollArea,
+    QSlider,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from . import themes, ui_icons as icons
+from . import looks, themes, ui_icons as icons
 from .ui_base import plain
 from .ui_panel import Switch
 
@@ -289,12 +290,17 @@ class SettingsWindow(QDialog):
 
         w = self.window_
         self.appearance = AppearancePicker(w)
+        self._look(column)
         column.addWidget(_heading("Accent"))
         column.addWidget(_note("Highlights, selections and the panel edges. Listen stays blue, Broadcast orange and mute red."))
         column.addWidget(self.appearance.accent_row)
-        column.addWidget(_heading("Dial readout"))
-        column.addWidget(_note("The small live display under the number in every dial in the main window."))
-        column.addWidget(self.appearance.readout_area)
+        self.readout_heading = _heading("Dial readout")
+        self.readout_note = _note("The small live display under the number in every dial in the main window.")
+        self.readout_clean_note = _note(
+            "The Console look has a small live display inside every dial. The Clean look leaves it out."
+        )
+        for part in (self.readout_heading, self.readout_note, self.readout_clean_note, self.appearance.readout_area):
+            column.addWidget(part)
         smooth = self._group(  # 0.14.0-beta.3
             column,
             "Smoothness",
@@ -308,6 +314,86 @@ class SettingsWindow(QDialog):
         self._bind(window, w.reduce_action)
         self._text_size(column)
         self._levels(column)
+
+    def _look(self, column: QVBoxLayout) -> None:
+        """0.15.0-beta.9: the look (Console or Clean) and, for Clean, how much glass and which background is under it."""
+        w = self.window_
+        look = self._group(
+            column,
+            "Look",
+            "Console is the look Sluice has had since 0.14. Clean is quieter: rounded panels, plain type and round mute "
+            "buttons. Both do exactly the same things.",
+        )
+        choice = QButtonGroup(self)
+        for action in w.look_actions.values():
+            self._bind(look, action, choice)
+        glass = self._group(
+            column,
+            "Glass",
+            "For the Clean look. At 0% the panels are solid. Higher shows more of the background, frosted under every panel; "
+            "the words and dials keep a dark tint behind them at every strength.",
+        )
+        self.glass_slider = QSlider(Qt.Orientation.Horizontal)
+        self.glass_slider.setRange(0, 100)
+        self.glass_slider.setSingleStep(5)
+        self.glass_slider.setPageStep(20)
+        self.glass_slider.setFixedWidth(220)
+        self.glass_slider.setAccessibleName("Glass strength")
+        self.glass_value = QLabel("0%")
+        self.glass_value.setObjectName("rowhint")
+        self.glass_value.setFixedWidth(44)
+        self.glass_value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        holder = QWidget()
+        held = QHBoxLayout(holder)
+        held.setContentsMargins(0, 0, 0, 0)
+        held.setSpacing(10)
+        held.addWidget(self.glass_slider)
+        held.addWidget(self.glass_value)
+        self.glass_row, _name = self._row(glass, "Glass strength", holder)
+        self.glass_slider.valueChanged.connect(self._glass_moved)
+        self.glass_slider.sliderReleased.connect(lambda: w.set_glass(self.glass_slider.value() / 100.0))
+        back = self._group(
+            column,
+            "Background",
+            "What shows under the glass (with Glass above 0%). Sluice's own are quiet on purpose: none uses the blue, orange, "
+            "red or green that mean something on the dials. Your own picture is darkened and softened; the file is not changed.",
+        )
+        choice = QButtonGroup(self)
+        self.wallpaper_buttons = [self._bind(back, action, choice) for action in w.wallpaper_actions.values()]
+        self.picture_button = self._action_button(
+            back,
+            "Choose a picture\u2026",
+            w.choose_picture_action,
+            "Pick the picture file for My own picture",
+            name="Your picture",
+            hint="None chosen yet",
+        )
+        self.picture_hint = self.picture_button.parentWidget().findChild(QLabel, "rowhint")
+
+    def _glass_moved(self, value: int) -> None:
+        """The slider moved (dragged, or by the keyboard): show it at once; it is saved when the slider is let go (a key: now)."""
+        self.glass_value.setText(f"{value}%")
+        self.window_.set_glass(value / 100.0, save=not self.glass_slider.isSliderDown())
+
+    def _refresh_look(self) -> None:
+        mixer = self.window_.engine.mixer
+        clean = mixer.look == looks.CLEAN
+        self.glass_slider.blockSignals(True)
+        self.glass_slider.setValue(round(mixer.glass * 100))
+        self.glass_slider.blockSignals(False)
+        self.glass_value.setText(f"{round(mixer.glass * 100)}%")
+        self.glass_slider.setEnabled(clean)
+        self.glass_slider.setToolTip(
+            "How much of the background shows through the panels" if clean else "Choose the Clean look to use glass"
+        )
+        self.picture_button.setEnabled(clean)
+        if self.picture_hint is not None:
+            name = mixer.wallpaper_picture.rsplit("/", 1)[-1] if mixer.wallpaper_picture else ""
+            self.picture_hint.setText(name or "None chosen yet")
+        self.readout_heading.setVisible(True)
+        self.readout_note.setVisible(not clean)
+        self.readout_clean_note.setVisible(clean)
+        self.appearance.readout_area.setVisible(not clean)
 
     def _text_size(self, column: QVBoxLayout) -> None:
         """0.15.0-beta.6: the console's text size (it starts from the system's)."""
@@ -764,6 +850,7 @@ class SettingsWindow(QDialog):
         self.appearance.refresh()
         for item in self.bound:
             item.refresh()
+        self._refresh_look()
         for button in self.findChildren(
             QAbstractButton
         ):  # 0.14.0-beta.2: a tooltip on every control (the choices say it in full)

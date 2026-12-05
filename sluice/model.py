@@ -32,6 +32,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
+from . import looks
+
 LEVEL_UNITS = ("both", "db", "percent")  # 0.12.3: how levels are shown
 TEXT_SIZES = ("normal", "large", "larger")  # 0.15.0-beta.6: Settings › Appearance › Text size
 
@@ -58,7 +60,11 @@ PREFIX = "sluice_"
 LEGACY_PREFIX = "pwmix_"
 
 # 0.13.1: no blue (Sluice's accent is blue now, and a blue card would look selected); channels made before keep their colour
-CHANNEL_COLORS = ["#2dd4bf", "#3ddc84", "#ff9f43", "#b78cff", "#ff6b9a", "#f5c542", "#e879f9", "#8aa0b8"]
+# 0.15.0-beta.9: no pink-red either. The fifth colour (Chat's, in the usual set-up) was #ff6b9a, so close to the red of a mute
+# that leaves the stream that its card looked like an alarm. It is lime now, and a channel saved with the old colour gets
+# the new one when the settings are read (RETIRED_COLORS).
+CHANNEL_COLORS = ["#2dd4bf", "#3ddc84", "#ff9f43", "#b78cff", "#a3e635", "#f5c542", "#e879f9", "#8aa0b8"]
+RETIRED_COLORS = {"#ff6b9a": "#a3e635"}
 
 
 def db_to_linear(db: float) -> float:
@@ -326,6 +332,12 @@ class Mixer:
         self.readout_all = "G"
         self.readout_each: dict = {}  # channel id -> style letter
         self.smoothness = "smooth"  # 0.14.0-beta.3: "light", "smooth" or "max" (Settings › Appearance)
+        # 0.15.0-beta.9: the look (Settings › Appearance): "console" or "clean"; for Clean, how much glass (0 to 1), the
+        # background under the glass ("aurora", "midnight", "graphite" or "picture") and the person's own picture's file
+        self.look = looks.DEFAULT_LOOK
+        self.glass = looks.DEFAULT_GLASS
+        self.wallpaper = looks.DEFAULT_WALLPAPER
+        self.wallpaper_picture = ""
         self.console_focus = "both"  # 0.14.0-beta.2: the dials shown on the cards ("monitor", "stream" or "both"), remembered
         self.desktop_widgets: list = []  # widgets left on the desktop: [{kind, mix, channel, x, y}], see ui_widgets
         self.hidden_widgets: list = []  # 0.11.7: the ones Ctrl+Shift+W put away, kept so the same key brings them back after a restart
@@ -538,6 +550,10 @@ class Mixer:
             "readout_each": dict(self.readout_each),
             "console_focus": self.console_focus,
             "smoothness": self.smoothness,
+            "look": self.look,
+            "glass": round(float(self.glass), 3),
+            "wallpaper": self.wallpaper,
+            "wallpaper_picture": self.wallpaper_picture,
             "desktop_widgets": [dict(w) for w in self.desktop_widgets],
             "hidden_widgets": [dict(w) for w in self.hidden_widgets],
             "channels": [
@@ -647,6 +663,11 @@ class Mixer:
         mixer.reduce_effects = data.get("reduce_effects") is True
         if data.get("accent") in ACCENT_KEYS:
             mixer.accent = data["accent"]
+        mixer.look = looks.valid_look(data.get("look"))  # 0.15.0-beta.9 (settings from before: the Console look they had)
+        mixer.glass = looks.valid_glass(data.get("glass"))
+        mixer.wallpaper = looks.valid_wallpaper(data.get("wallpaper"))
+        picture = data.get("wallpaper_picture")
+        mixer.wallpaper_picture = picture if isinstance(picture, str) and len(picture) <= 4096 else ""
         if data.get("readout_mode") in READOUT_MODES:
             mixer.readout_mode = data["readout_mode"]
         if data.get("readout_all") in READOUT_LETTERS:
@@ -711,7 +732,7 @@ class Mixer:
             channel = Channel(
                 id=cid,
                 label=label.strip()[:24] if isinstance(label, str) and label.strip() else cid,
-                color=item["color"]
+                color=RETIRED_COLORS.get(item["color"].lower(), item["color"])
                 if isinstance(item.get("color"), str) and _COLOR_RE.match(item["color"])
                 else CHANNEL_COLORS[len(channels) % len(CHANNEL_COLORS)],
                 linked=item["linked"] if isinstance(item.get("linked"), bool) else True,

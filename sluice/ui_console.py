@@ -15,7 +15,7 @@ from functools import partial
 from typing import Optional
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import health
+from . import health, looks
 from . import ui_hud as hud
 from . import ui_readouts as readouts
 from .model import MIN_DB, MONITOR, STREAM
@@ -54,6 +54,7 @@ class ElideLabel(QLabel):
     elides = True
 
     def setText(self, text: str) -> None:  # noqa: N802
+        text = hud.case(text)
         super().setText(text)
         self.setToolTip(text)
 
@@ -75,6 +76,9 @@ class FitLabel(QLabel):
     cut off and never below 14 px."""
 
     elides = True  # (it fits itself)
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        super().setText(hud.case(text))  # (0.15.0-beta.9: as a sentence in the Clean look)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         return QSize(60, super().minimumSizeHint().height())
@@ -107,10 +111,13 @@ def _empty(layout) -> None:
             inner.deleteLater()
 
 
-def _label(text: str, *, font=None, color: str = hud.TEXT, wrap: bool = False, shrink: bool = False) -> QLabel:
-    label = ElideLabel(text) if shrink else QLabel(text)
+def _label(text: str, *, font=None, color: Optional[str] = None, wrap: bool = False, shrink: bool = False) -> QLabel:
+    """A console label (``color``: the look's text colour when not given). In the Clean look, words given in capitals are
+    shown as a sentence, now and whenever its text is set again."""
+    text = hud.case(text)
+    label = ElideLabel(text) if shrink else hud.Label(text)
     label.setProperty("hudfont", font)
-    label.setStyleSheet(_css(font, color))
+    label.setStyleSheet(_css(font, color or hud.TEXT))
     label.setWordWrap(wrap)
     if shrink:  # does not make its row wider than the card: it ends in "…", with the whole text in its tooltip
         label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
@@ -128,6 +135,10 @@ def _heading(text: str) -> QWidget:
     lay = QHBoxLayout(row)
     lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(12)
+    if hud.CLEAN:  # 0.15.0-beta.9: a plain heading, no "//" and no line
+        lay.addWidget(_label(text, font=hud.text_font(13, 600), color=hud.TEXT2))
+        lay.addStretch(1)
+        return row
     lay.addWidget(_label(f"// {text}", font=hud.hud_font(11, 600, 22), color="#a3aebb"))
     lay.addWidget(_FadeLine(), 1)
     return row
@@ -188,6 +199,24 @@ class Monogram(QWidget):
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if hud.CLEAN:  # 0.15.0-beta.9: a layered tile, as an app's icon
+            r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+            path = QPainterPath()
+            path.addRoundedRect(r, r.width() * 0.27, r.width() * 0.27)
+            g = QLinearGradient(r.topLeft(), r.bottomLeft())
+            g.setColorAt(0, QColor(self.color).lighter(135))
+            g.setColorAt(1, QColor(self.color).darker(115))
+            p.fillPath(path, g)
+            gloss = QPainterPath()
+            gloss.addRoundedRect(r.adjusted(2, 2, -2, -r.height() * 0.5), r.width() * 0.22, r.width() * 0.22)
+            p.fillPath(gloss, QColor(255, 255, 255, 46))
+            p.setPen(QPen(QColor(255, 255, 255, 90), 1))
+            p.drawPath(path)
+            p.setFont(hud.text_font(16, 700))
+            p.setPen(QColor("#ffffff"))
+            p.drawText(QRectF(self.rect()), int(Qt.AlignmentFlag.AlignCenter), self.letter)
+            p.end()
+            return
         p.fillPath(hud.chamfer(QRectF(self.rect()), 8), QColor(self.color))
         p.setFont(hud.hud_font(15, 700, 0))
         p.setPen(QColor(hud.BG))
@@ -203,9 +232,9 @@ class Tag(QWidget):
     be dragged onto another card to move the app, and a click opens its menu (Move to, New channel, Remove). ``locked``: the
     app was put on an output by another program, which Sluice leaves alone, so its tag shows a lock and does not drag."""
 
-    def __init__(self, text: str, light: str = hud.SEG_OFF, key: str = "", owner=None, locked: str = "") -> None:
+    def __init__(self, text: str, light: Optional[str] = None, key: str = "", owner=None, locked: str = "") -> None:
         super().__init__()
-        self.text, self.light = text, light
+        self.text, self.light = text, light or hud.SEG_OFF
         self.key, self.owner, self.locked = key, owner, locked
         self._press = None
         self.setFont(hud.mono_font(10, 500))
@@ -288,9 +317,15 @@ class Tag(QWidget):
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        p.setPen(QPen(QColor(hud.EDGE), 1))
-        p.drawRect(r)
+        if hud.CLEAN:  # a soft pill
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(hud.SEG_OFF))
+            p.drawRoundedRect(r, 9, 9)
+        else:
+            p.setPen(QPen(QColor(hud.EDGE), 1))
+            p.drawRect(r)
         hud.square_light(p, QPointF(9, r.center().y()), 5, self.light, glow=self.light != hud.SEG_OFF)
         p.setPen(QColor(hud.TEXT2))
         p.setFont(self.font())
@@ -339,6 +374,20 @@ class TagButton(Tag):
         p = QPainter(self)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         color = hud.accent() if self.accent else hud.EDGE_HI
+        if hud.CLEAN:  # 0.15.0-beta.9: a pill, as the app tags beside it
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(QPen(QColor(color), 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(r, 9, 9)
+            p.setPen(QColor(hud.accent() if self.accent else hud.TEXT2))
+            p.setFont(self.font())
+            p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), self.text)
+            if self.hasFocus():
+                p.setPen(QPen(QColor(hud.TEXT), 1, Qt.PenStyle.DotLine))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRoundedRect(r.adjusted(2, 2, -2, -2), 7, 7)
+            p.end()
+            return
         p.setPen(QPen(QColor(color), 1))
         p.drawRect(r)
         p.setPen(QColor(hud.accent() if self.accent else hud.TEXT2))
@@ -386,6 +435,27 @@ def paint_drop(p: QPainter, rect: QRectF, state: str, color: str, words: str) ->
     if not state:
         return
     r = rect.adjusted(3, 3, -3, -3)
+    if hud.CLEAN:  # 0.15.0-beta.9: rounded, as the cards are; the words on a solid pill
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if state == "over":
+            p.setPen(QPen(QColor(color), 2))
+            p.setBrush(hud.qcolor(hud.BG, 0.72))
+            p.drawRoundedRect(r, 21, 21)
+            words = hud.case(words)
+            p.setFont(hud.text_font(13.5, 600))
+            width = min(r.width() - 24, p.fontMetrics().horizontalAdvance(words) + 36)
+            pill = QRectF(r.center().x() - width / 2, r.center().y() - 18, width, 36)
+            p.setPen(QPen(QColor(color), 1.5))
+            p.setBrush(QColor(looks.CLEAN_PANEL))
+            p.drawRoundedRect(pill, 18, 18)
+            p.setPen(QColor(hud.TEXT))
+            text = p.fontMetrics().elidedText(words, Qt.TextElideMode.ElideRight, int(pill.width() - 20))
+            p.drawText(pill, int(Qt.AlignmentFlag.AlignCenter), text)
+        else:
+            p.setPen(QPen(QColor(hud.EDGE_HI), 1.5, Qt.PenStyle.DashLine))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(r, 21, 21)
+        return
     if state == "over":
         p.fillRect(r, hud.qcolor(hud.BG, 0.72))
         p.setPen(QPen(QColor(color), 2))
@@ -417,6 +487,24 @@ class LinkDiamond(QPushButton):
         self.setAccessibleName("Link Broadcast to Listen")
 
     def paintEvent(self, _event) -> None:  # noqa: N802
+        if hud.CLEAN:  # 0.15.0-beta.9: a round chain button with "Link" or "Linked" under it
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            c = QPointF(self.width() / 2, 13)
+            on = self.isChecked()
+            p.setPen(QPen(QColor(hud.EDGE_HI), 1))
+            p.setBrush(QColor(hud.TEXT if on else hud.PANEL))
+            p.drawEllipse(c, 11, 11)
+            if self.hasFocus():
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.setPen(QPen(QColor(hud.TEXT), 1, Qt.PenStyle.DotLine))
+                p.drawEllipse(c, 12.5, 12.5)
+            hud.paint_icon("link")(p, QRectF(c.x() - 6, c.y() - 6, 12, 12), QColor(hud.BG if on else hud.TEXT2))
+            p.setFont(hud.text_font(10.5, 500))
+            p.setPen(QColor(hud.TEXT if on else hud.DIM))
+            p.drawText(QRectF(0, 27, self.width(), 14), int(Qt.AlignmentFlag.AlignCenter), "Linked" if on else "Link")
+            p.end()
+            return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         c = QPointF(self.width() / 2, 13)
@@ -481,6 +569,28 @@ class MicRing(QPushButton):
             self._paint(event)
 
     def _paint(self, _event) -> None:  # noqa: N802
+        if hud.CLEAN:  # 0.15.0-beta.9: a plain circle with the level as an arc
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            c = QPointF(self.width() / 2, self.height() / 2)
+            r = min(self.width(), self.height()) / 2 - 10
+            box = QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r)
+            p.setPen(QPen(QColor(hud.SEG_OFF), 8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawEllipse(box)
+            color = hud.MUTE if self.muted else hud.LIVE
+            if not self.muted and self.level > 0.01:
+                p.setPen(QPen(QColor(color), 8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                p.drawArc(box, 90 * 16, int(-360 * min(1.0, self.level) * 16))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(hud.qcolor(color, 0.14))
+            p.drawEllipse(c, r - 16, r - 16)
+            p.setFont(hud.text_font(14, 600))
+            p.setPen(QColor(color))
+            p.drawText(
+                QRectF(c.x() - 50, c.y() - 12, 100, 24), int(Qt.AlignmentFlag.AlignCenter), "Muted" if self.muted else "Live"
+            )
+            p.end()
+            return
         import math
 
         p = QPainter(self)
@@ -634,6 +744,20 @@ SHORT_NAMES = {  # 0.15.0-beta.6: for a narrow voice-chain module, in place of c
 }
 
 
+CLEAN_SHORT_NAMES = {  # 0.15.0-beta.9: the same, as the Clean look writes them
+    "ECHO REDUCER": "De-echo",
+    "NOISE REDUCER": "Denoise",
+    "COMPRESSOR": "Comp",
+    "NOISE GATE": "Gate",
+    "HIGH-PASS": "HPF",
+    "3-BAND EQ": "EQ",
+}
+
+
+CLEAN_PAIR = ("ECHO REDUCER", "NOISE REDUCER")
+CLEAN_LONGEST_NAME = "Noise Reducer"
+
+
 class ChainModule(QPushButton):
     """One effect of the voice chain: its number, name, an on light, a small live picture and a value."""
 
@@ -701,6 +825,40 @@ class ChainModule(QPushButton):
             self.update()
 
     def paintEvent(self, _event) -> None:  # noqa: N802
+        if hud.CLEAN:  # 0.15.0-beta.9: the effect's name and whether it is on; the graphs stay in the Effects window
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+            on = not self.effect.bypass
+            p.setPen(QPen(QColor(hud.EDGE), 1))
+            p.setBrush(QColor(hud.PANEL if not self.underMouse() else hud.EDGE))
+            p.drawRoundedRect(r, 10, 10)
+            if self.hasFocus():
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.setPen(QPen(QColor(hud.TEXT), 1, Qt.PenStyle.DotLine))
+                p.drawRoundedRect(r.adjusted(2, 2, -2, -2), 8, 8)
+            p.setPen(QColor(hud.TEXT if on else hud.DIM))
+            room = int(r.width() - 20)
+            # The whole name where it fits, its short name where it does not. The two reducers change together (the boxes
+            # of a chain are equally wide, and "Echo Reducer" beside "Denoise" looked like a mistake).
+            p.setFont(hud.text_font(12.5, 500))
+            name = self.effect.name
+            widest = CLEAN_LONGEST_NAME if name.upper() in CLEAN_PAIR else name
+            if p.fontMetrics().horizontalAdvance(widest) > room:
+                name = CLEAN_SHORT_NAMES.get(name.upper(), name)
+            name = p.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, room)
+            p.drawText(QRectF(r.left() + 11, r.top() + 8, r.width() - 20, 18), int(Qt.AlignmentFlag.AlignVCenter), name)
+            p.setFont(hud.text_font(11, 500))
+            p.setPen(QColor(hud.DIM))
+            p.drawText(QRectF(r.left() + 11, r.bottom() - 26, 40, 18), int(Qt.AlignmentFlag.AlignVCenter), "On" if on else "Off")
+            sw = QRectF(r.right() - 42, r.bottom() - 26, 32, 18)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(hud.LIVE if on else hud.SEG_OFF))
+            p.drawRoundedRect(sw, 9, 9)
+            p.setBrush(QColor("#ffffff" if on else hud.DIM))
+            p.drawEllipse(QPointF(sw.right() - 9 if on else sw.left() + 9, sw.center().y()), 6.5, 6.5)
+            p.end()
+            return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
@@ -1078,7 +1236,7 @@ class YouBand(QWidget):
             for axis, word in (("room", "ROOM"), ("voice", "VOICE")):
                 name, changed = presets.axis_state(strip.channel.effects, axis)
                 if name:
-                    parts.append(f"{word} {name.upper()}{' *' if changed else ''}")
+                    parts.append(f"{hud.caps(word.capitalize())} {hud.caps(name)}{' *' if changed else ''}")
             return " · ".join(parts)
         except Exception:  # noqa: BLE001 - the words are only a summary
             return ""
@@ -1128,12 +1286,16 @@ class ChannelCard(hud.Panel):
         head = QHBoxLayout()
         head.setSpacing(10)
         letter = (self.channel.label[:1] or "?").upper()
-        head.addWidget(Monogram(letter, self._tint()))
+        head.addWidget(Monogram(letter, self._tint(), 38 if hud.CLEAN else 34))
         names = QVBoxLayout()
         names.setSpacing(4)
         top = QHBoxLayout()
         top.setSpacing(8)
-        self.name = _label(self.channel.label.upper(), font=hud.hud_font(15, 600, 10), shrink=True)  # a long name ends in "…"
+        self.name = (
+            _label(self.channel.label, font=hud.text_font(16.5, 650), shrink=True)  # 0.15.0-beta.9: as written, larger
+            if hud.CLEAN
+            else _label(self.channel.label.upper(), font=hud.hud_font(15, 600, 10), shrink=True)
+        )  # a long name ends in "…"
         top.addWidget(self.name)
         # 0.15.0: OBS records this channel's own device (Sluice: Game)
         self.obs_badge = Tag("OBS", hud.CAST)
@@ -1179,6 +1341,11 @@ class ChannelCard(hud.Panel):
             if size >= 120:  # (on the smallest dials the word alone fits better)
                 mute.icon_painter = hud.paint_icon(hud.mix_icon(mix.id))
             mute.setFixedWidth(size)
+            mute.calm = mix.id == MONITOR  # 0.15.0-beta.9: a muted Listen is calm; only a mute that leaves the stream is red
+            if hud.CLEAN:  # 0.15.0-beta.9: a small round icon toggle under the dial
+                mute.round = True
+                mute.icon_painter = hud.paint_icon(hud.mix_icon(mix.id))
+                mute.setFixedSize(40, 40)  # (the style sheet's least height for a button)
             mute.clicked.connect(
                 lambda _c=False, mix_id=mix.id, b=mute: self._on_mute(mix_id, b.isChecked())
             )  # (state read back: PySide gives a partial no argument)
@@ -1333,7 +1500,8 @@ class ChannelCard(hud.Panel):
         lay = QVBoxLayout(popup)
         lay.setContentsMargins(8, 8, 8, 8)
         lay.setSpacing(6)
-        lay.addWidget(_label(f"ON {self.channel.label.upper()}", font=hud.hud_font(10, 600, 16), color=hud.DIM))
+        on = f"On {self.channel.label}" if hud.CLEAN else f"ON {self.channel.label.upper()}"
+        lay.addWidget(_label(on, font=hud.hud_font(10, 600, 16), color=hud.DIM))
         for entry in self._tag_entries():
             lay.addWidget(self._make_tag(entry))
         lay.addWidget(_label("Drag one onto another card to move it.", font=hud.text_font(11.5), color=hud.DIM))
@@ -1481,6 +1649,11 @@ class MasterCard(hud.Panel):
     limiter is catching peaks or it is too loud (the limiter's button went to Settings › Audio: it stays on), its mute (the
     whole block turns red when muted) and, for Headphones, Hear my stream."""
 
+    def paintEvent(self, event) -> None:  # noqa: N802
+        if hud.CLEAN:  # 0.15.0-beta.9: the column is not a box in the Clean look: Headphones and Stream are cards
+            return
+        super().paintEvent(event)
+
     def __init__(self, view: "ConsoleView") -> None:
         super().__init__(hud.TEXT, edge=hud.EDGE_HI)
         self.setFixedWidth(MASTER_W)
@@ -1502,8 +1675,9 @@ class MasterCard(hud.Panel):
         self.parts: dict = {}
         self.mode = ""
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(14, 14, 14, 14)
-        outer.setSpacing(10)
+        clean = hud.CLEAN  # no outer box: Headphones and Stream are cards of their own, as wide as the column
+        outer.setContentsMargins(*((0, 0, 0, 0) if clean else (14, 14, 14, 14)))
+        outer.setSpacing(14 if clean else 10)
         mixes = self.engine.mixer.mixes
         for mix in mixes:
             block = hud.Panel(hud.mix_color(mix.id), edge=hud.EDGE)
@@ -1542,6 +1716,7 @@ class MasterCard(hud.Panel):
             muted_line.hide()
             keys = {MONITOR: "Ctrl+Shift+L", STREAM: "Ctrl+Shift+B"}.get(mix.id, "")
             mute = hud.HudButton("Mute", hud.mix_tone(mix.id), checkable=True, height=30)
+            mute.calm = mix.id == MONITOR  # 0.15.0-beta.9
             mute.setAccessibleName(f"Mute {mix.label}")
             mute.setToolTip(f"Mute {mix.label}" + (f" ({keys})" if keys else ""))
             mute.clicked.connect(lambda _c=False, mix_id=mix.id, b=mute: self._on_mute(mix_id, b.isChecked()))
@@ -1574,7 +1749,8 @@ class MasterCard(hud.Panel):
             self.muted_lines[mix.id] = muted_line
             self.watches[mix.id] = health.LevelWatch()
             self.level_states[mix.id] = "ok"
-        outer.addStretch(1)
+        # 0.15.0-beta.9: no stretch under the last block. The column ends just below Stream (it reached the bottom of the
+        # window, with an empty box under Stream); ConsoleView puts the space under it.
         self.arrange("tall" if len(mixes) <= 2 else "medium", 128 if len(mixes) <= 2 else 100)
         self.sync()
 
@@ -1635,7 +1811,10 @@ class MasterCard(hud.Panel):
                 continue
             part["tag"].show()
             box.setSpacing(7 if mode == "tall" else 3)
-            box.setContentsMargins(14, 12, 14, 12) if mode == "tall" else box.setContentsMargins(12, 8, 12, 8)
+            if hud.CLEAN:  # (a card of its own: the padding of a channel's card)
+                box.setContentsMargins(16, 14, 16, 14) if mode == "tall" else box.setContentsMargins(14, 10, 14, 10)
+            else:
+                box.setContentsMargins(14, 12, 14, 12) if mode == "tall" else box.setContentsMargins(12, 8, 12, 8)
             head = QHBoxLayout()
             head.addWidget(part["title"])
             head.addStretch(1)
@@ -1961,6 +2140,8 @@ class _Floor(QWidget):
     """The console's background: near black."""
 
     def paintEvent(self, _event) -> None:  # noqa: N802
+        if hud.CLEAN:  # 0.15.0-beta.9: the window's own floor (and, with glass, its background) shows through
+            return
         p = QPainter(self)
         p.fillRect(self.rect(), QColor(hud.BG))
         p.end()
@@ -1981,20 +2162,8 @@ class ConsoleView(_Floor):
         outer.setSpacing(14)
         self.you = YouBand(self)
         outer.addWidget(self.you)
-        head = QHBoxLayout()
-        head.setSpacing(14)
-        # 0.14.0-beta.5: the hint follows the heading (it sat in the middle of the row, away from what it explains)
-        head.addWidget(_heading("THE MIX"), 0)
-        head.addWidget(
-            _label(
-                "Drag a dial up or down to set its level. The lit ring is the sound right now.",
-                font=None,
-                color=hud.DIM,
-                shrink=True,
-            ),
-            1,
-        )
-        outer.addLayout(head)
+        self.mix_head = self._mix_head()
+        outer.addWidget(self.mix_head)
         # 0.14.0-beta.2: the channel cards scroll; Master out stays in view at the right (it scrolled away with the cards); the
         # first-run card sits in the scrolling part, at its full height (it was squeezed between the you band and the cards)
         body = QHBoxLayout()
@@ -2027,6 +2196,8 @@ class ConsoleView(_Floor):
         self.master_scroll.setFixedWidth(MASTER_W + 12)
         self.master_scroll.viewport().installEventFilter(self)  # 0.15.0-beta.7: its height picks the blocks' layout
         body.addWidget(self.master_scroll)
+        for area in (scroll, self.master_scroll):  # 0.15.0-beta.9: glass shows what is behind it where it is now
+            area.verticalScrollBar().valueChanged.connect(self._glass_moved)
         outer.addLayout(body, 1)
 
     def set_intro(self, widget) -> None:
@@ -2065,6 +2236,12 @@ class ConsoleView(_Floor):
             self.fit_master()
         return super().eventFilter(watched, event)
 
+    def _glass_moved(self, *_args) -> None:
+        """The cards scrolled: with glass, each one's frost is the background at its new place."""
+        if hud.CLEAN and looks.glass() > 0.0:
+            for panel in self.findChildren(hud.Panel):
+                panel.update()
+
     def fit_master(self) -> None:
         """0.15.0-beta.7: the Headphones and Stream blocks take the layout that fits the column's height."""
         master = getattr(self, "master", None)
@@ -2081,6 +2258,26 @@ class ConsoleView(_Floor):
         return chosen or mixes
 
     # ---------------------------------------------------------------- building
+    def _mix_head(self) -> QWidget:
+        """The heading over the cards and the hint beside it (built again with the rest when the look or text size changes)."""
+        row = QWidget()
+        head = QHBoxLayout(row)
+        head.setContentsMargins(0, 0, 0, 0)
+        head.setSpacing(14)
+        # 0.14.0-beta.5: the hint follows the heading (it sat in the middle of the row, away from what it explains)
+        head.addWidget(_heading("THE MIX"), 0)
+        ring = "inner ring" if hud.CLEAN else "lit ring"
+        head.addWidget(
+            _label(
+                f"Drag a dial up or down to set its level. The {ring} is the sound right now.",
+                font=None,
+                color=hud.DIM,
+                shrink=True,
+            ),
+            1,
+        )
+        return row
+
     def rebuild_all(self) -> None:
         """0.15.0-beta.6: build everything again (the text size changed): the top row too, not only the cards."""
         layout = self.layout()
@@ -2088,6 +2285,12 @@ class ConsoleView(_Floor):
         old = self.you
         self.you = YouBand(self)
         layout.insertWidget(index, self.you)
+        old.hide()
+        old.deleteLater()
+        index = layout.indexOf(self.mix_head)  # 0.15.0-beta.9: the heading over the cards too
+        old = self.mix_head
+        self.mix_head = self._mix_head()
+        layout.insertWidget(index, self.mix_head)
         old.hide()
         old.deleteLater()
         self.rebuild()
@@ -2106,7 +2309,16 @@ class ConsoleView(_Floor):
         strips = list(self.window_.strips)
         self.cards = [ChannelCard(self, strip, i + 1) for i, strip in enumerate(strips)]
         self.master = MasterCard(self)
-        self.master_scroll.setWidget(self.master)
+        holder = QWidget()  # 0.15.0-beta.9: the column is as tall as what is in it; the space is under it
+        holder.setObjectName("masterholder")
+        holder.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        holder.setStyleSheet("QWidget#masterholder { background: transparent; }")
+        held = QVBoxLayout(holder)
+        held.setContentsMargins(0, 0, 0, 0)
+        held.setSpacing(0)
+        held.addWidget(self.master)
+        held.addStretch(1)
+        self.master_scroll.setWidget(holder)
         self.fit_master()
         self.add_card = AddCard(self)
         self._place()

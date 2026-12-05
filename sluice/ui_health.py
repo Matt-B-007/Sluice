@@ -18,7 +18,11 @@ from . import ui_hud as hud
 from .model import BUFFER_CHOICES, MONITOR
 from .ui_console import _heading, _label, _recolor
 
-COLORS = {"ok": hud.LIVE, "crackle": hud.WARN, "bad": hud.MUTE}
+
+def state_color(state: str) -> str:
+    """Green, amber or red for "ok", "crackle" or "bad", in the look in use (0.15.0-beta.9: asked for when needed; a table
+    made when the program started kept the Console look's colours)."""
+    return {"ok": hud.LIVE, "crackle": hud.WARN, "bad": hud.MUTE}[state]
 
 
 class CrackleStrip(QWidget):
@@ -135,7 +139,7 @@ class HealthPanel(hud.Panel):
         offer = engine.delay_offer()
         if state != self.state:
             self.state = state
-            color = COLORS[state]
+            color = state_color(state)
             self.bar = color
             self.edge = hud.EDGE if state == "ok" else color
             self.title.setText(health.TITLES[state])
@@ -155,7 +159,7 @@ class HealthPanel(hud.Panel):
         self.quality_value.setText(health.rate_text(rate))
         total = engine.crackles.total
         self.crackles_value.setText(str(total))
-        _recolor(self.crackles_value, hud.TEXT if state == "ok" else COLORS[state])
+        _recolor(self.crackles_value, hud.TEXT if state == "ok" else state_color(state))
         self.strip.set_bars(engine.crackles.bars(now))
         if self.details is not None and self.details.isVisible():
             self.details.refresh()
@@ -283,7 +287,7 @@ class HealthDetails(QDialog):
         now = time.monotonic()
         frames, rate = int(io.blocksize), int(io.sample_rate or 48000)
         state = engine.health_state()
-        color = COLORS[state]
+        color = state_color(state)
         self.panel.bar = color
         self.panel.update()
         self.title.setText(("●  " if state == "ok" else "▲  " if state == "crackle" else "■  ") + health.TITLES[state])

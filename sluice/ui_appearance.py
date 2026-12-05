@@ -69,7 +69,7 @@ class AccentButton(QPushButton):
         hud.square_light(p, QPointF(r.left() + 18, r.center().y()), 12, self.color)
         p.setFont(hud.hud_font(10.5, 700, 18))
         p.setPen(QColor(hud.TEXT if on else hud.TEXT2))
-        p.drawText(r.adjusted(32, 0, 0, 0), int(Qt.AlignmentFlag.AlignVCenter), self.name.upper())
+        p.drawText(r.adjusted(32, 0, 0, 0), int(Qt.AlignmentFlag.AlignVCenter), hud.caps(self.name))
         if self.hasFocus():
             p.setPen(QPen(QColor(hud.TEXT), 1, Qt.PenStyle.DotLine))
             p.drawPath(hud.chamfer(r.adjusted(3, 3, -3, -3), 5))
@@ -114,7 +114,7 @@ class ReadoutTile(QPushButton):
         p.drawText(QRectF(r.left() + 10, r.top() + 6, 14, 16), int(Qt.AlignmentFlag.AlignVCenter), self.letter)
         p.setPen(QColor(hud.TEXT))
         room = QRectF(r.left() + 26, r.top() + 6, r.width() - 50, 16)
-        text = readouts.NAMES[self.letter].upper()
+        text = hud.caps(readouts.NAMES[self.letter])
         for size, spacing in ((10.5, 16), (9.5, 8), (8.5, 4)):  # 0.14.0-beta.5: smaller, then cut short, never clipped
             p.setFont(hud.hud_font(size, 700, spacing))
             if p.fontMetrics().horizontalAdvance(text) <= room.width():
@@ -205,7 +205,7 @@ class AppearancePicker(QWidget):
         side.addWidget(self.preview, 0, Qt.AlignmentFlag.AlignHCenter)
         self.preview_name = QLabel("")
         self.preview_name.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview_name.setStyleSheet(f"font-family: 'Chakra Petch'; font-size: 17px; font-weight: 700; color: {hud.TEXT};")
+        self.preview_name.setStyleSheet(f"{hud.heading_css(17, 700, 0)} color: {hud.TEXT};")
         side.addWidget(self.preview_name)
         self.preview_blurb = QLabel("")
         self.preview_blurb.setWordWrap(True)
@@ -330,10 +330,10 @@ class AppearancePicker(QWidget):
             self.preview_for.setText("PREVIEW · EVERY CHANNEL")
         else:
             current = readouts.style_for(mixer, target) if target is not None else readouts.DEFAULT
-            self.preview_for.setText(f"PREVIEW · {(target.label if target else '').upper()}")
+            self.preview_for.setText(f"{hud.caps('Preview')} · {hud.caps(target.label if target else '')}")
         for letter, tile in self.tiles.items():
             tile.setChecked(letter == current)
             tile.update()
         self.preview.set_style(current)
-        self.preview_name.setText(f"{current} · {readouts.NAMES[current].upper()}")
+        self.preview_name.setText(f"{current} · {hud.caps(readouts.NAMES[current])}")
         self.preview_blurb.setText(readouts.BLURBS[current])

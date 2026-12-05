@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 from .effects import BUILTINS, ParamInfo, builtin_names
 from . import ui_dialog
 from . import presets, themes, ui_icons as icons
+from . import ui_hud as hud
 from .model import MIN_DB, Effect, new_effect_id
 from .ui_room import MeasureEchoDialog, MeasureRoomDialog, MeasureVoiceDialog
 from .ui_live import LivePanel
@@ -165,8 +166,6 @@ class CardDelegate(QStyledItemDelegate):
     def paint(self, painter, option, index) -> None:
         """0.15.0: drawn as the console's modules: a cut-corner panel, the name in capitals, a small light that is lit while
         the effect is on, and the accent edge on the one selected."""
-        from . import ui_hud as hud
-
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         card = self._card(option)
@@ -208,7 +207,7 @@ class CardDelegate(QStyledItemDelegate):
         painter.setPen(QColor(hud.TEXT if on else hud.DIM))
         metrics = QFontMetrics(name)
         label = metrics.elidedText(
-            str(index.data(Qt.ItemDataRole.DisplayRole)).upper(), Qt.TextElideMode.ElideRight, int(card.width() - 24)
+            hud.caps(str(index.data(Qt.ItemDataRole.DisplayRole))), Qt.TextElideMode.ElideRight, int(card.width() - 24)
         )
         painter.drawText(
             QRectF(card.left() + 12, card.top() + 48, card.width() - 24, 22),
@@ -305,9 +304,9 @@ class EffectsDialog(QDialog):
         root.setSpacing(24)
         head = QVBoxLayout()
         head.setSpacing(4)
-        heading = QLabel(f"{channel.label} effects".upper())
+        heading = QLabel(hud.caps(f"{channel.label} effects"))
         heading.setObjectName("title")
-        heading.setStyleSheet("font-family: 'Chakra Petch'; font-size: 20px; font-weight: 700; letter-spacing: 3px;")
+        heading.setStyleSheet(hud.heading_css(20, 700, 3))
         caption = QLabel("Sound passes through these from left to right.")
         caption.setObjectName("hint")
         head.addWidget(heading)
@@ -327,9 +326,9 @@ class EffectsDialog(QDialog):
         for axis, title in (("room", "Room"), ("style", "Voice style")):
             top = QHBoxLayout()
             top.setSpacing(8)
-            label = QLabel(title.upper())  # 0.15.0: headings in capitals, as in the console
+            label = QLabel(hud.caps(title))  # 0.15.0: headings in capitals, as in the console
             label.setObjectName("tag")
-            label.setStyleSheet("font-family: 'Chakra Petch'; font-weight: 600; letter-spacing: 1.5px;")
+            label.setStyleSheet(hud.heading_css(None, 600, 1.5))
             top.addWidget(label)
             status = QLabel("")
             status.setObjectName("hint")

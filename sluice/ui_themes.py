@@ -14,7 +14,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QGuiApplication, QPalette
 from PySide6.QtWidgets import QWidget
 
-from . import themes
+from . import looks, themes
 
 log = logging.getLogger("sluice.ui")
 
@@ -85,6 +85,71 @@ class ThemesMixin:
             refresh()
         self.say(f"Accent: {ui_hud.ACCENTS[key][0]}.")
 
+    def set_look(self, look: str) -> None:
+        """0.15.0-beta.9, Settings › Appearance › Look: Console or Clean, shown at once. Everything built with the old look's
+        colours and type is built again; the small windows open in the old look are closed (they open in the new one)."""
+        from PySide6.QtWidgets import QDialog
+
+        from . import ui_hud
+
+        look = looks.valid_look(look)
+        if look == self.engine.mixer.look:
+            return
+        self.engine.mixer.look = look
+        self.apply_theme()
+        settings = getattr(self, "settings_window", None)
+        for dialog in self.findChildren(QDialog):
+            if dialog is not settings and dialog.isVisible():
+                dialog.close()
+        self.needs_panel = None
+        popover = getattr(self, "_popover", None)
+        if popover is not None:
+            popover.hide()
+            popover.deleteLater()
+            self._popover = None
+        self.dress_top_bar()
+        for button in self.findChildren(ui_hud.HudButton):
+            button.restyle()
+        for row in self.findChildren(ui_hud.Segmented):
+            row.restyle()
+        console = getattr(self, "console", None)
+        if console is not None:
+            console.rebuild_all()
+        self._needs_width_set = False
+        self.update_needs()
+        self._repaint_all()
+        self.save_settings()
+        self.say(f"Look: {looks.LOOK_NAMES[look]}.")
+
+    def set_glass(self, strength: float, save: bool = True) -> None:
+        """Settings › Appearance › Glass (the Clean look): 0 is solid panels with no background; more shows more of the
+        background, frosted under every panel. ``save``: off while the slider is being dragged."""
+        self.engine.mixer.glass = looks.valid_glass(strength)
+        looks.set_look(glass=self.engine.mixer.glass)
+        self._repaint_all()
+        if save:
+            self.save_settings()
+            self.say(f"Glass: {round(self.engine.mixer.glass * 100)}%.")
+
+    def set_wallpaper(self, key: str, picture: Optional[str] = None) -> None:
+        """Settings › Appearance › Background (under the glass): Aurora, Midnight, Graphite or your own picture."""
+        mixer = self.engine.mixer
+        if picture is not None:
+            mixer.wallpaper_picture = picture
+        mixer.wallpaper = looks.valid_wallpaper(key)
+        looks.set_look(wallpaper=mixer.wallpaper, picture=mixer.wallpaper_picture)
+        self._repaint_all()
+        self.save_settings()
+        self.say(f"Background: {looks.WALLPAPER_NAMES[mixer.wallpaper]}.")
+
+    def _repaint_all(self) -> None:
+        root = self.centralWidget()
+        if root is None:
+            return
+        root.update()
+        for child in root.findChildren(QWidget):
+            child.update()
+
     def set_smoothness(self, key: str) -> None:
         """0.14.0-beta.3: Settings › Appearance › Smoothness: Light (15 a second), Smooth (30) or Max (follows the audio)."""
         from . import ui_hud
@@ -128,6 +193,9 @@ class ThemesMixin:
         from . import ui_hud
 
         self.engine.mixer.skin = "calm"  # 0.14.0: one look; the old skins and themes are gone
+        mixer = self.engine.mixer  # 0.15.0-beta.9: the look (Console or Clean), its glass and its background
+        looks.set_look(mixer.look, mixer.glass, mixer.wallpaper, mixer.wallpaper_picture)
+        ui_hud.apply_look()
         ui_hud.set_accent(self.engine.mixer.accent)
         ui_hud.set_reduce(self.engine.mixer.reduce_effects)
         ui_hud.set_smoothness(self.engine.mixer.smoothness)

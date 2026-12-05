@@ -226,7 +226,7 @@ class FxGraph(QWidget):
         p.drawText(QRectF(g.right() - 80, g.bottom() + 6, 80, 14), int(Qt.AlignmentFlag.AlignRight), right)
         p.setFont(hud.hud_font(11, 700, 16))
         p.setPen(QColor(hud.TEXT))
-        p.drawText(QRectF(g.left(), 8, g.width() / 2, 20), int(Qt.AlignmentFlag.AlignVCenter), self.effect.name.upper())
+        p.drawText(QRectF(g.left(), 8, g.width() / 2, 20), int(Qt.AlignmentFlag.AlignVCenter), hud.caps(self.effect.name))
         p.setFont(hud.mono_font(10, 600))
         p.setPen(QColor(hud.LIVE_TEXT))
         if kind == "eq":

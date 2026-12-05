@@ -35,6 +35,16 @@ class Problem:
     more: str = ""  # 0.15.0-beta.6: the full sentence, under More
 
 
+@dataclass(frozen=True)
+class Section:
+    """0.15.0-beta.9: a further part of a card, with its own steps and live checks (OBS: hearing its music and sounds)."""
+
+    title: str
+    intro: str
+    steps: tuple = ()
+    checks: tuple = ()
+
+
 @dataclass
 class Card:
     key: str  # "discord", "obs", "apps", "calls"
@@ -47,6 +57,7 @@ class Card:
     switch: str = ""  # the window action for the card's switch ("voice_mic_action", "obs_auto_action")
     modes: dict = field(default_factory=dict)  # OBS: {mode: (steps, checks)}
     mode: str = ""
+    sections: list = field(default_factory=list)  # 0.15.0-beta.9: further parts, shown under the steps in every mode
 
 
 DISCORD = ("discord", "webrtc voiceengine", "vesktop", "webcord", "armcord", "legcord", "com.discordapp.discord")
@@ -278,7 +289,84 @@ def _obs_card(engine, recs, mic_target, problems) -> Card:
             False,
             next(_brief(engine, k)[0] for k in engine.raw_mic if doubled.friendly(doubled.app_of(k)) == "OBS"),
         )
-    return Card("obs", "OBS", "broadcast", status, running, steps, checks, "obs_auto_action", modes, mode)
+    hear = _obs_hear(engine, problems)
+    return Card("obs", "OBS", "broadcast", status, running, steps, checks, "obs_auto_action", modes, mode, [hear])
+
+
+def percent(db: float) -> int:
+    """A level as the percent the dials show (100% is 0 dB; the scale of the desktop's volume slider)."""
+    return int(round(100.0 * (10.0 ** (db / 60.0)))) if db > -60.0 else 0
+
+
+def _obs_hear(engine, problems) -> Section:
+    """0.15.0-beta.9: "Hear OBS's music and sounds": a source in OBS (music on a start page, alerts, a media file) reaches
+    the stream inside OBS; you hear it only if OBS also plays it (Monitor and Output), through Sluice, on a channel that is
+    not in Broadcast (in Broadcast, the stream would get it a second time)."""
+    steps = (
+        ("Open the source's audio settings in OBS", "Edit › Advanced Audio Properties"),
+        (
+            "Set its Audio Monitoring to Monitor and Output",
+            "Your stream gets it and OBS plays it for you. (Monitor Only: you hear it, your stream does not)",
+        ),
+        ("Leave OBS's Monitoring Device on Default", "File › Settings › Audio › Advanced › Monitoring Device"),
+        ("Set how loud you hear it in Sluice", "The Listen dial on the OBS channel's card"),
+    )
+    playing = engine.obs_streams() if hasattr(engine, "obs_streams") else []
+    own = engine.obs_own_channels() if hasattr(engine, "obs_own_channels") else []
+    checks = []
+    if not playing and not own:
+        checks.append(Check(None, "OBS plays its sound through Sluice (checked while a source plays)"))
+        return Section("Hear OBS's music and sounds", HEAR_INTRO, steps, tuple(checks))
+    if playing:
+        checks.append(Check(True, "OBS plays its sound through Sluice"))
+    else:
+        checks.append(Check(None, "OBS is not playing anything now (checked while a source plays)"))
+    if not own:
+        checks.append(
+            Check(
+                None,
+                "OBS's sound is on Desktop (no channel of its own)",
+                ("Give OBS a channel", "obschannel:") if playing else None,
+            )
+        )
+        return Section("Hear OBS's music and sounds", HEAR_INTRO, steps, tuple(checks))
+    loud = {c.id for c in engine.obs_in_broadcast()}
+    for channel in own:
+        if channel.id in loud:
+            checks.append(
+                Check(
+                    False,
+                    f"{channel.label} is in Broadcast: your stream would get OBS's sound twice",
+                    ("Mute in Broadcast", f"obsmute:{channel.id}"),
+                )
+            )
+            problems.append(
+                Problem(
+                    f"{channel.label} is in Broadcast",
+                    "Your stream would get OBS's sound twice. Mute it in Broadcast: you still hear it.",
+                    ("Mute in Broadcast", f"obsmute:{channel.id}"),
+                )
+            )
+        else:
+            checks.append(Check(True, f"{channel.label} is not in Broadcast (your stream gets that sound from OBS itself)"))
+        level = channel.levels.get("monitor", 0.0)
+        if channel.mutes.get("monitor") or level <= -60.0:
+            checks.append(
+                Check(
+                    None,
+                    f"{channel.label} is muted in Listen: you won't hear OBS's sound",
+                    ("Unmute", f"obslisten:{channel.id}"),
+                )
+            )
+        else:
+            checks.append(Check(True, f"You hear it: {channel.label}'s Listen dial is at {percent(level)}%"))
+    return Section("Hear OBS's music and sounds", HEAR_INTRO, steps, tuple(checks))
+
+
+HEAR_INTRO = (
+    "Music or sounds you add as a source in OBS (a start page, alerts, a video) go to your stream inside OBS. "
+    "To hear them yourself:"
+)
 
 
 def _apps_card(engine, streams) -> Card:

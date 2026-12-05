@@ -1301,6 +1301,24 @@ class Engine:
                 out.add(channel.id)
         return out
 
+    def obs_streams(self) -> list:
+        """0.15.0-beta.9: what OBS itself is playing now (its audio monitoring: a source set to Monitor and Output)."""
+        return [s for s in self.streams if not s.names.isdisjoint(autoroute.RECORDERS) or s.name.lower() in autoroute.RECORDERS]
+
+    def obs_own_channels(self) -> list:
+        """The channels of its own that OBS plays into (not Desktop, which holds everything with no channel)."""
+        ids = self.feed_left_out()
+        return [c for c in self.mixer.channels if c.id in ids and not c.is_desktop and not c.devices]
+
+    def obs_in_broadcast(self) -> list:
+        """0.15.0-beta.9: OBS's own channels that are audible in Broadcast. OBS already has that sound (it is OBS's own);
+        in Broadcast, a stream that records Broadcast gets it twice, and "Hear my stream" plays it to you twice."""
+        try:
+            stream = self.mixer.mix(STREAM)
+        except KeyError:
+            return []
+        return [c for c in self.obs_own_channels() if self.mixer.route_gain(c, stream) > 0.0]
+
     def _push_feed_gains(self) -> None:
         """The feed: every channel at its Broadcast level, but not the microphones (OBS's Mic/Aux records Sluice: Mic) and not
         OBS's own sound; Broadcast's master fader, mute and limiter."""

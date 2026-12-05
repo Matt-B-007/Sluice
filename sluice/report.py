@@ -776,8 +776,16 @@ def look_summary() -> str:
     except (OSError, ValueError):
         saved = {}
     saved = saved if isinstance(saved, dict) else {}
+    from . import looks
+
+    look = looks.valid_look(saved.get("look"))  # 0.15.0-beta.9: Console or Clean (with how much glass over which background)
+    if look == looks.CLEAN:
+        glass = looks.valid_glass(saved.get("glass"))
+        look += (
+            f" (glass {round(glass * 100)}%" + (f" over {looks.valid_wallpaper(saved.get('wallpaper'))}" if glass else "") + ")"
+        )
     return (
-        f"Look: console, accent {saved.get('accent', 'plasma')}, readouts {saved.get('readout_mode', 'auto')}, "
+        f"Look: {look}, accent {saved.get('accent', 'plasma')}, readouts {saved.get('readout_mode', 'auto')}, "
         f"smoothness {saved.get('smoothness', 'smooth')}, "
         f"dials for {saved.get('console_focus', 'both')}. Effects reduced: {'yes' if themes.reduce_effects() else 'no'}.\n"
     )

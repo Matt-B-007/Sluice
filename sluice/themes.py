@@ -25,6 +25,8 @@ from pathlib import Path
 from string import Template
 from typing import Optional
 
+from . import looks
+
 SYSTEM = "system"  # "Match my system": follows the desktop's light or dark setting
 CUSTOM_PREFIX = "custom:"  # an imported theme: custom:<file name without .json>
 MAX_FILE_BYTES = 64 * 1024
@@ -613,6 +615,9 @@ def console_colors(accent_key: str = "plasma") -> dict:
     """The console's colours (every token a theme has), with the chosen accent."""
     accent = CONSOLE_ACCENTS.get(accent_key, CONSOLE_ACCENTS["plasma"])
     colors = dict(DARK)
+    if looks.clean():  # 0.15.0-beta.9
+        colors.update(_clean_colors(accent))
+        return colors
     colors.update(
         {
             "bg": "#07090c",
@@ -901,6 +906,7 @@ QDialog QLabel#settingstitle { font-size: 22px; font-weight: 700; color: $text; 
 /* 0.15.0-beta.4: Set up your apps: a card per app, numbered steps, a live checklist */
 QDialog QFrame#setupcard { background: $panel; border: 1px solid $border; border-radius: 16px; }
 QDialog QFrame#setupcard[warn="true"] { border: 1px solid $warn; }
+QDialog QFrame#setupsection { background: transparent; border: none; border-top: 1px solid $border; border-radius: 0px; }
 QDialog QFrame#setupcard QLabel#setuptitle { font-size: 15px; font-weight: 600; color: $title; background: transparent; }
 QDialog QFrame#setupcard QLabel#setupsub { font-size: 13px; font-weight: 600; color: $text; background: transparent;
     border-top: 1px solid $border_soft; padding-top: 8px; }
@@ -1170,7 +1176,7 @@ def valid_skin(skin) -> str:
 
 
 @lru_cache(maxsize=16)
-def _style_for(items: tuple, skin: str = DEFAULT_SKIN) -> str:
+def _style_for(items: tuple, skin: str = DEFAULT_SKIN, look: str = "console") -> str:
     values = dict(items)
     values.update(mix_colors(values, skin.split("+")[0]))
     values["accent_edge"] = mix(values["panel"], values["accent"], 0.5)  # a thin neon outline for Nexus
@@ -1184,14 +1190,16 @@ def _style_for(items: tuple, skin: str = DEFAULT_SKIN) -> str:
         from .skin_tile import TILE_STYLE_EXTRA, tile_colors
 
         values.update(tile_colors(values, mix))
-        return STYLE_TEMPLATE.substitute(values) + TILE_STYLE_EXTRA.substitute(values)
-    return STYLE_TEMPLATE.substitute(values)
+        return STYLE_TEMPLATE.substitute(values) + TILE_STYLE_EXTRA.substitute(values) + _clean_extra(look)
+    return STYLE_TEMPLATE.substitute(values) + _clean_extra(look)
 
 
 def build_style(colors: dict, skin: str = DEFAULT_SKIN, see: Optional[bool] = None) -> str:  # (``see`` is ignored: Glass is gone)
     """The window's style sheet for a complete colour set in a look (cached: switching back costs nothing). Glass has a second
     form for a see-through window (``see``; the window's own state when not given)."""
     skin = valid_skin(skin)
+    if looks.clean():  # 0.15.0-beta.9: the Clean look keeps its rounded corners
+        return _style_for(tuple(sorted(colors.items())), skin, looks.CLEAN)
     return squared(_style_for(tuple(sorted(colors.items())), skin))
 
 
@@ -1249,6 +1257,8 @@ def _shared_for(items: tuple) -> str:
 
 def shared_style(colors: dict) -> str:
     """The sheet the main window carries in every skin: Calm, for its dialogs, menus and tooltips only (cached)."""
+    if looks.clean():  # 0.15.0-beta.9: rounded corners stay in the Clean look
+        return _shared_for(tuple(sorted(colors.items())))
     return squared(_shared_for(tuple(sorted(colors.items()))))
 
 
@@ -1588,3 +1598,80 @@ def resolve(theme_id: str, system_dark: bool = True, folder: Optional[Path] = No
         if nearest:  # a theme from the old pack whose file has gone: the closest built-in one, not plain Dark
             return BUILT_IN[nearest]
     return BUILT_IN[DEFAULT]
+
+
+def _clean_colors(accent: str) -> dict:
+    """0.15.0-beta.9: the Clean look's colours for the style sheet (menus, dialogs, Settings): solid, quiet greys; blue for
+    Listen, orange for Broadcast, red for a mute and green for "fine" as everywhere."""
+    return {
+        "bg": looks.CLEAN_FLOOR,
+        "panel": looks.CLEAN_PANEL,
+        "mix": looks.CLEAN_PANEL,
+        "border": looks.CLEAN_EDGE,
+        "border_soft": "#23262e",
+        "text": "#eceef2",
+        "text_dim": "#a0a6b2",
+        "text_faint": "#a0a6b2",
+        "text_off": "#6a707c",
+        "title": "#f2f3f6",
+        "strong": "#f2f3f6",
+        "input": looks.CLEAN_WELL,
+        "well": looks.CLEAN_WELL,
+        "chip": "#23262e",
+        "button": "#262a32",
+        "button_text": "#eceef2",
+        "button_border": looks.CLEAN_EDGE_HI,
+        "hover": "#4a505c",
+        "line": looks.CLEAN_EDGE,
+        "popup": looks.CLEAN_PANEL,
+        "dialog": looks.CLEAN_PANEL,
+        "scroll_track": looks.CLEAN_PANEL,
+        "row_hover": "#262a32",
+        "surface2": "#23262e",
+        "border2": looks.CLEAN_EDGE_HI,
+        "text2": "#c3c8d1",
+        "track": "#2a2e37",
+        "meter_bg": looks.CLEAN_WELL,
+        "sidebar": looks.CLEAN_FLOOR,
+        "ok": "#30d158",
+        "live_fg": "#7fe69b",
+        "live_bg": "#12241a",
+        "mute": "#ff453a",
+        "mute_fg": "#ff8f87",
+        "mute_bg": "#2e1513",
+        "warn": "#ffd60a",
+        "accent": accent,
+        "fill": accent,
+        "linked": accent,
+        "focus": accent,
+        "link": mix(accent, "#ffffff", 0.35),
+        "accent_text": accent,
+        "accent_bg": mix(accent, looks.CLEAN_PANEL, 0.82),
+        "select": mix(accent, looks.CLEAN_PANEL, 0.7),
+        "select_soft": mix(accent, looks.CLEAN_PANEL, 0.82),
+        "applied": mix(accent, looks.CLEAN_PANEL, 0.82),
+        "card_edge": mix(accent, looks.CLEAN_PANEL, 0.75),
+        "on_color": "#0b0d1a",
+    }
+
+
+def _clean_extra(look: str) -> str:
+    """The Clean look's additions to the style sheet: the top bar in plain type with capsule buttons, and nothing painted
+    behind the window's content (its floor, and with glass its background, is drawn by the window)."""
+    if look != looks.CLEAN:
+        return ""
+    return """
+QWidget#root, QWidget#topbar, QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }
+QLabel#appname { letter-spacing: 0px; font-family: 'Inter'; font-size: 22px; font-weight: 700; color: #ffffff; }
+QLabel#showlabel { letter-spacing: 0px; font-family: 'Inter'; font-size: 13px; font-weight: 500; color: #c9c9d4; }
+QPushButton#topmenu, QPushButton#onairbtn, QPushButton#needspill {
+    font-family: 'Inter'; color: #ffffff; border: 1px solid rgba(255,255,255,0.22); border-top-color: rgba(255,255,255,0.42);
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,0.20), stop:1 rgba(255,255,255,0.08)); }
+QPushButton#topmenu { border-radius: 18px; }
+QPushButton#onairbtn, QPushButton#needspill { border-radius: 16px; }
+QPushButton#topmenu:hover, QPushButton#onairbtn:hover, QPushButton#needspill:hover { border-color: rgba(255,255,255,0.6); }
+QPushButton#topmenu:focus, QPushButton#onairbtn:focus, QPushButton#needspill:focus { border: 2px solid #ffffff; }
+QPushButton#needspill { color: #7fe69b; }
+QPushButton#needspill[warn="true"] { color: #1b1300; background: #ffd60a; border-color: #ffd60a; }
+QLabel#version, QLabel#demo { border-radius: 12px; background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.18); }
+"""

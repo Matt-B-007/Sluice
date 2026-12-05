@@ -13,7 +13,7 @@ from functools import partial
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QApplication,
@@ -38,6 +38,7 @@ from . import (
     __version__,
     efficiency,
     logs,
+    looks,
     doubled,
     report,
     update_install,
@@ -49,7 +50,7 @@ from . import (
 from .engine import Engine
 
 UPDATE_LOOK_SECONDS = 6 * 3600  # 0.15.0: how often Sluice looks for a new version (and at every start)
-from .model import list_backups, Mixer
+from .model import STREAM, list_backups, Mixer
 from .ui_base import (
     MIN_SIZE,
     _label,
@@ -103,8 +104,8 @@ class _LevelBar(QFrame):
 
 
 class FirstRun(QFrame):
-    """0.15.0-beta.6: the welcome screen, shown once on a new install: three answers (your microphone, how Sluice should run,
-    what you use) and Start mixing. It takes the place of the four-step card (whose "Three steps" had four, whose OBS step
+    """0.15.0-beta.6: the welcome screen, shown once on a new install: four answers (your microphone, how Sluice should run,
+    what you use and, since beta.9, how it should look) and Start mixing. It takes the place of the four-step card (whose "Three steps" had four, whose OBS step
     was out of date, and whose demo needed a terminal) and of the tour starting by itself."""
 
     def __init__(self, window: "MainWindow") -> None:
@@ -121,7 +122,7 @@ class FirstRun(QFrame):
         title = QLabel("Welcome to Sluice")
         title.setObjectName("title")
         layout.addWidget(title)
-        intro = QLabel("Three quick answers and you're set. You can change all of them later in Settings.")
+        intro = QLabel("Four quick answers and you're set. You can change all of them later in Settings.")
         intro.setWordWrap(True)
         intro.setObjectName("intro")
         layout.addWidget(intro)
@@ -178,10 +179,7 @@ class FirstRun(QFrame):
             self.run_group.addButton(button)
             self.run_buttons[key] = button
             body.addWidget(button)
-            hint = _label(run_modes.HINTS[key], "hint", center=False)
-            hint.setWordWrap(True)
-            hint.setContentsMargins(26, 0, 0, 0)
-            body.addWidget(hint)
+            body.addWidget(_indent(_WrapHint(run_modes.HINTS[key])))
 
         # 3. what you use
         body = step("3", "What do you use?")
@@ -189,12 +187,32 @@ class FirstRun(QFrame):
         self.obs_check.setChecked(bool(engine.mixer.obs_desktop_auto))
         self.obs_check.setToolTip("OBS gets all your channels. Leave its Desktop Audio on Default.")
         body.addWidget(self.obs_check)
-        body.addWidget(_indent(_label("OBS gets all your channels. Leave its Desktop Audio on Default.", "hint", center=False)))
+        body.addWidget(_indent(_WrapHint("OBS gets all your channels. Leave its Desktop Audio on Default.")))
         self.voice_check = QCheckBox("Discord or other voice apps")
         self.voice_check.setChecked(bool(engine.mixer.voice_mic_auto))
         self.voice_check.setToolTip("They use Sluice: Mic, with your effects.")
         body.addWidget(self.voice_check)
-        body.addWidget(_indent(_label("They use Sluice: Mic, with your effects.", "hint", center=False)))
+        body.addWidget(_indent(_WrapHint("They use Sluice: Mic, with your effects.")))
+
+        # 4. how it looks (0.15.0-beta.9): shown at once when chosen
+        body = step("4", "How should Sluice look?")
+        self.look_group = QButtonGroup(self)
+        self.look_buttons = {}
+        mixer = engine.mixer
+        current = "console" if mixer.look != looks.CLEAN else ("glass" if mixer.glass > 0 else "clean")
+        for key, name, hint in (
+            ("console", "Console", "Cut corners, capitals and glowing dials."),
+            ("clean", "Clean", "Rounded panels, plain type and round mute buttons."),
+            ("glass", "Clean with glass", "Clean, with frosted panels over a quiet background."),
+        ):
+            button = QRadioButton(name)
+            button.setToolTip(hint)
+            button.setChecked(key == current)
+            button.clicked.connect(lambda _c=False, key=key: self._pick_look(key))
+            self.look_group.addButton(button)
+            self.look_buttons[key] = button
+            body.addWidget(button)
+            body.addWidget(_indent(_WrapHint(hint)))
 
         start = QPushButton("Start mixing")
         start.setObjectName("primary")
@@ -220,6 +238,16 @@ class FirstRun(QFrame):
             engine.remove_device(mic.id, old)
         engine.add_device(mic.id, device)
         self.window.refresh_sources()
+
+    def _pick_look(self, key: str) -> None:
+        """Show the chosen look now. "Clean with glass" is Clean at the welcome screen's strength (or the one already set)."""
+        window = self.window
+        mixer = window.engine.mixer
+        if key == "glass":
+            window.set_glass(mixer.glass if mixer.glass > 0 else looks.WELCOME_GLASS)
+        elif key == "clean":
+            window.set_glass(0.0)
+        window.set_look(looks.CONSOLE if key == "console" else looks.CLEAN)
 
     def push(self, levels: dict) -> None:
         self.level.push(max([v for k, v in levels.items() if k.startswith("in:mic")] + [0.0]))
@@ -254,6 +282,23 @@ class FirstRun(QFrame):
         window.save_settings() if hasattr(window, "save_settings") else None
         window._update_first_run()
         window.say(" · ".join(parts) + ". Change any of it in Settings.")
+
+
+class _WrapHint(QLabel):
+    """0.15.0-beta.9: a wrapped hint on the welcome screen that always has the height its lines need. (A plain wrapped label
+    gives up its second line when the card is taller than the window: with a fourth question, the hints under "How should
+    Sluice run?" were cut through the middle.)"""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.setObjectName("hint")
+        self.setWordWrap(True)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        need = self.heightForWidth(self.width())
+        if need > 0 and need != self.minimumHeight():
+            self.setMinimumHeight(need)
 
 
 def _indent(widget):
@@ -328,6 +373,9 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         root = QWidget()
         root.setObjectName("root")
         self.setCentralWidget(root)
+        # 0.15.0-beta.9: in the Clean look the window draws its own floor and, with glass, the background under the panels
+        self._floor = _FloorPainter(root)
+        root.installEventFilter(self._floor)
         self.dress_skin()  # the theme was chosen before the content existed: the skin's sheet goes on it now
         root.setFocusPolicy(
             Qt.FocusPolicy.ClickFocus
@@ -410,6 +458,20 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self.desktop.restore()  # the widgets left on the desktop last time
 
     # ------------------------------------------------------------------ the top bar and the content
+    def dress_top_bar(self) -> None:
+        """0.15.0-beta.9: the name and the word before the Show choice as the look writes them: capitals in Chakra Petch
+        (Console), plain Inter (Clean)."""
+        from . import ui_hud
+
+        if ui_hud.CLEAN:
+            self.app_name.setText("Sluice")
+            self.app_name.setStyleSheet("font-family: 'Inter'; font-size: 22px; font-weight: 700; letter-spacing: 0px;")
+            self.show_label.setText("Show")
+        else:
+            self.app_name.setText("SLUICE")
+            self.app_name.setStyleSheet("font-family: 'Chakra Petch'; font-size: 17px; font-weight: 700; letter-spacing: 4px;")
+            self.show_label.setText("SHOW")
+
     def _build_top_bar(self) -> QWidget:
         bar = QWidget()
         bar.setObjectName("topbar")
@@ -439,7 +501,6 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         name = QLabel("SLUICE")
         name.setObjectName("appname")
         name.setAccessibleName("Sluice")
-        name.setStyleSheet("font-family: 'Chakra Petch'; font-size: 17px; font-weight: 700; letter-spacing: 4px;")
         self.app_name = name
         row.addWidget(name)
         # 0.15.0-beta.3: the version, beside the name (a beta report: "on the main window it does not say which version")
@@ -463,9 +524,9 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self.console_focus = self.engine.mixer.console_focus  # 0.14.0-beta.2: remembered (beta.1 always started on Both)
         self.layout_frame = ui_hud.Segmented(
             [
-                ("monitor", "Listen", ui_hud.LISTEN, "listen"),
-                ("stream", "Broadcast", ui_hud.CAST, "cast"),
-                ("both", "Both", ui_hud.TEXT2, "plain"),
+                ("monitor", "Listen", lambda: ui_hud.LISTEN, "listen"),  # (asked for when drawn: a look has its own blue)
+                ("stream", "Broadcast", lambda: ui_hud.CAST, "cast"),
+                ("both", "Both", lambda: ui_hud.TEXT2, "plain"),
             ],
             self.console_focus,
         )
@@ -484,6 +545,7 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self.show_label.setToolTip(self.layout_frame.toolTip())
         row.addWidget(self.show_label)
         row.addWidget(self.layout_frame)
+        self.dress_top_bar()
 
         # 0.15.0-beta.6: one button for everything that needs a look ("▲ 2 need a look", or "● All good"), with the changes
         # Sluice made and their Undo; it takes the place of the warning pill (and its dialog) and of the 30-second Undo
@@ -844,6 +906,8 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         return (
             f"{getattr(console, '_columns', '?')} columns of {len(console.cards)} channel cards, "
             f"{console.dial_size(len(shown))} px dials for {', '.join(m.label for m in shown) or 'no mix'}; "
+            f"{mixer.look} look"
+            f"{f' (glass {round(mixer.glass * 100)}%, {mixer.wallpaper})' if mixer.look == looks.CLEAN else ''}, "
             f"accent {mixer.accent}, readouts {mixer.readout_mode}"
             f"{' (' + mixer.readout_all + ')' if mixer.readout_mode == 'all' else ''}"
             f"{', effects reduced' if mixer.reduce_effects else ''}"
@@ -1284,6 +1348,10 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
                 name = f"{base[:21]} {n}"
                 n += 1
             channel = engine.add_channel(name)
+            if self._is_obs_app(key):
+                # 0.15.0-beta.9: OBS's own sound (its audio monitoring) starts muted in Broadcast: OBS has it already, so a
+                # stream that records Broadcast would get it twice. You still hear it (Listen).
+                engine.set_mute(channel.id, STREAM, True)
             self.rebuild_channels()
             channel_id = channel.id
         target = next((c for c in mixer.channels if c.id == channel_id), None) if channel_id else None
@@ -1295,6 +1363,8 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self.refresh_sources()
         where = target.label if target is not None else "Desktop"
         text = f"{label} moved to {where}"
+        if new_channel and target is not None and self._is_obs_app(key):
+            text += " (muted in Broadcast: OBS has its own sound already)"
 
         def undo(key=key, old=old) -> None:
             if old is None or any(c.id == old for c in self.engine.mixer.channels):
@@ -1304,6 +1374,46 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self.changes.add(text, undo, "move")
         self.say(text + ". Undo is in the top bar's list of changes.")
         self.update_needs()
+
+    def _is_obs_app(self, key: str) -> bool:
+        from . import autoroute
+
+        names = {str(key).lower(), self.engine.app_label(key).lower()}
+        return not names.isdisjoint(autoroute.RECORDERS) or doubled.friendly(str(key)) == "OBS"
+
+    def make_obs_channel(self) -> None:
+        """0.15.0-beta.9 (Set up your apps › OBS › Give OBS a channel): what OBS itself plays (a source set to Monitor and
+        Output) goes on a channel of its own, muted in Broadcast (OBS has that sound already), so its Listen dial sets how
+        loud you hear it."""
+        streams = self.engine.obs_streams()
+        if not streams:
+            self.say("OBS is not playing anything now. Set a source to Monitor and Output in OBS, then try again.")
+            return
+        self.move_app(streams[0].key, None, new_channel=True)
+
+    def mute_obs_in_broadcast(self, channel_id: str) -> None:
+        """Mute one of OBS's own channels in Broadcast (the fix in Needs a look and on the OBS card), with Undo."""
+        engine = self.engine
+        channel = next((c for c in engine.mixer.channels if c.id == channel_id), None)
+        if channel is None or channel.mutes.get(STREAM):
+            return
+        engine.set_mute(channel_id, STREAM, True)
+        self.refresh_sources()
+        text = f"{channel.label} muted in Broadcast"
+
+        def undo(channel_id=channel_id) -> None:
+            if any(c.id == channel_id for c in self.engine.mixer.channels):
+                self.engine.set_mute(channel_id, STREAM, False)
+                self.refresh_sources()
+                self.update_needs()
+
+        self.changes.add(text, undo, "obs")
+        self.say(text + ": your stream gets that sound from OBS itself. Undo is in the top bar's list of changes.")
+        self.update_needs()
+
+    def _ignore_need(self, key: str) -> None:
+        if key not in self.engine.mixer.hints_seen:
+            self.engine.mixer.hints_seen.append(key)
 
     def channel_name(self, text: str, renaming: Optional[str] = None) -> tuple:
         """0.13.1-beta.3: (the name as it will be kept, what is wrong with it or ""). A name is cut to 24 characters, and two
@@ -1487,6 +1597,24 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
                     actions,
                     ignore=lambda: self._ignore_crackles(),
                     tone="danger" if state == "bad" else "warn",
+                )
+            )
+        for channel in engine.obs_in_broadcast():  # 0.15.0-beta.9
+            key = f"obsloop:{channel.id}"
+            if key in engine.mixer.hints_seen:
+                continue
+            items.append(
+                Item(
+                    key,
+                    f"{channel.label} is in Broadcast",
+                    "Your stream would get OBS's sound twice. Mute it in Broadcast: you still hear it.",
+                    f"{channel.label} carries what OBS itself plays (a source set to Monitor and Output, so that you can "
+                    "hear it). OBS already sends that sound to your stream. In Broadcast it reaches the stream a second "
+                    "time when OBS records Sluice: Broadcast, and Hear my stream plays it to you twice. Muted in "
+                    "Broadcast, you still hear it through Listen.",
+                    [("Mute in Broadcast", lambda c=channel.id: self.mute_obs_in_broadcast(c))],
+                    ignore=lambda k=key: self._ignore_need(k),
+                    tone="warn",
                 )
             )
         items.extend(self._reconnect_items())
@@ -1996,6 +2124,9 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         ui_meters.FRAME_S = 1.0 / ui_meters.METER_FPS  # 0.12.4: the rate is shared; the next window starts from the usual one
         if report._window_source == self._report_info:
             report.set_window_source(None)
+        from . import ui_hud
+
+        ui_hud.release_backdrop(self.centralWidget())  # (the Clean look's background was made for this window)
         hints = QGuiApplication.styleHints()
         if hasattr(hints, "colorSchemeChanged"):
             try:
@@ -2151,3 +2282,16 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             if self.tray_active and self.isMinimized() and not self._closed and self.engine.mixer.minimize_to_tray:
                 QTimer.singleShot(0, self._minimize_to_tray)
         super().changeEvent(event)
+
+
+class _FloorPainter(QObject):
+    """0.15.0-beta.9: paints the window's floor in the Clean look (a solid colour and, with glass, the background) before the
+    content paints itself over it. In the Console look it does nothing."""
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.Paint:
+            from . import ui_hud
+
+            if ui_hud.CLEAN:
+                ui_hud.paint_wallpaper(watched)
+        return False

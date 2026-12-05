@@ -38,9 +38,11 @@ class BeforeStart(QFrame):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(40, 32, 40, 28)
         outer.setSpacing(14)
-        title = QLabel(TITLE.upper())
+        from . import ui_hud as hud
+
+        title = QLabel(hud.caps(TITLE))
         title.setObjectName("beforetitle")
-        title.setStyleSheet("font-family: 'Chakra Petch'; font-size: 22px; font-weight: 700; letter-spacing: 3px;")
+        title.setStyleSheet(hud.heading_css(22, 700, 3))
         outer.addWidget(title)
         intro = QLabel(
             "Sluice needs these on your computer to play sound. Run each command in a terminal (it asks for your "

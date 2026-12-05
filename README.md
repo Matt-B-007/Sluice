@@ -58,7 +58,19 @@ The On Air panel (the On Air button in the top bar, Ctrl+Shift+O, or a middle-cl
 ![On Air panel](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.15.0-beta.8
+## What's new in 0.15.0-beta.9
+
+- **A second look, Clean** (*Settings › Appearance › Look*, or on the welcome screen): rounded panels, plain type and round
+  mute buttons, shown at once. It can be **glass**: frosted panels over a quiet background (Aurora, Midnight, Graphite or
+  your own picture), from 0 to 100%. The Console look is still there, and still the default.
+- **Hear OBS's music and sounds**: the OBS card in *Set up your apps* says how (Monitor and Output), with live checks.
+  OBS's own sound gets a channel that is muted in Broadcast, so your stream never gets it twice.
+- **Fixed**: the empty box under Stream; a muted Listen that looked switched on (it is calm now; only a mute that leaves
+  your stream is red); Chat's card, whose pink-red outline looked like an alarm.
+
+![The Clean look with glass](docs/clean.png)
+
+### In beta.8
 
 - **The On Air panel opens from the window**: an **On Air** button in the top bar, *Window › On Air panel* and Ctrl+Shift+O.
   The tray icon is there whenever your desktop has a tray, and a middle-click on it opens the panel (KDE sends no
@@ -329,6 +341,13 @@ Audio to *Disabled*, then add an *Audio Input Capture* per channel (Sluice: Mic,
 Sluice: Broadcast as well (that would be twice) or *Sluice: OBS*, the channel OBS's own monitoring plays into: OBS would hear
 itself, and Sluice warns about both.
 
+**Hearing OBS's music and sounds.** Music or sounds you add as a source in OBS (a start page, alerts, a video) go to your
+stream inside OBS; you hear them only if OBS also plays them. In OBS: *Edit › Advanced Audio Properties*, set the source's
+Audio Monitoring to **Monitor and Output**, and leave *File › Settings › Audio › Advanced › Monitoring Device* on Default.
+On the OBS card in *Set up your apps*, **Give OBS a channel** puts that sound on a channel named OBS, muted in Broadcast (OBS
+has it already; in Broadcast your stream could get it twice). Its Listen dial sets how loud you hear it. If a channel OBS
+plays into is in Broadcast, *Needs a look* says so, with a button that mutes it there.
+
 ## Starting Sluice from the desktop
 
 `install.sh` adds Sluice to the applications menu (since 0.12.0; `--no-desktop` skips it). To add it later, use
@@ -453,7 +472,7 @@ keyboard shortcuts.
 | Where | What is in it |
 |---|---|
 | **File** | Save settings (Ctrl+S), Import settings, Export settings, Restore earlier settings, Reset all settings, Open folder, Refresh devices and apps (F5), Desktop widgets, Full screen (F11), Hide to tray (Ctrl+W), Quit (Ctrl+Q) |
-| **Settings** (Ctrl+,) | *General* (starting at login, closing the window, the tray icon, the applications menu), *Audio* (the buffer, your default devices, what Sluice needs), *Streaming* (what OBS can record, read only), *Appearance* (the accent colour, the dial readout, smoothness, reduce effects, how levels are shown), *Controllers* (MIDI, Stream Deck, a mute key anywhere), *Updates* (looking for new versions, the notification, updating automatically, which versions, going back, the engine) and *Help & about* (reports, privacy, about, what's new, and the red Uninstall box, last) |
+| **Settings** (Ctrl+,) | *General* (starting at login, closing the window, the tray icon, the applications menu), *Audio* (the buffer, your default devices, what Sluice needs), *Streaming* (what OBS can record, read only), *Appearance* (the look, glass and its background, the accent colour, the dial readout, smoothness, reduce effects, how levels are shown), *Controllers* (MIDI, Stream Deck, a mute key anywhere), *Updates* (looking for new versions, the notification, updating automatically, which versions, going back, the engine) and *Help & about* (reports, privacy, about, what's new, and the red Uninstall box, last) |
 | **? (Help)** | Report a problem, What's new, Keyboard shortcuts (F1 or ?), Show the tour, About Sluice; then I heard a glitch (Ctrl+Shift+G), the Discord and the GitHub page |
 
 The quick mutes have keys everywhere in the window: Mute my mic (Ctrl+M), Listen (Ctrl+Shift+L), Broadcast (Ctrl+Shift+B),
@@ -498,11 +517,17 @@ Hide to tray*) always works. Desktop widgets stay out of the taskbar and Alt-Tab
 
 ## Appearance
 
-Sluice has one look, the console. *Settings › Appearance* has its choices:
+Sluice has two looks. *Settings › Appearance* has their choices:
 
+- **Look**: **Console** (cut corners, capitals and glowing dials: the default) or **Clean** (rounded panels, plain type and
+  round mute buttons). They do exactly the same things, and the change shows at once.
+- **Glass** (the Clean look): 0% is solid panels. Higher shows a background behind the window's content, frosted under every
+  panel; a dark tint stays behind the words, so they read at every strength.
+- **Background** (under the glass): Aurora, Midnight, Graphite or your own picture, which Sluice darkens and softens (the
+  file is not changed).
 - **Accent colour**: Plasma (violet, the default), Arc (cyan), Nebula (pink), Toxic (lime), Solar (yellow) or Chrome (silver).
   The colours that mean something never change: Listen blue, Broadcast orange, muted red, live green.
-- **Dial readout**: the small live display under the number in every dial, sixteen styles from pulse bars to a turning atom. One
+- **Dial readout** (the Console look): the small live display under the number in every dial, sixteen styles from pulse bars to a turning atom. One
   on every channel, each channel its own, or *Auto by type* (a heartbeat for voices, warp rings for games, a spectrum for music).
 - **Reduce effects**: no glow, grid, scan lines or turning rings, and the readouts hold still.
 
