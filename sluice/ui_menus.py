@@ -263,7 +263,9 @@ class MenusMixin:
         self.widgets_menu.aboutToShow.connect(self._fill_widgets_menu)
         self.widgets_toggle_action = self._action(view_menu, "Show or hide &my widgets", self.toggle_my_widgets, "Ctrl+Shift+W")
         # 0.15.0-beta.8: the On Air panel from the window too (it opened only from the tray icon)
-        self.on_air_action = self._action(view_menu, "&On Air panel", lambda: self.toggle_on_air_panel(), "Ctrl+Shift+O")
+        self.on_air_action = self._action(
+            view_menu, "&On Air panel", lambda: self.toggle_on_air_panel(source="window menu"), "Ctrl+Shift+O"
+        )
         self.widgets_toggle_action.setToolTip("Closes the desktop widgets that are open, or opens again the ones you had")
         heading(view_menu, "Window")
         self.fullscreen_action = self._action(view_menu, "F&ull screen", self.toggle_fullscreen, "F11", checkable=True)
@@ -367,7 +369,7 @@ class MenusMixin:
             settings_menu, "&Update automatically when a new version is found", self.toggle_auto_update, checkable=True
         )
         self.check_daily_action = self._action(
-            settings_menu, "Look for a new version at &start and every 6 hours", self.toggle_check_daily, checkable=True
+            settings_menu, "Look for a new version at &start and every hour", self.toggle_check_daily, checkable=True
         )
         self.check_daily_action.setToolTip(
             "Shows an Update button at the top right when there is one. Nothing is downloaded until you choose to."
@@ -816,11 +818,19 @@ class MenusMixin:
         on = not self.engine.hear_broadcast  # from the real state, so a stale tick mark can never invert it
         self.engine.set_hear_broadcast(on)
         self.sync_from_model()
-        self.say(
-            "Your output now plays the Broadcast mix: this is what your audience hears."
-            if on
-            else "Your output is back on the Listen mix."
-        )
+        heard = self.engine.hear_only() if on else None
+        if heard is not None:  # 0.15.0-beta.10: OBS records channels one by one
+            names = [c.label for c in self.engine.mixer.channels if c.id in heard]
+            self.say(
+                f"Your output now plays what OBS records from Sluice: {', '.join(names)}. "
+                "Sound sources inside OBS itself are not in it."
+            )
+        else:
+            self.say(
+                "Your output now plays the Broadcast mix: this is what your audience hears."
+                if on
+                else "Your output is back on the Listen mix."
+            )
 
     def toggle_mix_mute(self, mix_id: str) -> None:
         mix = self.engine.mixer.mix(mix_id)

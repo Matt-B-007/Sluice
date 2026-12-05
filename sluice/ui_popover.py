@@ -166,6 +166,7 @@ class TrayPopover(QWidget):
         self.shown_at = 0.0
         self.was_active = False  # 0.15.0: it closes on a click elsewhere only after it really had the focus
         self.failed = False  # 0.15.0: it closed by itself as it opened: the tray opens the main window instead
+        self.patience = 0.0  # 0.15.0-beta.10: seconds after opening in which losing the focus does not close it (the menu)
         self._drag_from = None
         self._layered = False  # KDE on Wayland: placed with layer-shell, as the desktop widgets are
         # 0.14.0-beta.5: the window's keyboard shortcuts work here too ("Tap the ring or Ctrl+M to mute" said so, but Ctrl+M only
@@ -232,6 +233,11 @@ class TrayPopover(QWidget):
         buttons.addWidget(self.hear)
         buttons.addWidget(self.mute)
         outer.addLayout(buttons)
+        # 0.15.0-beta.10: the update, as on the main window's pill (hidden when there is none)
+        self.update_button = hud.HudButton("", height=36)
+        self.update_button.clicked.connect(self._update_clicked)
+        self.update_button.hide()
+        outer.addWidget(self.update_button)
         open_button = hud.HudButton("Open console", height=36)
         open_button.setToolTip("Show Sluice's main window")
         open_button.clicked.connect(self._open_console)
@@ -281,12 +287,28 @@ class TrayPopover(QWidget):
         self.window_.sync_from_model()
         self.values[channel_id].setText(hud.level_line(db))
 
+    def sync_update(self) -> None:
+        window = self.window_
+        state = getattr(window, "_pill_state", "")
+        self.update_button.setVisible(bool(state))
+        if state:
+            text, tip = window.pill_words()
+            self.update_button.setText(text)
+            self.update_button.setToolTip(tip)
+            self.update_button.setEnabled(state != "downloading")
+
+    def _update_clicked(self) -> None:
+        if getattr(self.window_, "_pill_state", "") == "ready":
+            self.hide()
+        self.window_._pill_clicked()
+
     def _open_console(self) -> None:
         self.hide()
-        self.window_.bring_to_front()
+        self.window_.open_from_tray()
 
     def sync(self) -> None:
         engine = self.engine
+        self.sync_update()
         muted = engine.mic_muted
         self.ring.muted = muted
         self.ring.update()
@@ -427,16 +449,27 @@ class TrayPopover(QWidget):
     def _check_still_open(self) -> None:
         """It closed by itself as it opened (the desktop took the focus away at once): open the main window instead, now and
         for the next clicks, so the tray icon always opens something."""
-        if self.isVisible() or self.hidden_at < self.shown_at or self.hidden_at - self.shown_at > SELF_CLOSE_CHECK_MS / 1000:
+        if self.isVisible():
+            # 0.15.0-beta.10: shown as far as Qt knows, but the desktop never put it on screen (a report: the tray's menu
+            # opened nothing): open the window instead
+            handle = self.windowHandle()
+            real = QGuiApplication.platformName() not in ("offscreen", "minimal")  # (those never put a window on screen)
+            window = self.window_
+            away = not window.isVisible() or window.isMinimized()  # (with the window open there is nothing to fall back to)
+            if real and away and handle is not None and not handle.isExposed():
+                self.window_.note_on_air("did not appear on screen: the window opens instead")
+                self._closed_on_purpose = True
+                super().hide()
+                self.window_.bring_to_front()
+            else:
+                self.window_.note_on_air("open")
+            return
+        if self.hidden_at < self.shown_at or self.hidden_at - self.shown_at > SELF_CLOSE_CHECK_MS / 1000:
             return
         if getattr(self, "_closed_on_purpose", False):
             return
         self.failed = True
-        import logging
-
-        logging.getLogger("sluice.ui").warning(
-            "the On Air panel closed by itself as it opened: the tray opens the window instead"
-        )
+        self.window_.note_on_air("closed by itself as it opened: the window opens instead (and for the next clicks)")
         self.window_.bring_to_front()
 
     def _layer_shell(self, screen) -> bool:
@@ -465,7 +498,9 @@ class TrayPopover(QWidget):
             return
         # clicked elsewhere (a popup would close itself): only once it really had the focus, not in the first moment (KDE
         # takes the focus back as it shows a layer-shell window), and never while pinned
-        if self.was_active and not self.pin.isChecked() and time.monotonic() - self.shown_at > FOCUS_GRACE:
+        grace = max(FOCUS_GRACE, self.patience)
+        if self.was_active and not self.pin.isChecked() and time.monotonic() - self.shown_at > grace:
+            self.window_.note_on_air("closed (clicked elsewhere)")
             self._closed_on_purpose = True
             self.hide()
 
@@ -475,6 +510,7 @@ class TrayPopover(QWidget):
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         if event.key() == Qt.Key.Key_Escape:
+            self.window_.note_on_air("closed (Escape)")
             self.hide()
             return
         super().keyPressEvent(event)

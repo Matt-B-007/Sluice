@@ -283,7 +283,9 @@ class Dial(QWidget):
                 p.drawLine(_pt(c, 54 * k, pos), _pt(c, 58 * k, pos))
         seg_w = 2.4 * k
         for r_in, r_out in [(47, 52), (39.5, 44.5)] if self.stereo else [(43, 51)]:
-            p.setPen(QPen(QColor("#2a171b" if self.muted else hud.SEG_OFF), seg_w))
+            # 0.15.0-beta.10: only a mute that leaves the stream darkens the ring; a muted Listen keeps its unlit ring (the
+            # Headphones dial looked smaller than Stream's beside it)
+            p.setPen(QPen(QColor("#2a171b" if self.muted and self.mute_color == hud.MUTE else hud.SEG_OFF), seg_w))
             for i in range(SEGMENTS):
                 pos = (i + 0.5) / SEGMENTS
                 p.drawLine(_pt(c, r_in * k, pos), _pt(c, r_out * k, pos))
@@ -294,12 +296,15 @@ class Dial(QWidget):
         pixels = max(10.0, 8 * k * (1.1 if self.big else 1.0))
         font = hud.hud_font(pixels, 600, 24)
         caption = self.caption.upper()
-        room = 2 * math.sqrt(max(1.0, (41 * k) ** 2 - (30 * k) ** 2)) - 4 * k
+        # 0.15.0-beta.10: the name sits 3 units lower and its room is measured where its top corners are ("BROADCAST" touched
+        # the ring's inner ticks)
+        h = max(13.0, 10 * k)
+        room = 2 * math.sqrt(max(1.0, (39 * k) ** 2 - (23.5 * k + h / 2) ** 2)) - 4 * k
         for spacing in (16, 8, 2):
             if QFontMetricsF(font).horizontalAdvance(caption) <= room:
                 break
             font = hud.hud_font(pixels, 600, spacing)
-        while QFontMetricsF(font).horizontalAdvance(caption) > room and pixels > 10:
+        while QFontMetricsF(font).horizontalAdvance(caption) > room and pixels > 9:  # (0.15.0-beta.10: 9 px on 100 px dials)
             pixels -= 0.5
             font = hud.hud_font(pixels, 600, 2)
         fits = QFontMetricsF(font).horizontalAdvance(caption) <= room
@@ -307,8 +312,7 @@ class Dial(QWidget):
             caption = ""
         p.setFont(font)
         p.setPen(QColor(color))
-        h = max(13.0, 10 * k)
-        p.drawText(QRectF(c.x() - 40 * k, c.y() - 25 * k - h / 2, 80 * k, h), int(Qt.AlignmentFlag.AlignCenter), caption)
+        p.drawText(QRectF(c.x() - 40 * k, c.y() - 23.5 * k - h / 2, 80 * k, h), int(Qt.AlignmentFlag.AlignCenter), caption)
         p.end()
         rings = [(47, 52), (39.5, 44.5)] if self.stereo else [(43, 51)]
         self._lines = [
@@ -378,8 +382,10 @@ class Dial(QWidget):
     def paintEvent(self, event) -> None:  # noqa: N802
         """0.15.0-beta.7: the text inside a dial keeps its size whatever Text size says (it has to fit the ring: at Larger,
         "BROADCAST" ran into "100%")."""
+        started = time.perf_counter()
         with hud.unscaled():
             self._paint(event)
+        hud.paint_took(time.perf_counter() - started)
 
     def _paint(self, _event) -> None:
         if hud.CLEAN:  # 0.15.0-beta.9
@@ -480,10 +486,24 @@ def _paint_clean(self) -> None:
     # the sound right now
     levels = [self.live, self.live2] if self.stereo else [self.live]
     loudest = 0.0 if self.muted else max(0.0, min(1.0, max(levels)))
-    if loudest > 0.01:
+    # 0.15.0-beta.10: three small bars between the dB and the mix's name say that sound is playing (the coloured glow that
+    # filled the centre is gone: it competed with the rings). Green; amber when loud (over -6 dB); red where it clips. Flat and
+    # dim when silent. With Reduce effects they show the level without bouncing.
+    if not self.muted:
+        zero = hud.db_to_pos(0.0)
+        if loudest <= 0.01:
+            ink = hud.qcolor(hud.DIM, 0.55)
+        else:
+            ink = QColor(hud.MUTE if loudest > zero else hud.WARN if loudest > hud.db_to_pos(-6.0) else hud.LIVE)
+        phase = 0.0 if hud.reduce() else time.monotonic() * 7.0
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(hud.qcolor(color, 0.05 + 0.14 * loudest))
-        p.drawEllipse(c, (33 if self.stereo else 37) * k, (33 if self.stereo else 37) * k)
+        p.setBrush(ink)
+        for i in range(3):
+            wobble = 1.0 if hud.reduce() else 0.55 + 0.45 * abs(math.sin(phase + i * 1.9))
+            height = (2.6 + 11.5 * loudest * wobble) * k if loudest > 0.01 else 2.6 * k
+            x = c.x() + (i - 1) * 6.4 * k - 1.8 * k
+            p.drawRoundedRect(QRectF(x, c.y() + 33.5 * k - height, 3.6 * k, height), 1.8 * k, 1.8 * k)
+    if loudest > 0.01:
         zero = hud.db_to_pos(0.0)
         width = (2.6 if self.stereo else 4) * k
         for index, level in enumerate(levels):
@@ -523,12 +543,12 @@ def _paint_clean(self) -> None:
     p.setFont(small)
     p.setPen(QColor(hud.DIM))
     if not self.muted and unit:
-        p.drawText(QRectF(c.x() - 40 * k, c.y() + 9 * k, 80 * k, 14 * k), centre, hud.case(unit))
+        p.drawText(QRectF(c.x() - 40 * k, c.y() + 6 * k, 80 * k, 14 * k), centre, hud.case(unit))
     caption = self.caption[:1].upper() + self.caption[1:].lower()
     room = 62 * k  # (the opening at the bottom of the ring)
     if QFontMetricsF(small).horizontalAdvance(caption) <= room or not self.caption_optional:
         caption = QFontMetricsF(small).elidedText(caption, Qt.TextElideMode.ElideRight, room)
-        p.drawText(QRectF(c.x() - 40 * k, c.y() + 34 * k, 80 * k, 14 * k), centre, caption)
+        p.drawText(QRectF(c.x() - 40 * k, c.y() + 35 * k, 80 * k, 14 * k), centre, caption)
     if self.hasFocus():
         p.setPen(QPen(QColor(hud.TEXT), 1, Qt.PenStyle.DotLine))
         p.setBrush(Qt.BrushStyle.NoBrush)

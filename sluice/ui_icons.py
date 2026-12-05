@@ -612,7 +612,8 @@ def app_pixmap(spec: str, label: str, size: int = 20, ratio: float = 1.0, key: s
 
 # ------------------------------------------------------------------------------------------ the system tray icon
 TRAY_STATES = ("idle", "talking", "muted", "disconnected")
-TRAY_DOTS = {"warning": "#fbbf24", "problem": "#f87171"}  # 0.13.1: the House Standard's amber and red status colours
+# 0.13.1: the House Standard's amber and red status colours; 0.15.0-beta.10: blue for an update
+TRAY_DOTS = {"warning": "#fbbf24", "problem": "#f87171", "update": "#60a5fa"}
 _TRAY_SIZES = (16, 22, 24, 32, 48, 64)
 
 

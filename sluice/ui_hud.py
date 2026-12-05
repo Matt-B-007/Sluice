@@ -6,6 +6,7 @@ draws itself. Everything here is painted with QPainter: style sheets cannot cut 
 from __future__ import annotations
 
 import math
+from time import perf_counter as _clock
 from typing import Optional
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, Signal
@@ -121,6 +122,35 @@ RECORD = "#5eead4"  # 0.14.0-beta.2: the Recording mix in mint (it was violet, n
 RECORD_TEXT = "#99f6e4"
 
 
+# 0.15.0-beta.10: what drawing the dials and panels costs, for the report (so the Clean look's glass can be compared with the
+# Console look on the same computer): how many were painted and how long that took, since the last report or look change
+PAINT = {"count": 0, "seconds": 0.0, "since": 0.0}
+
+
+def paint_took(seconds: float) -> None:
+    PAINT["count"] += 1
+    PAINT["seconds"] += seconds
+
+
+def paint_summary(reset: bool = True) -> str:
+    import time
+
+    now = time.monotonic()
+    span = now - PAINT["since"] if PAINT["since"] else 0.0
+    look = f"{looks.look()} look" + (f", glass {round(looks.glass() * 100)}%" if looks.clean() else "")
+    if span < 1.0 or not PAINT["count"]:
+        line = f"Nothing was drawn since the last report ({look})."
+    else:
+        line = (
+            f"Dials and panels, over the last {span:.0f} s ({look}): {PAINT['count'] / span:.0f} painted a second, "
+            f"{1000 * PAINT['seconds'] / span:.1f} ms of drawing each second ({100 * PAINT['seconds'] / span:.2f}% of one "
+            f"core), {1e6 * PAINT['seconds'] / PAINT['count']:.0f} µs each on average. (The time the window was hidden counts.)"
+        )
+    if reset:
+        PAINT.update(count=0, seconds=0.0, since=now)
+    return line
+
+
 def apply_look() -> None:
     """0.15.0-beta.9: take the colours of the look in use (``looks.set_look``). Everything drawn reads them when it paints;
     what was built with a colour (a label) is built again by the window (``set_look`` there)."""
@@ -128,6 +158,7 @@ def apply_look() -> None:
     globals().update(looks.palette())
     CLEAN = looks.clean()
     _backdrop.update(key=None)
+    paint_summary()  # (the count starts again: each look is measured by itself)
 
 
 def case(text):
@@ -492,6 +523,11 @@ class Panel(QFrame):
         self.update()
 
     def paintEvent(self, event) -> None:  # noqa: N802
+        started = _clock()
+        self._paint(event)
+        paint_took(_clock() - started)
+
+    def _paint(self, event) -> None:
         """0.14.0-beta.2: the panel is drawn once into a picture and copied after that, so a dial or meter repainting on top of it
         no longer redraws the panel behind it each time."""
         ratio = self.devicePixelRatioF()
@@ -532,6 +568,7 @@ class HudButton(QPushButton):
         # 0.15.0-beta.9: a Listen mute. On, it is calm in every look (dark, its icon and words in soft blue): muted for you
         # is not an alarm, and a solid blue button read as "on". Only a mute that leaves the stream is red.
         self.calm = False
+        self.slash = False  # 0.15.0-beta.10: a mute button: its icon gets a line through it while it is on
         self.setCheckable(checkable)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMinimumHeight(height)
@@ -595,9 +632,14 @@ class HudButton(QPushButton):
         on = self.isChecked()
         hover = self.underMouse() and self.isEnabled()
         if on and self.calm:
+            # 0.15.0-beta.10: filled in a strong blue, with a line under it (beta.9's dark button with blue words differed
+            # from "MUTE" by one letter). Filled with a slashed icon means muted: blue for you, red for your stream.
             p.fillPath(path, QColor(DEEP))
-            ink = QColor(LISTEN_TEXT)
-            edge = qcolor(LISTEN_TEXT, 0.7)
+            p.fillPath(path, qcolor(LISTEN, 0.65))
+            p.setPen(QPen(QColor(LISTEN), 2))
+            p.drawLine(QPointF(r.left() + self.cut, r.bottom() - 1), QPointF(r.right(), r.bottom() - 1))
+            ink = QColor("#ffffff")
+            edge = QColor(LISTEN)
         elif on and not self.solid:
             p.fillPath(path, QColor("#1d2836"))
             p.setPen(QPen(QColor(tone), 2))
@@ -632,6 +674,10 @@ class HudButton(QPushButton):
             total = 16 + (8 + metrics.horizontalAdvance(text) if text else 0)
             x = r.center().x() - total / 2
             self.icon_painter(p, QRectF(x, r.center().y() - 8, 16, 16), ink)
+            if on and self.slash:  # muted: a line through the icon
+                p.setPen(QPen(ink, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                p.drawLine(QPointF(x - 1, r.center().y() + 9), QPointF(x + 17, r.center().y() - 9))
+                p.setPen(ink)
             if text:
                 p.drawText(QRectF(x + 24, r.top(), r.width(), r.height()), int(Qt.AlignmentFlag.AlignVCenter), text)
         else:
@@ -663,11 +709,7 @@ def _paint_pill(self) -> None:
     path.addRoundedRect(r, radius, radius)
     tone, on = self.tone_color(), self.isChecked()
     hover = self.underMouse() and self.isEnabled()
-    calm = on and self.calm
-    if calm:
-        p.fillPath(path, QColor(0, 0, 0, 85))
-        ink = QColor(LISTEN_TEXT)
-    elif on:
+    if on:  # (0.15.0-beta.10: a muted Listen is filled too, in blue: filled means muted in both looks)
         g = QLinearGradient(r.topLeft(), r.bottomLeft())
         g.setColorAt(0, QColor(tone).lighter(112))
         g.setColorAt(1, QColor(tone))
@@ -678,13 +720,10 @@ def _paint_pill(self) -> None:
         ink = QColor(TEXT)
     if not self.isEnabled():
         ink = QColor(FAINT)
-    if calm:
-        p.setPen(QPen(qcolor(LISTEN_TEXT, 0.55), 1.2))
-    else:
-        rim = QLinearGradient(r.topLeft(), r.bottomLeft())
-        rim.setColorAt(0, QColor(255, 255, 255, 110 if self.isEnabled() else 50))
-        rim.setColorAt(1, QColor(255, 255, 255, 28))
-        p.setPen(QPen(rim, 1))
+    rim = QLinearGradient(r.topLeft(), r.bottomLeft())
+    rim.setColorAt(0, QColor(255, 255, 255, 110 if self.isEnabled() else 50))
+    rim.setColorAt(1, QColor(255, 255, 255, 28))
+    p.setPen(QPen(rim, 1))
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawPath(path)
     if self.hasFocus():
@@ -697,6 +736,9 @@ def _paint_pill(self) -> None:
     x = r.center().x() - total / 2
     if icon:
         self.icon_painter(p, QRectF(x, r.center().y() - 8, 16, 16), ink)
+        if on and self.slash:
+            p.setPen(QPen(ink, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawLine(QPointF(x - 1, r.center().y() + 9), QPointF(x + 17, r.center().y() - 9))
         x += 24 if text else 16
     p.setPen(ink)
     p.drawText(QRectF(x, r.top(), r.width(), r.height()), int(Qt.AlignmentFlag.AlignVCenter), text)
@@ -712,12 +754,7 @@ def _paint_round(self) -> None:
     r = QRectF((self.width() - side) / 2, (self.height() - side) / 2, side, side)
     tone, on = self.tone_color(), self.isChecked()
     hover = self.underMouse() and self.isEnabled()
-    calm = on and self.calm
-    if calm:
-        p.setBrush(QColor(0, 0, 0, 85))
-        p.setPen(QPen(qcolor(LISTEN_TEXT, 0.55), 1.2))
-        ink = QColor(LISTEN_TEXT)
-    elif on:
+    if on:  # (0.15.0-beta.10: a muted Listen is a filled blue circle, as a muted Broadcast is a filled red one)
         g = QLinearGradient(r.topLeft(), r.bottomLeft())
         g.setColorAt(0, QColor(tone).lighter(125))
         g.setColorAt(1, QColor(tone))

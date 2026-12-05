@@ -74,6 +74,9 @@ class Controls:
         if cmd == "show":  # a second Sluice was started (menu, autostart): bring this window to the front
             self.window.bring_to_front()
             return
+        if cmd == "on-air":  # 0.15.0-beta.10: "sluice --on-air", which a system-wide shortcut runs
+            self.window.toggle_on_air_panel(source="shortcut")
+            return
         self.window.sync_from_model()
         if cmd == "assign":
             self.window.refresh_sources()

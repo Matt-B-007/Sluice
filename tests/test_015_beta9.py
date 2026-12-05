@@ -12,7 +12,7 @@ import pytest
 
 from sluice import app_setup, looks, report
 from sluice.audio_io import NullIO
-from sluice.backend import MockSystem, Stream
+from sluice.backend import MockSystem, Recording, Stream
 from sluice.engine import Engine
 from sluice.linker import NullLinker
 from sluice.model import CHANNEL_COLORS, MONITOR, RETIRED_COLORS, STREAM, Mixer
@@ -225,12 +225,20 @@ def test_a_muted_listen_is_calm_and_only_a_stream_mute_is_red(win, qapp):
         pixels = [image.pixelColor(x, y) for x in range(2, image.width() - 2, 2) for y in range(2, image.height() - 2, 2)]
         return sum(p.red() > 200 and p.green() < 150 and p.blue() < 150 for p in pixels) / len(pixels)
 
-    assert share(listen, hud.LISTEN) < 0.05 and red(listen) == 0.0  # not filled with Listen's blue, and no alarm
+    # 0.15.0-beta.10: beta.9's dark button with blue words differed from "MUTE" by one letter. A muted Listen is filled in
+    # blue now (with a line through its icon, as a muted Broadcast has): filled means muted, blue for you, red for the stream.
+    def blue(button) -> float:
+        image = button.grab().toImage()
+        pixels = [image.pixelColor(x, y) for x in range(2, image.width() - 2, 2) for y in range(2, image.height() - 2, 2)]
+        return sum(p.blue() > 140 and p.blue() > p.red() + 50 for p in pixels) / len(pixels)
+
+    assert share(listen, hud.PANEL) < 0.2 and blue(listen) > 0.6 and red(listen) == 0.0  # filled, in blue: no alarm
+    assert listen.slash and cast.slash
     assert red(cast) > 0.6  # filled with the red of a mute that leaves the stream
     win.set_look("clean")
     _settle(qapp)
     card = next(c for c in win.console.cards if c.channel.id == "game")
-    assert share(card.mutes[MONITOR], hud.LISTEN) < 0.05 and red(card.mutes[MONITOR]) == 0.0
+    assert blue(card.mutes[MONITOR]) > 0.5 and red(card.mutes[MONITOR]) == 0.0  # (a filled blue circle in the Clean look)
     assert red(card.mutes[STREAM]) > 0.5
 
 
@@ -508,8 +516,9 @@ def _obs_plays(window, qapp):
 def _hear(engine):
     problems, cards = app_setup.state(engine)
     card = next(c for c in cards if c.key == "obs")
-    assert [s.title for s in card.sections] == ["Hear OBS's music and sounds"]
-    return problems, card.sections[0]
+    # (0.15.0-beta.10: "Connect to OBS" comes first)
+    assert [s.title for s in card.sections] == ["Connect to OBS", "Hear OBS's music and sounds"]
+    return problems, card.sections[1]
 
 
 def test_the_obs_card_says_how_to_hear_its_music(win, qapp):
@@ -551,6 +560,14 @@ def test_obs_in_broadcast_needs_a_look_with_a_fix_that_can_be_undone(win, qapp):
     (channel,) = engine.obs_own_channels()
     engine.set_mute(channel.id, STREAM, False)  # (someone unmutes it, or OBS was put on a channel by hand)
     win.update_needs()
+    # 0.15.0-beta.10: it only matters while OBS records Sluice: Broadcast. With OBS recording channels one by one (or
+    # nothing), nothing can reach the stream twice: a beta.9 report had this as a false alarm.
+    assert engine.obs_in_broadcast() == [] and not any(i.key.startswith("obsloop") for i in win.needs_items())
+    engine.recordings_now = [Recording(3, "OBS", "obs", "sluice_solo_game_mic")]
+    assert engine.obs_records() == ("per", {"game"}) and engine.obs_in_broadcast() == []
+    engine.recordings_now = [Recording(3, "OBS", "obs", "sluice_stream_mic")]
+    assert engine.obs_records() == ("one", set())
+    win.update_needs()
     assert engine.obs_in_broadcast() == [channel]
     (item,) = [i for i in win.needs_items() if i.key == f"obsloop:{channel.id}"]
     assert item.title == "OBS is in Broadcast" and item.actions[0][0] == "Mute in Broadcast" and "twice" in item.line
@@ -584,8 +601,8 @@ def test_the_set_up_page_shows_the_hear_part_and_its_buttons_work(win, qapp):
     page.refresh(force=True)
     _settle(qapp)
     sections = [s for s in page.findChildren(QFrame, "setupsection") if s.isVisibleTo(page)]
-    assert [s.accessibleName() for s in sections] == ["Hear OBS's music and sounds"]
-    button = next(b for b in sections[0].findChildren(QPushButton) if b.text() == "Give OBS a channel")
+    assert [s.accessibleName() for s in sections] == ["Connect to OBS", "Hear OBS's music and sounds"]
+    button = next(b for b in sections[1].findChildren(QPushButton) if b.text() == "Give OBS a channel")
     button.click()
     _settle(qapp, 10)
     (channel,) = win.engine.obs_own_channels()

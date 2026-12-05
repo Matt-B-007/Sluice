@@ -271,6 +271,14 @@ class AppSetupPage(QWidget):
         elif kind == "obschannel":  # 0.15.0-beta.9: OBS's own sound on a channel of its own, not in Broadcast
             self.window_.make_obs_channel()
             self.refresh(force=True)
+        elif kind == "obsconnect":  # 0.15.0-beta.10
+            self.window_.set_obs_connect(rest == "on")
+            self.refresh(force=True)
+        elif kind == "obssources":
+            self.window_.open_obs_sources()
+        elif kind == "obsadd":
+            self.window_.add_missing_to_obs()
+            self.refresh(force=True)
         elif kind == "obsmute":
             self.window_.mute_obs_in_broadcast(rest)
             self.refresh(force=True)

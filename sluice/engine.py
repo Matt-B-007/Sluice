@@ -30,7 +30,7 @@ from .backend import AudioSystem, Stream
 from .dsp import Graph
 from .effects import EffectInstance, runner_for
 from .linker import Linker
-from . import autoroute, captures, doubled, events, health, reconnect, room
+from . import autoroute, captures, doubled, events, health, obs_ws, reconnect, room
 from .model import (
     BUFFER_CHOICES,
     MONITOR,
@@ -46,6 +46,37 @@ from .model import (
 )
 
 log = logging.getLogger("sluice.engine")
+
+# 0.15.0-beta.10: what a sound library calls its stream when the game gives no name of its own
+GENERIC_STREAM_NAMES = frozenset(
+    {
+        "fmod ex app",
+        "fmod",
+        "wine",
+        "wine preloader",
+        "audio stream",
+        "playback",
+        "alsa plug-in",
+        "sdl application",
+        "sdl2",
+        "openal soft",
+        "unity",
+        "godot",
+        "playback stream",
+        "simple directmedia layer",
+    }
+)
+
+
+def plain_stream_name(stream) -> str:
+    """The name to show for a playing program: its own, or (when that is only its sound library's: "FMOD Ex App") the
+    program file's name without ".exe"."""
+    name = (stream.name or "").strip()
+    if name and name.lower() not in GENERIC_STREAM_NAMES:
+        return name
+    key = stream.key or name
+    return key[:-4] if key.lower().endswith(".exe") else key
+
 
 REFRESH_SECONDS = 2.0
 UNASSIGNED_MEMORY = 15 * 60.0  # 0.12.4: an app that played outside every channel is offered in Playing now this long
@@ -103,6 +134,8 @@ class Engine:
         self._raw_last_seen: dict = {}
         self._refreshes_since_link = 0
         self._last_rules = 0.0
+        self._label_rescans: dict = {}
+        self._last_rescan = -1e9
         self._link_retry = False
         self._move_backoff: dict = {}
         self._move_history: dict = {}
@@ -133,6 +166,7 @@ class Engine:
         self._rec_pending: dict = {}  # recording index -> (target asked for, when)
         self._auto_notices: list = []  # (text, undo token)
         self._auto_told: set = set()  # (kind, app) already told this session
+        self.obs = obs_ws.State()  # 0.15.0-beta.10: what the connection to OBS knows (the window's ObsLink keeps it)
         self.recordings_now: list = []  # the last list of Recording, for the Set up your apps page
         self._last_failed: set = set()
         self._logged_xruns = 0
@@ -716,10 +750,29 @@ class Engine:
         label = self.catalog.label(key)
         if label:
             return label
+        if key.startswith(STEAM_PREFIX):
+            # 0.15.0-beta.10: a Steam game the list does not know (installed after Sluice started): read the list again, at
+            # most once a minute for each game
+            # (at most once a minute in all, and once in ten minutes for a game that was not found: the list is read on
+            # the window's thread)
+            now = time.monotonic()
+            if now - self._label_rescans.get(key, -1e9) > 600.0 and now - self._last_rescan > 60.0:
+                self._label_rescans[key] = self._last_rescan = now
+                if self.catalog.rescan():
+                    label = self.catalog.label(key)
+                    if label:
+                        return label
         wanted = self.catalog.expand(key)
         for stream in self.streams:
             if key in stream.names or not stream.names.isdisjoint(wanted):
-                return stream.name
+                name = plain_stream_name(stream)
+                if key.startswith(STEAM_PREFIX) and self.mixer.app_names.get(key) != name:
+                    self.mixer.app_names[key] = name  # (kept, so the card has a name when the game is not running)
+                    for old in list(self.mixer.app_names)[:-200]:
+                        del self.mixer.app_names[old]
+                return name
+        if key in self.mixer.app_names:
+            return self.mixer.app_names[key]
         if key.startswith(STEAM_PREFIX):
             return f"Steam game {key[len(STEAM_PREFIX) :]}"
         return key
@@ -814,9 +867,13 @@ class Engine:
                 relink = True  # ports can also appear or vanish without the device list changing; checking costs a few
                 #                small processes (pw-link), so it is done every few seconds, not every tick
         watcher = getattr(self.linker, "watcher", None)
-        if watcher is not None and watcher.running() and watcher.take_changed():
+        graph_changed = watcher is not None and watcher.running() and watcher.take_changed()
+        if graph_changed:
             relink = True  # PipeWire says a port or a link came or went
-        if now - self._last_rules >= RULES_SECONDS:
+        # 0.15.0-beta.10: the apps are looked at as soon as PipeWire's graph changes, not only twice a second. A program that
+        # starts playing is first put on the default device (Desktop) by the audio system; Sluice then moves it to its
+        # channel, and that took up to half a second (a report showed OBS and Chrome moved again each time they started).
+        if graph_changed or now - self._last_rules >= RULES_SECONDS:
             if self.apply_rules(now):
                 changed.add("streams")
         restarted = getattr(self.system, "wireplumber_restarted", None)
@@ -920,6 +977,8 @@ class Engine:
             if found_list is None:
                 return
         self.recorded = doubled.recorded_by(found_list)
+        if self.hear_only() != getattr(self, "_heard", None):
+            self._push_gains()  # (Hear my stream follows what OBS records)
         stream_mix = self.mixer.mix(STREAM)
 
         def in_broadcast(channel) -> bool:
@@ -1274,9 +1333,13 @@ class Engine:
             if self._applied_gains.get((channel.id, "solo"), "unset") != solo:
                 self._applied_gains[(channel.id, "solo")] = solo
                 self.graph.set_solo(channel.id, solo)
+        heard = self.hear_only()
+        self._heard = heard
         for channel in self.mixer.channels:
             for mix in self.mixer.mixes:
                 gain = 0.0 if (self.mic_muted and channel.devices) else self.mixer.route_gain(channel, mix)
+                if heard is not None and mix.id == STREAM and channel.id not in heard:
+                    gain = 0.0  # (Hear my stream, with OBS recording channels one by one: only the ones it records)
                 if self._applied_gains.get((channel.id, mix.id)) != gain:
                     self._applied_gains[(channel.id, mix.id)] = gain
                     self.graph.set_gain(channel.id, mix.id, gain)
@@ -1301,6 +1364,56 @@ class Engine:
                 out.add(channel.id)
         return out
 
+    def obs_records(self) -> tuple:
+        """0.15.0-beta.10: how OBS records Sluice now: ("one", set()) when it records Sluice: Broadcast, ("per", ids) when it
+        records channels' own devices (the ids of those channels), ("", set()) when it records neither."""
+        obs = [r for r in getattr(self, "recordings_now", []) or [] if autoroute.is_recorder(r)]
+        sources = {r.source for r in obs if r.source}
+        try:
+            broadcast = f"{self.mixer.mix(STREAM).sink_name}_mic"
+        except KeyError:
+            broadcast = ""
+        if broadcast and broadcast in sources:
+            return "one", set()
+        ids = {c.id for c in self.mixer.channels if f"{c.solo_sink_name}_mic" in sources}
+        return ("per", ids) if ids else ("", set())
+
+    def obs_missing_channels(self) -> list:
+        """0.15.0-beta.10: the channels OBS could record and does not, while it records the others one by one: each has its
+        own device ("Sluice: Music for OBS") and is in Broadcast. Not the channels that carry OBS's own sound. (A report:
+        OBS recorded Mic, Browser, Game and Chat; Music and System never reached the stream, and nothing said so.)"""
+        mode, recorded = self.obs_records()
+        if mode != "per":
+            return []
+        own = {c.id for c in self.obs_own_channels()}
+        try:
+            stream = self.mixer.mix(STREAM)
+        except KeyError:
+            return []
+        return [
+            c
+            for c in self.mixer.channels
+            if c.separate and c.id not in recorded and c.id not in own and self.mixer.route_gain(c, stream) > 0.0
+        ]
+
+    def hear_only(self):
+        """0.15.0-beta.10, Hear my stream while OBS records channels one by one: the channels OBS records. The Broadcast mix
+        then carries only those, so what you hear is what OBS gets from Sluice. (It played the whole Broadcast mix, with
+        channels OBS never records.) None when Hear my stream is off, when OBS records Sluice: Broadcast, or when another
+        program records Sluice: Broadcast (its sound is left alone)."""
+        if not self.hear_broadcast:
+            return None
+        mode, ids = self.obs_records()
+        if mode != "per":
+            return None
+        try:
+            broadcast = f"{self.mixer.mix(STREAM).sink_name}_mic"
+        except KeyError:
+            return None
+        if any(r.source == broadcast for r in getattr(self, "recordings_now", []) or []):
+            return None
+        return ids
+
     def obs_streams(self) -> list:
         """0.15.0-beta.9: what OBS itself is playing now (its audio monitoring: a source set to Monitor and Output)."""
         return [s for s in self.streams if not s.names.isdisjoint(autoroute.RECORDERS) or s.name.lower() in autoroute.RECORDERS]
@@ -1312,7 +1425,11 @@ class Engine:
 
     def obs_in_broadcast(self) -> list:
         """0.15.0-beta.9: OBS's own channels that are audible in Broadcast. OBS already has that sound (it is OBS's own);
-        in Broadcast, a stream that records Broadcast gets it twice, and "Hear my stream" plays it to you twice."""
+        in Broadcast, a stream that records Broadcast gets it twice.
+        0.15.0-beta.10: only while OBS records Sluice: Broadcast. With OBS recording channels one by one, nothing records
+        the Broadcast mix, so nothing can arrive twice (a false alarm in a beta.9 report)."""
+        if self.obs_records()[0] != "one":
+            return []
         try:
             stream = self.mixer.mix(STREAM)
         except KeyError:
@@ -1573,6 +1690,7 @@ class Engine:
         """Play the Broadcast mix in your own output, to check what the audience hears."""
         self.hear_broadcast = bool(on)
         log.info("hear broadcast: %s", "on (the Listen output plays the Broadcast mix)" if on else "off")
+        self._push_gains()  # (0.15.0-beta.10: with OBS recording channels one by one, only the ones it records)
         self.apply_links()
 
     def add_device(self, channel_id: str, device: str) -> None:

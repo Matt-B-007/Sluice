@@ -102,6 +102,10 @@ class ThemesMixin:
             if dialog is not settings and dialog.isVisible():
                 dialog.close()
         self.needs_panel = None
+        sources = getattr(self, "obs_sources_dialog", None)
+        if sources is not None:  # (0.15.0-beta.10: built again in the new look when it is next opened)
+            sources.deleteLater()
+            self.obs_sources_dialog = None
         popover = getattr(self, "_popover", None)
         if popover is not None:
             popover.hide()

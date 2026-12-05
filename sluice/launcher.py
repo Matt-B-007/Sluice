@@ -196,7 +196,42 @@ def launcher_text(python: Optional[str] = None, script: Optional[Path] = None) -
         "Categories=AudioVideo;Audio;Mixer;\n"
         "Keywords=audio;mixer;pipewire;stream;obs;microphone;vst;\n"
         f"StartupWMClass={APP_ID}\n"
+        # 0.15.0-beta.10: actions the desktop can run from anywhere. KDE lists them under System Settings › Shortcuts ›
+        # Sluice, with these keys to start with (Meta, not Ctrl: taken system-wide, Ctrl+M would stop working in every
+        # other program). They talk to the Sluice that is running.
+        "Actions=OnAir;MuteMic;\n"
+        "\n"
+        "[Desktop Action OnAir]\n"
+        "Name=On Air panel\n"
+        f"Exec={exec_line} --on-air\n"
+        f"X-KDE-Shortcuts={GLOBAL_KEYS['OnAir']}\n"
+        "\n"
+        "[Desktop Action MuteMic]\n"
+        "Name=Mute my microphone\n"
+        f"Exec={exec_line} --mute-mic\n"
+        f"X-KDE-Shortcuts={GLOBAL_KEYS['MuteMic']}\n"
     )
+
+
+GLOBAL_KEYS = {"OnAir": "Meta+Shift+O", "MuteMic": "Meta+Shift+M"}
+
+
+def has_actions() -> Optional[bool]:
+    """Does the installed applications-menu entry have the actions? None when there is no entry."""
+    try:
+        text = launcher_path().read_text(encoding="utf-8")
+    except OSError:
+        return None
+    return "[Desktop Action OnAir]" in text
+
+
+def refresh_if_old() -> bool:
+    """Write the applications-menu entry again when it is there and is from before 0.15.0-beta.10 (no actions). True when
+    it was written. An entry is never made here: only one the person installed is brought up to date."""
+    if has_actions() is not False:
+        return False
+    install()
+    return True
 
 
 def install(python: Optional[str] = None) -> Path:

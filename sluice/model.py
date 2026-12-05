@@ -289,6 +289,9 @@ class Mixer:
         self.mixes = mixes
         self.vst3_folders: list = []  # extra places to look for VST3 plugins, added by the user
         self.hints_seen: list = []  # one-time tips already shown (they are only ever shown once)
+        self.app_names: dict = {}  # 0.15.0-beta.10: names seen for Steam games the list of programs does not know
+        self.obs_connect = True  # 0.15.0-beta.10: connect to OBS's WebSocket server when it is on (Set up your apps › OBS)
+        self.obs_sources_seen: list = []  # OBS sound sources already set to Monitor and Output once (never forced again)
         self.buffer_frames = DEFAULT_BUFFER  # 0.15.0: PipeWire's buffer while Sluice runs (set at every start, and at once)
         self.update_channel = "stable"  # 0.12.2: "stable" (full releases) or "beta" (pre-releases too)
         self.level_units = "both"  # 0.12.3: levels shown in "db", "percent" or "both"
@@ -523,6 +526,9 @@ class Mixer:
             "version": CONFIG_VERSION,
             "vst3_folders": list(self.vst3_folders),
             "hints_seen": list(self.hints_seen),
+            "app_names": dict(self.app_names),
+            "obs_connect": bool(self.obs_connect),
+            "obs_sources_seen": list(self.obs_sources_seen),
             "buffer_frames": self.buffer_frames,
             "close_action": self.close_action,
             "auto_update": self.auto_update,
@@ -690,6 +696,13 @@ class Mixer:
                 if spec is not None and key not in seen and len(into) < MAX_DESKTOP_WIDGETS:
                     seen.add(key)
                     into.append(spec)
+        names = data.get("app_names")
+        if isinstance(names, dict):
+            mixer.app_names = {k: v for k, v in list(names.items())[:200] if isinstance(k, str) and isinstance(v, str)}
+        mixer.obs_connect = data.get("obs_connect", True) is not False
+        seen_sources = data.get("obs_sources_seen")
+        if isinstance(seen_sources, list):
+            mixer.obs_sources_seen = [s for s in seen_sources if isinstance(s, str)][:200]
         seen_hints = data.get("hints_seen")
         if isinstance(seen_hints, list):
             mixer.hints_seen = [h for h in seen_hints if isinstance(h, str)][:50]

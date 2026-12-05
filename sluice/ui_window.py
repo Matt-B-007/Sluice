@@ -49,7 +49,8 @@ from . import (
 )
 from .engine import Engine
 
-UPDATE_LOOK_SECONDS = 6 * 3600  # 0.15.0: how often Sluice looks for a new version (and at every start)
+UPDATE_LOOK_SECONDS = 55 * 60  # how often Sluice looks for a new version (and at every start): 0.15.0 six hours, beta.10 hourly
+FRONT_LOOK_SECONDS = 15 * 60  # 0.15.0-beta.10: opening the window from the tray looks again once this long has passed
 from .model import STREAM, list_backups, Mixer
 from .ui_base import (
     MIN_SIZE,
@@ -360,10 +361,15 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self._update_bridge.quiet.connect(self._auto_update_staged)
         self._update_bridge.engine_rebuilt.connect(self._engine_rebuilt)
         self._update_bridge.daily.connect(self._daily_result)
+        self._update_bridge.pill_progress.connect(self._pill_progress)
+        self._update_bridge.pill_staged.connect(self._pill_staged)
         self._stage_update = update_install.stage  # replaced in tests
         self._update_progress_dialog = None
         self._auto_update_started = False
+        self._auto_update_busy = False
+        self._staged_version = ""
         QTimer.singleShot(AUTO_UPDATE_DELAY_MS, self._auto_update_check)
+        QTimer.singleShot(AUTO_UPDATE_DELAY_MS, self.show_waiting_update)  # 0.15.0-beta.10
         QTimer.singleShot(AUTO_UPDATE_DELAY_MS + 2000, self.offer_move_once)  # 0.12.0: once, for a copy in its download folder
         self._daily_timer = QTimer(self)  # 0.13.1 (House Standard): a look for a new version once a day (on by default)
         self._daily_timer.timeout.connect(self._daily_check)
@@ -517,6 +523,21 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self.live_chip.setObjectName("demo" if demo else "livechip")
         self.live_chip.setToolTip(self.engine.io.label)
         row.addWidget(self.live_chip)
+        # The update pill: 0.13.1 put it at the top right; 0.15.0-beta.10 puts it beside the version it replaces, before the
+        # stretch, so nothing in the bar moves when it appears (at the right, everything after the stretch slid left).
+        # Click: download (progress on the pill), then "Restart to update". Right-click: What's new, Skip this version.
+        self.update_pill = QPushButton("")
+        self.update_pill.setObjectName("updatepill")
+        self.update_pill.setAccessibleName("An update is available")
+        self.update_pill.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update_pill.clicked.connect(lambda _c=False: self._pill_clicked())
+        self.update_pill.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.update_pill.customContextMenuRequested.connect(lambda _p: self._pill_menu())
+        self.update_pill.hide()
+        self._pill_result = None
+        self._pill_state = ""  # "", "available", "downloading" or "ready"
+        self._pill_percent = 0
+        row.addWidget(self.update_pill)
         row.addStretch(1)
 
         from . import ui_hud
@@ -562,7 +583,9 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self._needs_width_set = False  # 0.15.0-beta.8: one width for both texts (set once it is styled; see update_needs)
         self.raw_mic_button = self.needs_button  # (the name 0.15.0 used)
         # 0.15.0-beta.8: the On Air panel from the window (it opened only from the tray icon, and on KDE not even there)
-        self.on_air_button = QPushButton("On Air")
+        self.on_air_button = QPushButton("\u25cf  Recording")  # (the widest it gets: its width is kept)
+        self.on_air_button.setMinimumWidth(self.on_air_button.sizeHint().width())
+        self.on_air_button.setText("On Air")
         self.on_air_button.setObjectName("onairbtn")
         self.on_air_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.on_air_button.setToolTip(
@@ -599,17 +622,6 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self._show_perf()
         row.addWidget(self.status_chip)
         self.status_chip.hide()  # 0.15.0-beta.6: its numbers are in the Audio health panel (kept, hidden, for the tooltip words)
-        # 0.13.1 (House Standard): top right, in this order: the update pill (only when there is an update), Help, Settings
-        self.update_pill = QPushButton("")
-        self.update_pill.setObjectName("updatepill")
-        self.update_pill.setAccessibleName("An update is available")
-        self.update_pill.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.update_pill.clicked.connect(
-            lambda _c=False: self._pill_result is not None and self._show_update_result(self._pill_result)
-        )
-        self.update_pill.hide()
-        self._pill_result = None
-        row.addWidget(self.update_pill)
         return bar
 
     def _top_menu_button(self, text: str, tip: str, icon: str = "") -> QPushButton:
@@ -734,6 +746,8 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self.on_air_button.setVisible(not compact)  # (still in View › On Air panel and Ctrl+Shift+O)
         self.rate_label.setVisible(not compact)
         self.status_divider.setVisible(not compact)
+        self._compact_bar = compact
+        self._show_pill_state()  # 0.15.0-beta.10: shorter words on the pill, so the bar fits a 1000 px window
         self._outer.setContentsMargins(*self._margins_for(self._plan.step))
 
     def _margins_for(self, step: str) -> tuple:
@@ -803,7 +817,96 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             "mic_meters": self._mic_meters(),
             "health": self._health_summary(),
             "needs": self._needs_summary(),
+            "obs": self._obs_summary(),
+            "on_air": self._on_air_summary(),
+            "shortcuts": self._shortcuts_summary(),
+            "steam": self._steam_summary(),
+            "drawing": ui_hud_paint_summary(),
         }
+
+    def _obs_summary(self) -> str:
+        """0.15.0-beta.10: the connection to OBS and OBS's own sound sources, for the report. Never the password."""
+        from . import obs_ws
+
+        state = self.engine.obs
+        lines = [obs_ws.status_line(state)]
+        if state.place:
+            lines.append(f"OBS's settings: {state.place}")
+        if state.connected:
+            lines.append(f"obs-websocket {state.protocol}; scene shown: {'one is' if state.scene else 'not known'}")
+            own = state.own_sources()
+            lines.append(f"Sound sources in OBS itself: {len(own)}")
+            for source in own:
+                lines.append(
+                    f"  {source.name}: {source.kind}, fader {source.db:+.1f} dB{', muted' if source.muted else ''}, "
+                    f"{obs_ws.MONITOR_NAMES.get(source.monitor, source.monitor)}"
+                )
+            devices = sorted(d for d in state.recorded_devices() if d.startswith("sluice_"))
+            lines.append("Sources in OBS that record Sluice's devices: " + (", ".join(devices) or "none"))
+        mode, recorded = self.engine.obs_records()
+        lines.append(
+            {
+                "one": "OBS records Sluice: Broadcast (one source)",
+                "per": "OBS records channels one by one",
+                "": "OBS records nothing of Sluice's now",
+            }[mode]
+        )
+        missing = self.engine.obs_missing_channels()
+        if missing:
+            lines.append("In Broadcast but not recorded by OBS: " + ", ".join(c.label for c in missing))
+        lines.append(
+            "Hear my stream: "
+            + (
+                "on" + (" (only the channels OBS records)" if self.engine.hear_only() is not None else "")
+                if self.engine.hear_broadcast
+                else "off"
+            )
+        )
+        for when, what in list(self.obs.history)[-8:]:
+            lines.append(f"  {_clock_time(when)}  {what}")
+        return "\n".join(lines)
+
+    def _on_air_summary(self) -> str:
+        history = list(getattr(self, "on_air_history", []) or [])
+        if not history:
+            return "Not opened or closed this session."
+        return "\n".join(f"{_clock_time(when)}  {what}" for when, what in history)
+
+    def _shortcuts_summary(self) -> str:
+        from . import launcher
+
+        has = launcher.has_actions()
+        entry = (
+            "no applications-menu entry (the system-wide shortcuts need one)"
+            if has is None
+            else "the applications-menu entry has the actions"
+            if has
+            else "the applications-menu entry is from before 0.15.0-beta.10 (no actions)"
+        )
+        keys = ", ".join(f"{name}: {key}" for name, key in launcher.GLOBAL_KEYS.items())
+        listed = "not looked up"
+        try:
+            text = (launcher.config_home() / "kglobalshortcutsrc").read_text(encoding="utf-8", errors="replace")
+            listed = (
+                "KDE's shortcut file mentions Sluice"
+                if f"{launcher.APP_ID}.desktop" in text
+                else "KDE's shortcut file does not mention Sluice (yet)"
+            )
+        except OSError:
+            listed = "no KDE shortcut file here"
+        return f"System-wide: {entry}. Keys to start with: {keys}. {listed}.\nIn Sluice's own windows: Ctrl+Shift+O (On Air panel), Ctrl+M (mute my microphone)."
+
+    def _steam_summary(self) -> str:
+        catalog = self.engine.catalog
+        games = sum(1 for e in catalog.entries if e.kind == "game")
+        when = _clock_time(catalog.scanned_at) if getattr(catalog, "scanned_at", 0) else "not read"
+        unnamed = [a for c in self.engine.mixer.channels for a in c.apps if a.startswith("steam:") and not catalog.label(a)]
+        return (
+            f"Installed programs last read at {when} ({getattr(catalog, 'scans', 0)} time(s) this session): {len(catalog)} "
+            f"programs, {games} games. Steam games on a channel with no name in that list: {len(unnamed)}"
+            + (f" ({len(self.engine.mixer.app_names)} names remembered from when they played)" if unnamed else "")
+            + "."
+        )
 
     def _mic_meters(self) -> dict:
         """0.15.0-beta.7: each microphone device's card meter when the report was made (the report checks its own reading
@@ -848,6 +951,8 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         engine = self.engine
         peaks = getattr(engine, "last_levels", {}) or {}
         lines = []
+        obs_mode, obs_recorded = engine.obs_records()
+        obs_own = {c.id for c in engine.obs_own_channels()}
         for channel in engine.mixer.channels:
             apps = ", ".join(engine.app_label(a) for a in channel.apps) or "none"
             devices = ", ".join(self._device_label(d) for d in channel.devices)
@@ -864,11 +969,21 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
                     if (c := engine.channel_for_stream(s)) is not None and c.id == channel.id
                 }
             )
+            in_obs = ""
+            if obs_mode == "per":  # 0.15.0-beta.10
+                in_obs = (
+                    "; carries OBS's own sound"
+                    if channel.id in obs_own
+                    else "; OBS records it"
+                    if channel.id in obs_recorded
+                    else "; not in OBS"
+                )
             lines.append(
                 f"{channel.label:<10} apps: {apps}"
                 + (f"; devices: {devices}" if devices else "")
                 + f"; {', '.join(dials)}; meter now {meter}"
                 + (f"; playing now: {', '.join(playing)}" if playing else "")
+                + in_obs
             )
         mutes = [f"{m.label} muted" for m in engine.mixer.mixes if m.mute]
         if engine.mic_muted:
@@ -908,9 +1023,13 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             f"{console.dial_size(len(shown))} px dials for {', '.join(m.label for m in shown) or 'no mix'}; "
             f"{mixer.look} look"
             f"{f' (glass {round(mixer.glass * 100)}%, {mixer.wallpaper})' if mixer.look == looks.CLEAN else ''}, "
-            f"accent {mixer.accent}, readouts {mixer.readout_mode}"
-            f"{' (' + mixer.readout_all + ')' if mixer.readout_mode == 'all' else ''}"
-            f"{', effects reduced' if mixer.reduce_effects else ''}"
+            f"accent {mixer.accent}, "
+            + (
+                "no dial readouts"
+                if mixer.look == looks.CLEAN
+                else f"readouts {mixer.readout_mode}{' (' + mixer.readout_all + ')' if mixer.readout_mode == 'all' else ''}"
+            )
+            + f"{', effects reduced' if mixer.reduce_effects else ''}"
         )
 
     def _relayout(self) -> None:
@@ -953,6 +1072,13 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self.channel_scroll = None
         from .ui_console import ConsoleView
 
+        # 0.15.0-beta.10: the connection to OBS (started by whoever runs the window: never in the demo or in tests by itself)
+        from .ui_obs import ObsLink
+
+        self.obs = ObsLink(self.engine, self)
+        self.obs.changed.connect(self._obs_changed)
+        self.obs.monitored.connect(self._obs_monitored)
+        self.obs_sources_dialog = None
         self.console = ConsoleView(self)
         self.content_layout.addWidget(self.console)
         self._recorded_shown = None  # (the new console's "OBS records" line and badges are filled at the next tick)
@@ -1218,6 +1344,12 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
             "Settings reset. Close Sluice and start it again to use them. Your old settings are in config.before-reset.json."
         )
 
+    def open_from_tray(self) -> None:
+        """0.15.0-beta.10: the window opened from the tray (its menu, a click, or the On Air panel): also looks for a new version
+        when the last look was 15 minutes or more ago."""
+        self._daily_check(gap=FRONT_LOOK_SECONDS)
+        self.bring_to_front()
+
     def bring_to_front(self) -> None:
         self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
         self.show()
@@ -1374,6 +1506,84 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         self.changes.add(text, undo, "move")
         self.say(text + ". Undo is in the top bar's list of changes.")
         self.update_needs()
+
+    # ------------------------------------------------------------------------------------------------ 0.15.0-beta.10: OBS
+    def _obs_changed(self) -> None:
+        """The connection to OBS or something it knows changed: the cards, the On Air button, Needs a look and the set-up
+        page follow."""
+        state = self.engine.obs
+        text = "\u25cf  Live" if state.streaming else "\u25cf  Recording" if state.recording else "On Air"
+        if self.on_air_button.text() != text:
+            self.on_air_button.setText(text)
+            self.on_air_button.setProperty("live", "stream" if state.streaming else "record" if state.recording else "")
+            self.on_air_button.style().unpolish(self.on_air_button)
+            self.on_air_button.style().polish(self.on_air_button)
+            self.on_air_button.setToolTip(
+                ("OBS is streaming. " if state.streaming else "OBS is recording. " if state.recording else "")
+                + "Open the On Air panel: your mic, what OBS hears and Mute stream, in a small window (Ctrl+Shift+O)"
+            )
+        console = getattr(self, "console", None)
+        if console is not None:
+            console.sync()
+        self.update_needs()
+        settings = getattr(self, "settings_window", None)
+        page = getattr(settings, "apps_page", None) if settings is not None and settings.isVisible() else None
+        if page is not None and page.isVisible():
+            page.refresh()
+
+    def _obs_monitored(self, name: str) -> None:
+        """Sluice set a source in OBS to Monitor and Output by itself: say so, with Undo."""
+        text = f"\u201c{name}\u201d in OBS set to Monitor and Output, so that you hear it"
+        self.changes.add(text, lambda n=name: self.obs.set_monitor(n, False), "obs")
+        self.say(text + ". Undo is in the top bar's list of changes.")
+        self.update_needs()
+
+    def open_obs_sources(self) -> None:
+        from .ui_obs import ObsSourcesDialog
+
+        if self.obs_sources_dialog is None:
+            self.obs_sources_dialog = ObsSourcesDialog(self.obs, self)
+        self.obs_sources_dialog.show()
+        self.obs_sources_dialog.raise_()
+        self.obs_sources_dialog.activateWindow()
+
+    def set_obs_connect(self, on: bool) -> None:
+        self.engine.mixer.obs_connect = bool(on)
+        self.save_settings()
+        self.obs.poke()
+        self.say("Sluice connects to OBS when OBS is open." if on else "Sluice no longer connects to OBS.")
+
+    def obs_missing_channels(self) -> list:
+        """The channels OBS could record and does not, while it records the others one by one: each has its own device
+        ("Sluice: Music for OBS") and is in Broadcast. Not the channels that carry OBS's own sound."""
+        return self.engine.obs_missing_channels()
+
+    def add_missing_to_obs(self) -> None:
+        """Set up your apps › OBS › Add them to OBS: after asking, a source in OBS's current scene for each channel OBS does
+        not record."""
+        channels = self.obs_missing_channels()
+        if not channels or not self.engine.obs.connected:
+            return
+        names = ", ".join(c.label for c in channels)
+        scene = self.engine.obs.scene
+        answer = ui_dialog.question(
+            self,
+            "Add channels to OBS?",
+            f"OBS will get a new audio source for each of: {names}. They go into the scene OBS is showing now"
+            + (f" (\u201c{scene}\u201d)" if scene else "")
+            + ", named \u201cSluice: \u2026\u201d. You can remove or move them in OBS at any time.",
+        )
+        if answer != ui_dialog.Button.Yes:
+            return
+
+        def done(added: list, failed: list) -> None:
+            if added:
+                self.say(f"Added to OBS: {', '.join(added)}." + (f" OBS refused: {', '.join(failed)}." if failed else ""))
+            else:
+                self.say("OBS did not add them. Add an Audio Input Capture in OBS for each and choose its Sluice device.")
+            self._obs_changed()
+
+        self.obs.add_channels(channels, done)
 
     def _is_obs_app(self, key: str) -> bool:
         from . import autoroute
@@ -1674,7 +1884,7 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
 
     def _on_air_from_button(self) -> None:
         button = self.on_air_button
-        self.toggle_on_air_panel(button.mapToGlobal(button.rect().center()))
+        self.toggle_on_air_panel(button.mapToGlobal(button.rect().center()), source="top bar")
 
     def show_needs(self) -> None:
         from .ui_needs import NeedsPanel
@@ -1970,17 +2180,20 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         if box.clickedButton() is self._rebuilt_restart:
             self.restart_for_buffer()  # (the same restart: settings saved, the window comes back)
 
-    def _daily_check(self, at_start: bool = False) -> None:
-        """0.15.0: at start and every 6 hours (0.13.1 looked once a day), quietly, unless turned off; it never downloads: it
-        shows the update pill, and a desktop notification once per version."""
+    def _daily_check(self, at_start: bool = False, gap: Optional[float] = None) -> None:
+        """At start and every hour (0.13.1 looked once a day, 0.15.0 every 6 hours), quietly, unless turned off; it never
+        downloads: it shows the update pill, and a desktop notification once per version. 0.15.0-beta.10: with "Update
+        automatically" on, the hourly look is the automatic update's (which downloads); ``gap`` is how long since the last
+        look counts as long enough (opening the window from the tray uses 15 minutes)."""
         mixer = self.engine.mixer
-        if (
-            self._closed
-            or self.config_file is None
-            or not mixer.check_daily
-            or mixer.auto_update
-            or (not at_start and time.time() - mixer.last_update_check < UPDATE_LOOK_SECONDS)
-        ):
+        wait = UPDATE_LOOK_SECONDS if gap is None else gap
+        if self._closed or self.config_file is None or (not at_start and time.time() - mixer.last_update_check < wait):
+            return
+        if mixer.auto_update:
+            if not at_start:  # (at start, the automatic update has its own look)
+                self._auto_update_again()
+            return
+        if not mixer.check_daily or self._pill_state in ("downloading", "ready"):
             return
         mixer.last_update_check = time.time()
         check, bridge = self._update_check, self._update_bridge
@@ -1994,6 +2207,8 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         threading.Thread(target=work, name="sluice-daily-check", daemon=True).start()
 
     def _daily_result(self, result) -> None:
+        if self._pill_state in ("downloading", "ready"):
+            return  # (one is already coming or waiting)
         wanted = result.status == "available" and result.latest != self.engine.mixer.skipped_version
         self._show_update_pill(result if wanted else None)
         mixer = self.engine.mixer
@@ -2031,14 +2246,88 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
                 log.info("could not show the update notification: %s", exc)
 
     def _show_update_pill(self, result) -> None:
+        """An update is available (``result``), or none is (None)."""
+        self._set_pill("available" if result is not None else "", result)
+
+    def _set_pill(self, state: str, result=None, percent: int = 0) -> None:
+        """0.15.0-beta.10: the pill's states: available ("Update to 1.2.3"), downloading ("Downloading 45%"), ready ("Restart
+        to update"). The tray's dot and the On Air panel show the same."""
+        if getattr(self, "update_pill", None) is None:
+            return
+        self._pill_state, self._pill_percent = state, percent
+        if result is not None or not state:
+            self._pill_result = result
+        self._show_pill_state()
+        self._refresh_tray_icon(force=True)
+        panel = getattr(self, "_popover", None)
+        if panel is not None and hasattr(panel, "sync_update"):
+            panel.sync_update()
+
+    def pill_words(self, short: bool = False) -> tuple:
+        """(the pill's words, its tooltip) for its state; ``short`` for the compact bar and the On Air panel's line."""
+        state, result = self._pill_state, self._pill_result
+        latest = getattr(result, "latest", "") or getattr(self, "_staged_version", "")
+        if state == "available":
+            current = getattr(result, "current", __version__)
+            return (
+                "Update" if short else f"Update to {latest}",
+                f"Sluice {latest} is available (you have {current}). Click to download it; right-click for what's new or to "
+                "skip this version.",
+            )
+        if state == "downloading":
+            return (f"{self._pill_percent}%" if short else f"Downloading {self._pill_percent}%", f"Downloading Sluice {latest}…")
+        if state == "ready":
+            return (
+                "Restart" if short else "Restart to update",
+                f"Sluice {latest} is downloaded and checked. Click to restart into it (your settings are saved first), or it "
+                "is installed when you close Sluice.",
+            )
+        return "", ""
+
+    def _show_pill_state(self) -> None:
+        """The pill's words: in full when the bar has room for them, else short ("Update", "45%", "Restart"). In the compact
+        bar the pill also stands in for the version beside it. (0.15.0-beta.10: in full, the bar needed 1109 px at 1000.)"""
         pill = getattr(self, "update_pill", None)
         if pill is None:
             return
-        self._pill_result = result
-        pill.setVisible(result is not None)
+        state, compact = self._pill_state, getattr(self, "_compact_bar", False)
+        if hasattr(self, "version_chip"):
+            self.version_chip.setVisible(not (state and compact))
+        pill.setVisible(bool(state))
+        text, tip = self.pill_words(short=compact)
+        pill.setText(text)
+        bar = getattr(self, "top_bar", None)
+        if state and not compact and bar is not None:
+            row = bar.layout()
+            row.invalidate()
+            if row.minimumSize().width() > bar.width():
+                pill.setText(self.pill_words(short=True)[0])
+        pill.setToolTip(tip)
+        pill.setEnabled(state != "downloading")
+        pill.setAccessibleName({"ready": "An update is ready: restart to update"}.get(state, "An update is available"))
+
+    def _pill_clicked(self) -> None:
+        if self._pill_state == "available" and self._pill_result is not None:
+            self.update_from_pill(self._pill_result)
+        elif self._pill_state == "ready":
+            self.restart_into_update()
+
+    def _pill_menu(self) -> None:
+        """Right-click on the pill: What's new and Skip this version (not once it is downloaded), Restart now when ready."""
+        from PySide6.QtWidgets import QMenu
+
+        if not self._pill_state:
+            return
+        menu = QMenu(self)
+        result = self._pill_result
         if result is not None:
-            pill.setText(f"Update to {result.latest}")
-            pill.setToolTip(f"Sluice {result.latest} is available (you have {result.current}). Click to see what is new.")
+            menu.addAction("What's new", lambda: self._show_update_result(result))
+        if self._pill_state == "available" and result is not None:
+            menu.addAction("Skip this version", lambda: self.skip_version(result.latest))
+        if self._pill_state == "ready":
+            menu.addAction("Restart now", self.restart_into_update)
+        self._pill_menu_shown = menu  # (kept, and read by the tests)
+        menu.popup(self.update_pill.mapToGlobal(self.update_pill.rect().bottomLeft()))
 
     def skip_version(self, version: str) -> None:
         """Update dialog > Skip this version: not offered again (the daily look and the pill); Check now still finds it."""
@@ -2124,6 +2413,7 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
         ui_meters.FRAME_S = 1.0 / ui_meters.METER_FPS  # 0.12.4: the rate is shared; the next window starts from the usual one
         if report._window_source == self._report_info:
             report.set_window_source(None)
+        self.obs.stop()
         from . import ui_hud
 
         ui_hud.release_backdrop(self.centralWidget())  # (the Clean look's background was made for this window)
@@ -2295,3 +2585,15 @@ class _FloorPainter(QObject):
             if ui_hud.CLEAN:
                 ui_hud.paint_wallpaper(watched)
         return False
+
+
+def _clock_time(stamp: float) -> str:
+    import time
+
+    return time.strftime("%H:%M:%S", time.localtime(stamp))
+
+
+def ui_hud_paint_summary() -> str:
+    from . import ui_hud
+
+    return ui_hud.paint_summary()

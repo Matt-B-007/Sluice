@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import time
 import shlex
 from dataclasses import dataclass
 from pathlib import Path
@@ -72,8 +73,28 @@ class Catalog:
         except Exception as exc:  # a strange file must never stop the app: an empty list is fine
             log.warning("could not list installed programs: %s", exc)
         catalog = cls(entries.values())
+        catalog._scan_args = (desktop_dirs, steam_roots, home)
+        catalog.scanned_at = time.time()
+        catalog.scans = 1
         log.info("installed programs found: %d (%d games)", len(catalog), sum(e.kind == "game" for e in catalog.entries))
         return catalog
+
+    # 0.15.0-beta.10: the list was read once, when Sluice started; a game installed (or first run) after that had no name
+    # ("Steam game 5152560"). ``rescan`` reads it again in place.
+    _scan_args = None
+    scanned_at = 0.0
+    scans = 0
+
+    def rescan(self) -> bool:
+        """Read the installed programs again. True when the list changed. Does nothing for a list that was not scanned."""
+        if self._scan_args is None:
+            return False
+        fresh = type(self).scan(*self._scan_args)
+        changed = set(fresh._by_key) != set(self._by_key)
+        self.entries, self._by_key = fresh.entries, fresh._by_key
+        self.scanned_at = fresh.scanned_at
+        self.scans += 1
+        return changed
 
 
 # ------------------------------------------------------------------------- desktop entries

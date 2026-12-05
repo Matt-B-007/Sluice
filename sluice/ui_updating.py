@@ -26,6 +26,8 @@ class _UpdateBridge(QObject):
     quiet = Signal(object)  # the same, for the automatic update: no dialogs
     engine_rebuilt = Signal(str)  # 0.11.6: "" when the Rust engine was rebuilt, else what went wrong
     daily = Signal(object)  # 0.13.1: the daily look's answer: only the update pill shows it
+    pill_progress = Signal(int, int)  # 0.15.0-beta.10: the same as progress, for a download started from the pill
+    pill_staged = Signal(object)  # and the same as staged
 
 
 class UpdatingMixin:
@@ -59,6 +61,62 @@ class UpdatingMixin:
 
         threading.Thread(target=work, name="sluice-update", daemon=True).start()
 
+    def update_from_pill(self, result) -> None:
+        """0.15.0-beta.10: the pill's one click: download and check it in the background, with the progress on the pill, then
+        the pill says "Restart to update". Nothing changes until then, and a failure says why, as Update now does."""
+        root = update_install.install_root()
+        problem = update_install.offer_problem(root, result)
+        if problem:
+            ui_dialog.information(self, "Update", problem)
+            return
+        self._set_pill("downloading", result, 0)
+        self.say(f"Downloading Sluice {result.latest}\u2026")
+        bridge, stage = self._update_bridge, self._stage_update
+
+        def work() -> None:
+            try:
+                version = stage(result, root, progress=lambda done, total: bridge.pill_progress.emit(done, total))
+                bridge.pill_staged.emit((version, ""))
+            except update_install.UpdateError as exc:
+                bridge.pill_staged.emit(("", str(exc)))
+            except Exception as exc:  # anything unexpected is still just "could not update"
+                log.exception("update failed")
+                bridge.pill_staged.emit(("", f"{type(exc).__name__}: {exc}"))
+
+        threading.Thread(target=work, name="sluice-update", daemon=True).start()
+
+    def _pill_progress(self, done: int, total: int) -> None:
+        if self._pill_state == "downloading" and total > 0:
+            percent = min(99, int(done * 100 / total))
+            if percent != self._pill_percent:
+                self._set_pill("downloading", None, percent)
+
+    def _pill_staged(self, outcome) -> None:
+        version, message = outcome
+        if not version:
+            self._set_pill("available", self._pill_result)  # (so it can be tried again)
+            self.say(f"Could not update: {message.splitlines()[0] if message else 'unknown error'}")
+            ui_dialog.warning(self, "Could not update", message or "Unknown error.")
+            return
+        self._update_ready(version)
+        self.say(
+            f"Sluice {version} is downloaded and checked. Click Restart to update, or it is installed when you close Sluice."
+        )
+
+    def _update_ready(self, version: str) -> None:
+        """An update is downloaded and waiting: the pill says "Restart to update"."""
+        self._staged_version = version
+        self._set_pill("ready", None)
+
+    def show_waiting_update(self) -> None:
+        """0.15.0-beta.10: at start, an update downloaded earlier and not yet installed shows on the pill too."""
+        if self._closed or self.config_file is None or self._pill_state:
+            return
+        root = update_install.install_root()
+        waiting = update_install.staged(root) if root is not None else None
+        if waiting and waiting.get("version") and waiting["version"] != __version__:
+            self._update_ready(str(waiting["version"]))
+
     def _update_progress(self, done: int, total: int) -> None:
         dialog = self._update_progress_dialog
         if dialog is not None and total > 0:
@@ -77,6 +135,7 @@ class UpdatingMixin:
             ui_dialog.warning(self, "Could not update", message or "Unknown error.")
             return
         self.say(f"Sluice {version} is downloaded and checked. It is installed when Sluice restarts or closes.")
+        self._update_ready(version)  # 0.15.0-beta.10: "Later" leaves the pill saying "Restart to update"
         if self._ask_restart_for_update(version):
             self.restart_into_update()
 
@@ -201,7 +260,7 @@ class UpdatingMixin:
         self.check_daily_action.setChecked(mixer.check_daily)
         self.save_settings()
         self.say(
-            "Sluice looks for a new version once a day."
+            "Sluice looks for a new version at start and every hour."
             if mixer.check_daily
             else "Sluice no longer looks for new versions by itself. Settings > Updates > Check for updates still works."
         )
@@ -218,7 +277,7 @@ class UpdatingMixin:
             ask = ui_dialog.question(
                 self,
                 "Update automatically",
-                "Sluice will ask GitHub once, shortly after it starts, whether there is a newer version. If there is, it "
+                "Sluice will ask GitHub shortly after it starts, and then every hour, whether there is a newer version. If there is, it "
                 "downloads it, checks its signature and its checksum, and installs it the next time you close Sluice. It never "
                 "restarts or changes anything while it is running, and you can go back with Settings > Updates > Go back to the previous "
                 "version.\n\nTurn this on?",
@@ -234,36 +293,56 @@ class UpdatingMixin:
             else "Automatic updates are off. Settings > Updates > Check for updates still works."
         )
 
+    def _auto_update_again(self) -> None:
+        """0.15.0-beta.10: the hourly look, with "Update automatically" on: the same as at start, unless an update is already
+        downloading or waiting."""
+        if self._pill_state in ("downloading", "ready") or getattr(self, "_auto_update_busy", False):
+            return
+        self._auto_update_started = False
+        self._auto_update_check()
+
     def _auto_update_check(self) -> None:
-        """Once, a little after start-up, only if the user turned it on: fetch a newer version and leave it waiting."""
+        """A little after start-up (and, from 0.15.0-beta.10, every hour), only if the user turned it on: fetch a newer version
+        and leave it waiting."""
         if self._auto_update_started or self._closed or self.config_file is None or not self.engine.mixer.auto_update:
             return
         root = update_install.install_root()
         if update_install.unavailable_reason(root):
             return
         self._auto_update_started = True
+        self._auto_update_busy = True
+        import time
+
+        self.engine.mixer.last_update_check = time.time()
         check, stage, bridge = self._update_check, self._stage_update, self._update_bridge
 
         def work() -> None:
             try:
                 result = check(__version__, channel=self.engine.mixer.update_channel)
                 if result.status != "available" or update_install.offer_problem(root, result):
+                    bridge.quiet.emit(("", None))
                     return
                 if result.latest == self.engine.mixer.skipped_version:  # 0.13.1-beta.3: "Skip this version" counts here too
                     log.info("automatic update: %s was skipped by choice", result.latest)
+                    bridge.quiet.emit(("", None))
                     return
                 bridge.quiet.emit((stage(result, root), ""))
             except update_install.UpdateError as exc:
                 bridge.quiet.emit(("", str(exc)))
             except Exception:
                 log.exception("automatic update failed")
+                bridge.quiet.emit(("", None))
 
         threading.Thread(target=work, name="sluice-auto-update", daemon=True).start()
 
     def _auto_update_staged(self, outcome) -> None:
+        self._auto_update_busy = False
         version, message = outcome
+        if message is None:
+            return  # nothing to download (none newer, skipped by choice, or the look itself failed)
         if version:
             self.say(f"Sluice {version} was downloaded and checked. It is installed when you close Sluice.")
+            self._update_ready(version)  # 0.15.0-beta.10: and the pill says "Restart to update"
         else:
             log.info("automatic update did not go ahead: %s", message)
             self.say("An automatic update could not be installed. Settings > Updates > Check for updates shows why.")

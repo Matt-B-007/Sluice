@@ -69,10 +69,11 @@ class ControlApi:
                 "mic-mute": self._mic_mute,
                 "meters": self._meters,
                 "show": lambda _request: {},  # the window itself is raised by whoever listens (see ui_controllers)
+                "on-air": lambda _request: {},  # 0.15.0-beta.10: open or close the On Air panel (the same)
             }.get(cmd)
             if handler is None:
                 raise ControlError(
-                    f"unknown command {cmd!r}; try: status, level, mute, master, master-mute, assign, hear-broadcast, mic-mute, meters, watch, show"
+                    f"unknown command {cmd!r}; try: status, level, mute, master, master-mute, assign, hear-broadcast, mic-mute, meters, watch, show, on-air"
                 )
             result = handler(request)
             if cmd not in ("status", "meters"):

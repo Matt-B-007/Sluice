@@ -5,6 +5,7 @@ Part of the main window, split out of ``ui.py``: ``MainWindow`` inherits this cl
 
 from __future__ import annotations
 
+import collections
 import logging
 import time
 from functools import partial
@@ -121,8 +122,9 @@ class TrayMixin:
             self._tray_state = "idle"
             self._voice_until = 0.0
             menu = QMenu(self)
-            self._tray_show = menu.addAction("Show Sluice", self.bring_to_front)
-            menu.addAction("On Air panel", self.toggle_on_air_panel)  # 0.15.0: also from the menu (where a click cannot open it)
+            self._tray_show = menu.addAction("Show Sluice", self.open_from_tray)
+            # 0.15.0: also from the menu (where a click cannot open it)
+            menu.addAction("On Air panel", lambda: self.toggle_on_air_panel(source="tray menu"))
             menu.addSeparator()
             self._tray_mic = menu.addAction("Mute my microphone", self.toggle_mic_mute)
             self._tray_mic.setCheckable(True)
@@ -189,11 +191,14 @@ class TrayMixin:
         return "the audio engine stopped" if error else ""
 
     def _tray_dot(self) -> Optional[str]:
-        """0.13.1 (House Standard): a red dot for a problem, an amber one while a warning shows (red wins)."""
+        """0.13.1 (House Standard): a red dot for a problem, an amber one while a warning shows (red wins). 0.15.0-beta.10: a
+        blue one while an update is available or ready (the other two win)."""
         if self._tray_problem():
             return "problem"
         if getattr(self.engine, "raw_mic", None):
             return "warning"
+        if getattr(self, "_pill_state", ""):
+            return "update"
         return None
 
     def _refresh_tray_icon(self, force: bool = False) -> None:
@@ -254,21 +259,54 @@ class TrayMixin:
             else:
                 self.showMinimized()
         else:
-            self.bring_to_front()
+            self.open_from_tray()
 
-    def toggle_on_air_panel(self, anchor=None) -> None:
+    def open_desktop_shortcuts(self) -> None:
+        """0.15.0-beta.10: open the desktop's own shortcut settings (KDE: System Settings › Keyboard › Shortcuts)."""
+        import shutil
+        import subprocess
+
+        for command in (["systemsettings", "kcm_keys"], ["kcmshell6", "kcm_keys"], ["gnome-control-center", "keyboard"]):
+            if shutil.which(command[0]):
+                try:
+                    subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                    self.say("Opened your desktop's shortcut settings. Sluice's two actions are under Sluice.")
+                    return
+                except OSError:
+                    continue
+        self.say("Could not open the desktop's shortcut settings. Open them from your system settings.")
+
+    def note_on_air(self, what: str) -> None:
+        """0.15.0-beta.10: every opening and closing of the On Air panel, with why, in the log and (the last 30) in the
+        report. A report said the tray's menu did not open it, and nothing had been written down."""
+        if not hasattr(self, "on_air_history"):
+            self.on_air_history = collections.deque(maxlen=30)
+        self.on_air_history.append((time.time(), what))
+        log.info("On Air panel: %s", what)
+
+    def toggle_on_air_panel(self, anchor=None, source: str = "tray click") -> None:
         """Open or close the On Air panel: near the tray icon, or near ``anchor`` (a point on screen: the top bar's On Air
-        button, 0.15.0-beta.8), or at the top right of the screen when there is neither."""
+        button, 0.15.0-beta.8), or at the top right of the screen when there is neither. ``source`` says who asked (the
+        tray's click or menu, the top bar's button, the window's menu, a shortcut)."""
         popover = getattr(self, "_popover", None)
         if popover is not None and popover.isVisible():
+            self.note_on_air(f"closed (asked again: {source})")
             popover.hide()
             return
-        if popover is not None and time.monotonic() - popover.hidden_at < CLOSED_BY_THIS_CLICK:
-            return  # 0.14.0-beta.5: on Wayland the click on the tray icon took the focus first and that closed it: stay closed
+        if source == "tray click" and popover is not None and time.monotonic() - popover.hidden_at < CLOSED_BY_THIS_CLICK:
+            # 0.14.0-beta.5: on Wayland the click on the tray icon took the focus first and that closed it: stay closed.
+            # (0.15.0-beta.10: only for a click on the icon; the menu, the button and a shortcut always open it.)
+            self.note_on_air("not opened (this click closed it)")
+            return
         if popover is None:
             from .ui_popover import TrayPopover
 
             popover = self._popover = TrayPopover(self)
+        where = "window hidden" if not self.isVisible() else "window minimized" if self.isMinimized() else "window open"
+        self.note_on_air(f"opening ({source}; {where})")
+        # asked from somewhere that takes the focus as it closes (the tray's menu) or gives none (a shortcut): losing the
+        # focus does not close the panel in its first moments
+        popover.patience = 1.5 if source in ("tray menu", "shortcut") else 0.0
         if anchor is None:
             geometry = self._tray.geometry() if self._tray is not None and self._tray.isVisible() else None
             anchor = geometry.center() if geometry is not None and geometry.isValid() and not geometry.isEmpty() else None

@@ -58,7 +58,20 @@ The On Air panel (the On Air button in the top bar, Ctrl+Shift+O, or a middle-cl
 ![On Air panel](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.15.0-beta.9
+## What's new in 0.15.0-beta.10
+
+- **Sluice connects to OBS** through OBS's own WebSocket server (turn it on once in OBS: *Tools › WebSocket Server
+  Settings*). OBS's sound sources appear in Sluice with their faders, a new one is set so that you hear it, the top bar
+  says when you are live, and Sluice can add the channels OBS does not record.
+- **Fixed** from a beta.9 report: two whole rows of cards at 1680×860; a false "OBS is in Broadcast"; Hear my stream with
+  OBS recording channels one by one; the On Air panel from the tray's menu; Steam games without a name.
+- **Mute buttons** are filled when muted, with a line through the icon: blue for you, red for your stream.
+- **Shortcuts from anywhere**: Meta+Shift+O (On Air panel) and Meta+Shift+M (mute my microphone), set in KDE's shortcut
+  settings.
+- **Update in one click**: the update pill beside the version downloads the new version with its progress, then says
+  Restart to update (right-click for what's new or to skip it). Sluice looks every hour, and the tray icon gets a blue dot.
+
+### In beta.9
 
 - **A second look, Clean** (*Settings › Appearance › Look*, or on the welcome screen): rounded panels, plain type and round
   mute buttons, shown at once. It can be **glass**: frosted panels over a quiet background (Aurora, Midnight, Graphite or
@@ -341,6 +354,14 @@ Audio to *Disabled*, then add an *Audio Input Capture* per channel (Sluice: Mic,
 Sluice: Broadcast as well (that would be twice) or *Sluice: OBS*, the channel OBS's own monitoring plays into: OBS would hear
 itself, and Sluice warns about both.
 
+**Connecting Sluice to OBS.** OBS has a remote control built in (OBS 28 and newer). In OBS, open *Tools › WebSocket Server
+Settings* and turn on **Enable WebSocket server**; leave authentication on. Sluice reads the port and the password from
+OBS's own settings and connects by itself whenever OBS is open (it never saves the password). Connected, the OBS channel's
+card has **OBS sources**: every sound source inside OBS with its fader (the level on your stream), Mute, a level and "I
+hear it". A media or browser source you add in OBS is set to Monitor and Output by itself, once. *Set up your apps › OBS*
+shows the state of the connection, names the channels OBS does not record and can add them to OBS, and can turn the
+connection off.
+
 **Hearing OBS's music and sounds.** Music or sounds you add as a source in OBS (a start page, alerts, a video) go to your
 stream inside OBS; you hear them only if OBS also plays them. In OBS: *Edit › Advanced Audio Properties*, set the source's
 Audio Monitoring to **Monitor and Output**, and leave *File › Settings › Audio › Advanced › Monitoring Device* on Default.
@@ -390,7 +411,11 @@ the tray** (with the tray icon on).
 
 **A click on the tray icon** opens the window; a middle-click opens the **On Air panel** (your microphone, what OBS hears
 with a slider per channel, Hear my stream and Mute stream). *Settings › General › Tray icon click* swaps the two. The panel
-also opens from the **On Air** button in the top bar, *Window › On Air panel* and Ctrl+Shift+O, tray or not; the tray icon is
+also opens from the **On Air** button in the top bar, *Window › On Air panel* and Ctrl+Shift+O (while Sluice's window is in
+front), tray or not. From anywhere, even inside a game, the desktop runs it: KDE lists **On Air panel** (Meta+Shift+O) and
+**Mute my microphone** (Meta+Shift+M) under *System Settings › Keyboard › Shortcuts › Sluice* (log out and in once if they
+are not there; Sluice must be in the applications menu). On other desktops, give a key to the commands `sluice --on-air`
+and `sluice --mute-mic`. The tray icon is
 there whenever your desktop has a tray. Drag the panel anywhere: it
 opens there next time (on each screen). **Pin** keeps it open when you click elsewhere; × or Escape puts it back in the tray.
 If the panel cannot stay open on your desktop, the click opens the window instead, so the icon always opens something.
@@ -583,8 +608,8 @@ default) gets only tested releases. **Beta** also gets test versions (pre-releas
 released. Switching from Beta back to Stable while running a test version asks whether to **go to the latest stable now**
 (an older version number, but tested) or **stay until stable is newer**, when the normal update simply carries on.
 
-**Settings › Updates › Update automatically when a new version is found** is off by default. When it is on, Sluice asks GitHub once,
-20 seconds after it starts, and downloads and checks a newer version in the background; it is installed when you close
+**Settings › Updates › Update automatically when a new version is found** is off by default. When it is on, Sluice asks GitHub
+20 seconds after it starts and then every hour, and downloads and checks a newer version in the background; it is installed when you close
 Sluice, never while you are in a call or a game.
 
 **After an update**, Sluice shows what is new in the version you now have, once (a brand-new install is not shown it, and

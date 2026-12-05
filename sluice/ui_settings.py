@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import looks, themes, ui_icons as icons
+from . import launcher, looks, themes, ui_icons as icons
 from .ui_base import plain
 from .ui_panel import Switch
 
@@ -513,9 +513,28 @@ class SettingsWindow(QDialog):
             column,
             "On Air panel",
             "The On Air panel has your mic, what OBS hears, Hear my stream and Mute stream, in a small window. Open it with "
-            "the On Air button in the top bar, Ctrl+Shift+O, or a middle-click on the tray icon. Drag it to move it.",
+            "the On Air button in the top bar, Ctrl+Shift+O while Sluice's window is in front, or a middle-click on the tray "
+            "icon. Drag it to move it.",
         )
         self._bind(tray, w.pin_action)
+        # 0.15.0-beta.10: Ctrl+Shift+O and Ctrl+M only work in Sluice's own windows (the text above suggested otherwise).
+        # From anywhere, the desktop runs Sluice's two actions; KDE lists them with keys to start with.
+        keys = self._group(
+            column,
+            "Shortcuts from anywhere",
+            f"On Air panel: {launcher.GLOBAL_KEYS['OnAir']}. Mute my microphone: {launcher.GLOBAL_KEYS['MuteMic']}. These work "
+            "while you are in a game or another program. They are in KDE's System Settings › Keyboard › Shortcuts, under "
+            "Sluice, where you can change them; if they are not there yet, log out and in once. On other desktops, give a "
+            "key to the commands “sluice --on-air” and “sluice --mute-mic”. Sluice must be in the applications menu.",
+        )
+        self._action_button(
+            keys,
+            "Open the desktop's shortcuts",
+            w.open_desktop_shortcuts,
+            "Open KDE's shortcut settings (System Settings › Keyboard › Shortcuts)",
+            name="System-wide shortcuts",
+            hint="Set by your desktop, not by Sluice",
+        )
         menu = self._group(column, "Applications menu")
         self._bind(menu, w.launcher_action)
         ignored = self._group(column, "Ignored warnings")
@@ -808,7 +827,7 @@ class SettingsWindow(QDialog):
             column,
             "Privacy",
             "There is no telemetry and no account. Sluice uses the internet only for updates: it asks GitHub which version is "
-            "the newest (at start and every 6 hours, unless you turn that off under Updates), when you press Check now, and "
+            "the newest (at start and every hour, unless you turn that off under Updates), when you press Check now, and "
             "to download an update. That request carries nothing about you or your setup.",
         )
         self._row(

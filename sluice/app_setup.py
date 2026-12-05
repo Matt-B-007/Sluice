@@ -290,7 +290,73 @@ def _obs_card(engine, recs, mic_target, problems) -> Card:
             next(_brief(engine, k)[0] for k in engine.raw_mic if doubled.friendly(doubled.app_of(k)) == "OBS"),
         )
     hear = _obs_hear(engine, problems)
-    return Card("obs", "OBS", "broadcast", status, running, steps, checks, "obs_auto_action", modes, mode, [hear])
+    connect = _obs_connect(engine)
+    return Card("obs", "OBS", "broadcast", status, running, steps, checks, "obs_auto_action", modes, mode, [connect, hear])
+
+
+def _obs_connect(engine) -> Section:
+    """0.15.0-beta.10: "Connect to OBS": the state of the connection to OBS's own remote control (its WebSocket server), how
+    to turn that on, and the channels OBS does not record."""
+    from . import obs_ws
+
+    state = getattr(engine, "obs", None) or obs_ws.State()
+    steps = ()
+    checks = []
+    line = obs_ws.status_line(state)
+    if state.connected:
+        checks.append(Check(True, line + (f" ({state.place})" if state.place and state.place != "installed normally" else "")))
+        own = state.own_sources()
+        if own:
+            heard = sum(1 for s in own if s.heard)
+            checks.append(
+                Check(
+                    True,
+                    f"{len(own)} sound source{'s' if len(own) != 1 else ''} in OBS itself ({heard} you hear): "
+                    "their faders are in Sluice too",
+                    ("OBS sources", "obssources:"),
+                )
+            )
+        else:
+            checks.append(Check(None, "No sound sources in OBS itself yet (a media or browser source appears here)"))
+    elif state.status == obs_ws.OFF:
+        checks.append(Check(None, line, ("Connect to OBS", "obsconnect:on")))
+    else:
+        bad = state.status in (obs_ws.WRONG_PASSWORD, obs_ws.FAILED)
+        checks.append(Check(False if bad else None, line, ("Don't connect", "obsconnect:off")))
+        if state.status in (obs_ws.DISABLED, obs_ws.NOT_SET, obs_ws.WAITING):
+            steps = (
+                ("In OBS, open Tools › WebSocket Server Settings", "OBS 28 or newer has it built in"),
+                (
+                    "Turn on Enable WebSocket server, then OK",
+                    "Leave authentication on: Sluice reads the password from OBS's own settings",
+                ),
+                ("That's all", "Sluice connects by itself within a few seconds, each time OBS is open"),
+            )
+    missing = engine.obs_missing_channels() if hasattr(engine, "obs_missing_channels") else []
+    if missing:
+        names = ", ".join(c.label for c in missing)
+        verb = "is" if len(missing) == 1 else "are"
+        if state.connected:
+            checks.append(
+                Check(
+                    None,
+                    f"{names} {verb} not in OBS: your stream does not get {'it' if len(missing) == 1 else 'them'}",
+                    ("Add to OBS", "obsadd:"),
+                )
+            )
+        else:
+            checks.append(
+                Check(
+                    None,
+                    f"{names} {verb} not in OBS: your stream does not get {'it' if len(missing) == 1 else 'them'}. In OBS, add "
+                    "an Audio Input Capture for each and choose its Sluice device (connected to OBS, Sluice can add them)",
+                )
+            )
+    intro = (
+        "Sluice can talk to OBS through OBS's own remote control. It then shows OBS's sound sources with their faders, sets "
+        "a new one so that you hear it, and knows when you are live."
+    )
+    return Section("Connect to OBS", intro, steps, tuple(checks))
 
 
 def percent(db: float) -> int:
@@ -311,6 +377,14 @@ def _obs_hear(engine, problems) -> Section:
         ("Leave OBS's Monitoring Device on Default", "File › Settings › Audio › Advanced › Monitoring Device"),
         ("Set how loud you hear it in Sluice", "The Listen dial on the OBS channel's card"),
     )
+    if getattr(getattr(engine, "obs", None), "connected", False):
+        # connected to OBS: Sluice does the first two itself for a source that plays something (a media file, a web page)
+        steps = (
+            ("Add the source in OBS", "A media source, a playlist or a browser source: Sluice sets it to Monitor and Output"),
+            ("Leave OBS's Monitoring Device on Default", "File › Settings › Audio › Advanced › Monitoring Device"),
+            ("Set how loud you hear it in Sluice", "The Listen dial on the OBS channel's card"),
+            ("Set how loud your stream gets it", "OBS sources (on the OBS channel's card): each source's own fader"),
+        )
     playing = engine.obs_streams() if hasattr(engine, "obs_streams") else []
     own = engine.obs_own_channels() if hasattr(engine, "obs_own_channels") else []
     checks = []

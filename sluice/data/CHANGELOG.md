@@ -1,5 +1,124 @@
 # Changelog
 
+## 0.15.0-beta.10
+Sluice connects to OBS, and the fixes from a beta.9 report (KDE on Wayland, 1680×860, the Clean look, OBS recording
+channels one by one).
+
+**New: Sluice connects to OBS**
+- Through OBS's own remote control, the WebSocket server built into OBS 28 and newer (*Tools › WebSocket Server Settings*).
+  When that server is on, Sluice finds its port and password in OBS's own settings (installed normally, as a Flatpak or as a
+  Snap) and connects by itself, each time OBS is open. Nothing to type. The password is read when connecting and is never
+  saved, logged or put in a report. *Set up your apps › OBS › Connect to OBS* shows the state, says which switch to turn on
+  in OBS when the server is off, and can turn the connection off.
+- **OBS's own sound sources** (music on a start page, alerts, a video) are listed in Sluice (*OBS sources*, from the OBS
+  channel's card), each with the fader OBS sends to your stream, Mute, a live level and "I hear it". Moving the fader in
+  Sluice moves it in OBS, and moving it in OBS moves it in Sluice.
+- **A new source is set up by itself**: a media source, a playlist or a browser source that is not monitored is set to
+  *Monitor and Output* the first time Sluice sees it, so that you hear it (with Undo in the list of changes). Once for each
+  source: what you choose afterwards stays. A capture (a microphone, a camera) is never set by itself.
+- **The OBS channel's card**: where OBS's own sound plays into a channel, the card has **OBS sources** in place of the
+  Broadcast dial. That dial did nothing there (OBS mixes its own sound into your stream itself); the Listen dial still
+  sets how loud you hear it. Not connected, the card says "Set in OBS".
+- **Channels OBS does not record** are named on the OBS card ("Music, System are not in OBS: your stream does not get
+  them"). Connected, **Add to OBS** adds a source for each to the scene OBS is showing, after asking.
+- **On Air** in the top bar says "● Live" while OBS streams and "● Recording" while it records.
+- Cost: one small connection on this computer, quiet unless something changes; the sources' levels are only sent while the
+  sources window is open. Nothing on the audio thread.
+
+**New: updating from the main window**
+- **One click on the update pill** downloads the new version in the background, with the progress on the pill
+  ("Downloading 45%"; no window in the way), then the pill says **Restart to update**. Click it to restart into the new
+  version (your settings are saved first), or carry on: it is installed when you close Sluice. A failed download says why
+  and the pill offers it again. **Right-click** the pill for **What's new** and **Skip this version** (and **Restart now**
+  once it is downloaded). *Update now* in the What's new window works as before, and leaves the pill saying Restart to
+  update if you choose Later.
+- **Sluice looks every hour** (it was every 6 hours), and when you open the window from the tray if the last look was 15
+  minutes ago or more. With **Update automatically** on, it looks every hour too (it looked once, at start), and the pill
+  says Restart to update once one is downloaded. An update downloaded before and not yet installed shows on the pill at start.
+- **The pill sits beside the version**, which it replaces, and nothing else in the top bar moves when it appears (at the
+  far right, everything after the gap slid left). When the bar is short of room its words are short ("Update", "45%",
+  "Restart"), and in a narrow window it stands in for the version: in full, the bar needed 1109 px in a 1000 px window.
+- **The tray icon has a blue dot** while an update is available or ready (a warning's amber and a problem's red win), and
+  the **On Air panel** has the same button as the pill.
+
+**Fixed**
+- **"OBS is in Broadcast" was a false alarm** with OBS recording channels one by one: nothing records the Broadcast mix
+  then, so nothing can reach the stream twice. It is only said while OBS records Sluice: Broadcast.
+- **Hear my stream** played the whole Broadcast mix even when OBS records channels one by one, so you heard channels your
+  stream never gets. It now plays only the channels OBS records (and says which). Sound sources inside OBS are not in it.
+- **Two whole rows of cards at 1680×860.** The second row's mute buttons were under the bottom of the window. The cards'
+  dials go down a size (and the rows a little closer) when that shows two whole rows; with room, they are the usual size.
+- **The On Air panel from the tray's menu.** Every opening and closing is now written to the log with why, and shown in the
+  report. Opened from the tray's menu or a shortcut, the panel no longer closes on the focus change the menu causes; if the
+  desktop still does not show it while the window is hidden or minimized, the window opens instead. Only a click on the
+  tray icon is taken for "the click that closed it".
+- **Ctrl+Shift+O and Ctrl+M only work in Sluice's own windows**, and Settings suggested otherwise. From anywhere, the
+  desktop now has two actions of Sluice's to run: **On Air panel** (Meta+Shift+O) and **Mute my microphone**
+  (Meta+Shift+M), in KDE's *System Settings › Keyboard › Shortcuts › Sluice*. They are `sluice --on-air` and
+  `sluice --mute-mic`, which work on any desktop. Meta, not Ctrl: taken system-wide, Ctrl+M would stop working in every
+  other program. The applications-menu entry is written again on the first start so that it has them.
+- **"Steam game 5152560".** The list of installed games was read once, when Sluice started. A Steam game it does not know
+  makes Sluice read it again; a game still without a name gets the name it plays under (never its sound library's: "FMOD Ex
+  App" becomes the program's own name), kept for when it is not running. The card and the list of changes use the same name.
+- **Apps moved to their channel a moment late.** A program that starts playing is first put on Desktop by the audio system;
+  Sluice looked twice a second. It now looks as soon as PipeWire's graph changes.
+- **Switching the computer off.** Sluice now quits cleanly on a hang-up signal (the session ending) as well as on the
+  signal the system sends every program before it shuts down; a session could end as "did not end normally" with no crash.
+- **Console look: a muted Listen was hard to tell from an unmuted one** ("MUTE" and "MUTED", both dark). Muted, it is filled
+  in a strong blue, with a line through its icon; a muted Broadcast has the line too. Filled with a crossed-out icon means
+  muted: blue for you, red for your stream. The Clean look follows (a filled blue circle). The Headphones Mute has an icon.
+- **Console look: "BROADCAST" touched the ring** inside its dial. The name sits a little lower, with its room measured
+  where its corners are.
+- **Console look: a playing card's outline** was the channel's colour at full strength: Browser's orange was Broadcast's,
+  Music's yellow close to a warning's. It is at half strength.
+- **Console look: the Headphones dial looked smaller when muted** (its ring went dark). Only a mute that leaves the stream
+  darkens the ring.
+- **Clean look: the coloured glow in the middle of a dial is gone.** Three small bars under the number say that sound is
+  playing: green, amber when loud (over −6 dB), red where it clips; flat and dim when silent.
+- **The report's reading of microphones** marked the pair the microphone is on as "data, not sound" on newer PipeWire,
+  which writes an AU file (big-endian samples) to a pipe. AU files are read; and the pair in use is never condemned by
+  that reading alone.
+
+**Fixed before release (the project's own checks)**
+- **The tests timed out where the system's D-Bus does not answer** (a sandbox's filtering proxy, a stuck bus). A new
+  listener for the system's "shutting down" notice asked Qt for the system bus, and Qt waits for ever when the bus is there
+  but does not answer. That would also have held up Sluice's window at start on such a computer. A first fix (asking the
+  bus on another thread first) was not enough: a bus can answer that question and then stall Qt. The listener is taken out:
+  Sluice already quits cleanly on the signal the system sends every program before shutting down, and on a hang-up. Its
+  two tests went with it. The applications-menu entry is also brought up to date in the background.
+- **A test that hangs now says where.** Each test has two minutes (collecting the tests and the shared set-up too); past
+  that, the run stops and prints every thread's stack, instead of running until the checks' own time limit with nothing to
+  show. (No test takes more than a few seconds.)
+- **The rust job ran out of time** (Rust checks, then all the tests twice: with the engine and without). Nothing hung: a
+  full garbage collection after every test took 99 of the run's 233 seconds, walking every object the run holds. The
+  tests now collect only when memory has grown by 256 MB since the last collection, and set aside the objects every test
+  shares; a run takes about half as long (126 s here) and peaks at 0.7 GB (0.54 GB before). No test changed.
+- Tests changed on purpose for the update pill: the House Standard test now checks that the pill sits beside the version,
+  before the gap (it checked that it was last, at the far right); two menu tests have the menu's new words ("at start and
+  every hour").
+- Two of the new OBS tests failed now and then on a busy computer: one checked OBS's answers before they had all arrived,
+  the other set what OBS records without telling the stand-in audio system, whose own check every few seconds then put
+  it back. Both wait or say so now; Sluice itself did not change for these.
+
+**The report**
+- New parts: OBS (the connection, OBS's own sources, what OBS records, Hear my stream), the On Air panel's history,
+  shortcuts, program names (when the list was read), and what drawing costs (so the Clean look's glass can be compared
+  with the Console look). Each channel says whether OBS records it.
+- Corrected: no "readouts all" for the Clean look; WirePlumber's setting is shown with what Sluice did to it.
+- The header says that the names of OBS's sound sources are in it, and that OBS's password never is.
+
+**Not tested against a real OBS or on KDE.** The connection is tested against a stand-in server that speaks OBS's
+protocol; the tray menu and the system-wide shortcuts need KDE to show whether they work.
+
+**Tests**
+- New: tests/test_015_beta10.py and tests/fake_obs.py (the stand-in OBS), with a test against a system bus that never
+  answers. No test was wrong: the one that timed out had found a real hang.
+- Changed because what they test changed on purpose:
+  - test_015_beta9: a muted Listen is filled blue (it was dark with blue words); the OBS card has two parts ("Connect to
+    OBS" first); "OBS is in Broadcast" needs OBS to record Sluice: Broadcast.
+  - test_015_features: a playing card's outline is the channel's colour at half strength.
+  - test_launcher: the entry's main part is read by itself (it has two actions after it, each with a Name and an Exec).
+
 ## 0.15.0-beta.9
 A second look, two things for OBS, and three fixes from a look at beta.8 at the tester's window size.
 

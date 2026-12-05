@@ -758,6 +758,66 @@ CLEAN_PAIR = ("ECHO REDUCER", "NOISE REDUCER")
 CLEAN_LONGEST_NAME = "Noise Reducer"
 
 
+class ObsStreamPanel(QWidget):
+    """0.15.0-beta.10: on a channel that carries what OBS itself plays (its audio monitoring), in place of the Broadcast dial.
+    That dial did nothing: OBS mixes its own sound into your stream itself, at each source's fader in OBS. Connected to
+    OBS, the button opens the list of those sources with their faders; not connected, it says where to set them."""
+
+    def __init__(self, view, width: int, height: int) -> None:
+        super().__init__()
+        self.view = view
+        self.setFixedSize(width, height)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 4, 0, 0)
+        box.setSpacing(4)
+        centre = Qt.AlignmentFlag.AlignHCenter
+        self.caption = _label("BROADCAST", font=hud.hud_font(10, 600, 16), color=hud.CAST_TEXT)
+        box.addWidget(self.caption, 0, centre)
+        box.addStretch(1)
+        self.big = _label("SET IN OBS", font=hud.hud_font(15, 700, 6))
+        box.addWidget(self.big, 0, centre)
+        self.small = _label("", color=hud.DIM)
+        box.addWidget(self.small, 0, centre)
+        box.addStretch(1)
+        self.button = hud.HudButton("Sources", "cast", height=26)
+        self.button.setFixedWidth(width)
+        self.button.clicked.connect(self._open)
+        box.addWidget(self.button, 0, centre)
+        self.sync()
+
+    def _open(self) -> None:
+        window = self.view.window_
+        if self.view.engine.obs.connected:
+            window.open_obs_sources()
+        else:
+            window.open_settings("Set up your apps")
+
+    def sync(self) -> None:
+        state = self.view.engine.obs
+        if state.connected:
+            count = len(state.own_sources())
+            self.big.setText(f"{count} IN OBS" if count else "NONE YET")
+            self.small.setText("sound sources" if count != 1 else "sound source")
+            self.button.setText("Sources")
+            self.button.setAccessibleName("OBS sources")
+            tip = (
+                "OBS mixes its own sound sources into your stream itself. Sources opens them with their faders "
+                "(the level on your stream). The Listen dial here is how loud you hear them."
+            )
+        else:
+            self.big.setText("SET IN OBS")
+            self.small.setText("its own faders")
+            self.button.setText("Connect")
+            self.button.setAccessibleName("How to connect Sluice to OBS")
+            tip = (
+                "OBS mixes its own sound sources into your stream itself: their level on your stream is each source's "
+                "fader in OBS, not a dial in Sluice. The Listen dial here is how loud you hear them. Connected to OBS, "
+                "Sluice shows those faders here (Connect says how)."
+            )
+        for part in (self, self.big, self.small, self.button):
+            part.setToolTip(tip)
+
+
 class ChainModule(QPushButton):
     """One effect of the voice chain: its number, name, an on light, a small live picture and a value."""
 
@@ -1264,6 +1324,12 @@ class YouBand(QWidget):
 
 
 # ---------------------------------------------------------------------------------------------------------------- the mix
+def _dimmed(color: str) -> str:
+    """A channel's colour at half strength over the panel's edge: a card that is playing, without looking like a status."""
+    a, b = QColor(color), QColor(hud.EDGE)
+    return QColor((a.red() + b.red()) // 2, (a.green() + b.green()) // 2, (a.blue() + b.blue()) // 2).name()
+
+
 class ChannelCard(hud.Panel):
     """A channel: its letter, name, apps, effects and a dial for each mix shown, with a mute under each and Link between them."""
 
@@ -1338,10 +1404,13 @@ class ChannelCard(hud.Panel):
             dial.changed.connect(partial(self._on_level, mix.id))
             column.addWidget(dial, 0, Qt.AlignmentFlag.AlignHCenter)
             mute = hud.HudButton("Mute", hud.mix_tone(mix.id), checkable=True, height=26)
-            if size >= 120:  # (on the smallest dials the word alone fits better)
+            # 0.15.0-beta.10: the icon always with one or two mixes (its slash says "muted"); the button is then never
+            # narrower than the icon and "MUTED" need. With three mixes the word alone fits.
+            if size >= 120 or len(mixes) <= 2:
                 mute.icon_painter = hud.paint_icon(hud.mix_icon(mix.id))
-            mute.setFixedWidth(size)
+            mute.setFixedWidth(max(size, 116) if len(mixes) <= 2 else size)
             mute.calm = mix.id == MONITOR  # 0.15.0-beta.9: a muted Listen is calm; only a mute that leaves the stream is red
+            mute.slash = True
             if hud.CLEAN:  # 0.15.0-beta.9: a small round icon toggle under the dial
                 mute.round = True
                 mute.icon_painter = hud.paint_icon(hud.mix_icon(mix.id))
@@ -1350,6 +1419,12 @@ class ChannelCard(hud.Panel):
                 lambda _c=False, mix_id=mix.id, b=mute: self._on_mute(mix_id, b.isChecked())
             )  # (state read back: PySide gives a partial no argument)
             column.addWidget(mute, 0, Qt.AlignmentFlag.AlignHCenter)
+            if mix.id == STREAM:
+                # 0.15.0-beta.10: shown in place of the dial and its mute on a channel that carries OBS's own sound
+                wide = max(size, 116) if len(mixes) <= 2 else size
+                self.obs_panel = ObsStreamPanel(view, wide, size + 6 + mute.sizeHint().height())
+                self.obs_panel.hide()
+                column.addWidget(self.obs_panel, 0, Qt.AlignmentFlag.AlignHCenter)
             if i == 1 and len(mixes) >= 2:
                 self.dial_row.addWidget(self.link, 0, Qt.AlignmentFlag.AlignVCenter)
             self.dial_row.addLayout(column)
@@ -1598,6 +1673,16 @@ class ChannelCard(hud.Panel):
     def sync(self) -> None:
         style = readouts.style_for(self.engine.mixer, self.channel)
         linked = bool(getattr(self.channel, "linked", False))
+        own = self.channel.id in self.view.obs_own_ids
+        panel = getattr(self, "obs_panel", None)
+        if panel is not None:
+            if own != panel.isVisibleTo(self):
+                panel.setVisible(own)
+                self.dials[STREAM].setVisible(not own)
+                self.mutes[STREAM].setVisible(not own)
+                self.link.setVisible(not own and len(self.dials) >= 2)  # (nothing to link: the panel is not a dial)
+            if own:
+                panel.sync()
         for mix_id, dial in self.dials.items():
             dial.set_db(self.channel.levels.get(mix_id, 0.0))
             muted = bool(self.channel.mutes.get(mix_id)) or (bool(self.channel.devices) and self.engine.mic_muted)
@@ -1634,7 +1719,8 @@ class ChannelCard(hud.Panel):
             for tag in getattr(self, "tags", []):
                 tag.set_light(light)
             # 0.15.0: the card lights up (its edge in the channel's colour) while it makes sound; cards never move
-            self.edge = self._tint() if sounding else hud.EDGE
+            # 0.15.0-beta.10: at half strength (Browser's orange was Broadcast's, Music's yellow close to a warning's)
+            self.edge = _dimmed(self._tint()) if sounding else hud.EDGE
             self.update()
 
 
@@ -1717,6 +1803,8 @@ class MasterCard(hud.Panel):
             keys = {MONITOR: "Ctrl+Shift+L", STREAM: "Ctrl+Shift+B"}.get(mix.id, "")
             mute = hud.HudButton("Mute", hud.mix_tone(mix.id), checkable=True, height=30)
             mute.calm = mix.id == MONITOR  # 0.15.0-beta.9
+            mute.slash = True  # 0.15.0-beta.10: with its mix's icon, so that the line through it shows
+            mute.icon_painter = hud.paint_icon(hud.mix_icon(mix.id))
             mute.setAccessibleName(f"Mute {mix.label}")
             mute.setToolTip(f"Mute {mix.label}" + (f" ({keys})" if keys else ""))
             mute.clicked.connect(lambda _c=False, mix_id=mix.id, b=mute: self._on_mute(mix_id, b.isChecked()))
@@ -2196,6 +2284,10 @@ class ConsoleView(_Floor):
         self.master_scroll.setFixedWidth(MASTER_W + 12)
         self.master_scroll.viewport().installEventFilter(self)  # 0.15.0-beta.7: its height picks the blocks' layout
         body.addWidget(self.master_scroll)
+        self._refit_timer = QTimer(self)  # (the view's own: it ends with the view)
+        self._refit_timer.setSingleShot(True)
+        self._refit_timer.timeout.connect(self._refit_cards)
+        scroll.viewport().installEventFilter(self)  # 0.15.0-beta.10: its height picks the cards' dial size
         for area in (scroll, self.master_scroll):  # 0.15.0-beta.9: glass shows what is behind it where it is now
             area.verticalScrollBar().valueChanged.connect(self._glass_moved)
         outer.addLayout(body, 1)
@@ -2222,8 +2314,86 @@ class ConsoleView(_Floor):
         card = self.card_width()
         return max(1, min(4, (room + 14) // (card + 14)))
 
-    def dial_size(self, count: int) -> int:
+    obs_own_ids: frozenset = frozenset()  # 0.15.0-beta.10: the channels that carry what OBS itself plays
+
+    @property
+    def engine(self):
+        return self.window_.engine
+
+    def _note_obs_own(self) -> None:
+        self.obs_own_ids = frozenset(c.id for c in self.window_.engine.obs_own_channels())
+
+    ROW_GAP = 14  # between the rows of cards
+    _dial_used = 0
+    _card_extra = 128  # a card's height beyond its dials (measured when the cards are built)
+    _fitting = False
+
+    def base_dial_size(self, count: int) -> int:
         return {1: 176, 2: 128, 3: 100}.get(count, 100)
+
+    def fitted_dial_size(self, count: int) -> int:
+        """0.15.0-beta.10: the cards' dial size for this window. The usual size, or up to two steps smaller when that lets two
+        whole rows of cards show (at 1680x860 the second row's mute buttons were cut off: 55 px too little). When even the
+        smallest does not show two rows, or there is only one row, the usual size."""
+        base = self.base_dial_size(count)
+        height = self.scroll.viewport().height() if getattr(self, "scroll", None) is not None else 0
+        cells = len(self.window_.strips) + 1  # (the "new channel" card too)
+        # (the columns the usual size would give, whatever is shown now: smaller dials make narrower cards and so more
+        # columns, and a choice that followed the columns it caused would go back and forth)
+        usual_card = count * base + (count - 1) * 46 + 40
+        room = self.width() - (MASTER_W + 12) - 14 - 6 - 12
+        columns = max(1, min(4, (room + 14) // (usual_card + 14)))
+        if height < 200 or cells <= columns:
+            return base
+        self._measure_card()
+        current = self._dial_used or base
+        for size in (base, base - 16, base - 28):
+            if size < 96:
+                break
+            # (under the usual size the rows may also come closer together: 6 px between them; 6 px under the last)
+            need = 2 * (self._card_extra + size) + (self.ROW_GAP if size == base else 6) + 6
+            slack = 10 if size > current else 0  # (it grows back only with room to spare: no flicker at the edge)
+            if need + slack <= height:
+                return size
+        return base
+
+    def dial_size(self, count: int) -> int:
+        """The cards' dial size: the one chosen when they were last built (``rebuild``)."""
+        if self._dial_used and count == len(self.shown_mixes()):
+            return self._dial_used
+        return self.base_dial_size(count)
+
+    def _measure_card(self) -> None:
+        """A card's height beyond its dials, from a card as it is now (measured as the cards were built it came out 10 px
+        short: their buttons had not taken their height from the style sheet yet)."""
+        if self.cards and self._dial_used:
+            try:
+                self._card_extra = self.cards[0].sizeHint().height() - self._dial_used
+            except RuntimeError:  # (a card that is being replaced)
+                pass
+
+    def _fit_gap(self) -> None:
+        self._measure_card()
+        gap = self.ROW_GAP
+        if self.cards and self._dial_used and self._dial_used < self.base_dial_size(len(self.shown_mixes())):
+            room = self.scroll.viewport().height() - 6 - 2 * (self._card_extra + self._dial_used)
+            gap = max(6, min(self.ROW_GAP, room))
+        if self.grid.verticalSpacing() != gap:
+            self.grid.setVerticalSpacing(gap)
+
+    def _refit_cards(self) -> None:
+        """Build the cards again when the window's height asks for another dial size."""
+        if self._fitting or not self.cards:
+            return
+        count = len(self.shown_mixes())
+        if self.fitted_dial_size(count) == self._dial_used:
+            self._fit_gap()
+            return
+        self._fitting = True
+        try:
+            self.rebuild()
+        finally:
+            self._fitting = False
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -2234,6 +2404,9 @@ class ConsoleView(_Floor):
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         if event.type() == QEvent.Type.Resize and watched is self.master_scroll.viewport():
             self.fit_master()
+        if event.type() == QEvent.Type.Resize and watched is self.scroll.viewport():
+            if event.size().height() != event.oldSize().height():  # (only its height matters; a scroll bar changes its width)
+                self._refit_timer.start(0)  # (not inside the resize: the cards are built again)
         return super().eventFilter(watched, event)
 
     def _glass_moved(self, *_args) -> None:
@@ -2307,7 +2480,11 @@ class ConsoleView(_Floor):
             old.hide()
             old.deleteLater()
         strips = list(self.window_.strips)
+        self._dial_used = self.fitted_dial_size(len(self.shown_mixes()))
+        self._note_obs_own()
         self.cards = [ChannelCard(self, strip, i + 1) for i, strip in enumerate(strips)]
+        if self.cards and self._dial_used:
+            self._card_extra = self.cards[0].sizeHint().height() - self._dial_used
         self.master = MasterCard(self)
         holder = QWidget()  # 0.15.0-beta.9: the column is as tall as what is in it; the space is under it
         holder.setObjectName("masterholder")
@@ -2324,6 +2501,7 @@ class ConsoleView(_Floor):
         self._place()
         self.you.rebuild_chain()
         self.sync()
+        self._refit_timer.start(0)  # (once the cards have their real height: the rows' gap, or another dial size)
 
     def _place(self) -> None:
         """Put the channel cards in the grid: as many columns as fit."""
@@ -2333,6 +2511,7 @@ class ConsoleView(_Floor):
             self.grid.setColumnStretch(c, 0)
         columns = self.columns_for(self.width())
         self._columns = columns
+        self._fit_gap()
         cells = self.cards + [self.add_card]
         for i, card in enumerate(cells):
             self.grid.addWidget(card, i // columns, i % columns)
@@ -2376,6 +2555,7 @@ class ConsoleView(_Floor):
 
     # ---------------------------------------------------------------- showing
     def sync(self) -> None:
+        self._note_obs_own()
         for card in self.cards:
             card.sync()
         if self.master is not None:
@@ -2383,8 +2563,12 @@ class ConsoleView(_Floor):
         self.you.sync()
 
     def refresh_sources(self) -> None:
+        before = self.obs_own_ids
+        self._note_obs_own()
         for card in self.cards:
             card.refresh_tags()
+            if self.obs_own_ids != before:  # (OBS started or stopped playing into a channel: its card follows at once)
+                card.sync()
         if self.add_card is not None:
             self.add_card.refresh()
 

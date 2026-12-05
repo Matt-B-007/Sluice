@@ -120,7 +120,12 @@ def test_a_card_lights_up_while_it_makes_sound_and_stays_where_it_is(win, engine
     card = next(c for c in win.console.cards if c.channel.id == "music")
     index = win.console.cards.index(card)
     card.push({"ch:music:monitor": 0.5})
-    assert card.edge == card._tint()
+    # 0.15.0-beta.10: lit in the channel's colour at half strength (at full strength Browser's orange was Broadcast's and
+    # Music's yellow close to a warning's)
+    from sluice import ui_hud
+    from sluice.ui_console import _dimmed
+
+    assert card.edge == _dimmed(card._tint()) != ui_hud.EDGE
     card._sound_at = time.monotonic() - 5
     card.push({})
     assert card.edge != card._tint()

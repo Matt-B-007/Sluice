@@ -64,7 +64,7 @@ def test_the_update_items_sit_together_in_settings(window):
     start = items.index("Updates")
     assert items[start + 1 : start + 6] == [
         "Update automatically when a new version is found",
-        "Look for a new version at start and every 6 hours",  # 0.15.0 (it was once a day)
+        "Look for a new version at start and every hour",  # 0.15.0-beta.10 (0.15.0: every 6 hours; before: once a day)
         "Tell me with a desktop notification",  # 0.15.0
         "Check for updates…",
         "Go back to the previous version…",

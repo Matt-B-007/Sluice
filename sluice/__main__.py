@@ -485,6 +485,8 @@ def _run_gui(args, log_file: Optional[Path]) -> int:
     window.attach_controls(
         Controls(engine, window, config_file.with_name("controls.json") if config_file else None, demo=is_demo)
     )
+    if not is_demo:
+        window.obs.start()  # 0.15.0-beta.10: looks for OBS's WebSocket server now and every few seconds
     if args.minimized and not setup_needed:
         # 0.15.0-beta.3: started in the tray, the start-up ends here (a report read "window shown 846 s": the first time the
         # person opened it, not part of starting)
@@ -499,6 +501,25 @@ def _run_gui(args, log_file: Optional[Path]) -> int:
     app.aboutToQuit.connect(window.shutdown)
     signal.signal(signal.SIGINT, lambda *_: app.quit())  # Ctrl+C in a terminal; the timers let Python see it
     signal.signal(signal.SIGTERM, lambda *_: app.quit())
+    # 0.15.0-beta.10: the session ending. (When the computer shuts down, the system asks every program to end with SIGTERM,
+    # above, before it stops them. A listener on the system's D-Bus for logind's notice was tried and taken out before
+    # release: Qt's connection to that bus can wait for ever where the bus does not answer, and it held up the tests.)
+    signal.signal(signal.SIGHUP, lambda *_: app.quit())
+    if not is_demo:
+        import threading
+
+        from . import launcher
+
+        def refresh_entry() -> None:
+            # the applications-menu entry gets its actions (On Air panel, Mute my microphone) on the first start after an
+            # update; in the background (refreshing the desktop's menu cache can take seconds)
+            try:
+                if launcher.refresh_if_old():
+                    log.info("the applications-menu entry was written again (it now has actions for system-wide shortcuts)")
+            except OSError as exc:
+                log.info("could not refresh the applications-menu entry: %s", exc)
+
+        threading.Thread(target=refresh_entry, name="sluice-menu-entry", daemon=True).start()
 
     if args.screenshot:
 
@@ -593,7 +614,23 @@ def main(argv: Optional[list] = None) -> int:
         help="start Sluice when you log in: with the window open, minimized, or never",
     )
     parser.add_argument("--screenshot", metavar="PNG", help=argparse.SUPPRESS)  # developer option
+    # 0.15.0-beta.10: for system-wide shortcuts (the desktop runs these; they talk to the Sluice that is running)
+    parser.add_argument("--on-air", action="store_true", help="open or close the On Air panel of the running Sluice")
+    parser.add_argument("--mute-mic", action="store_true", help="mute or unmute your microphone in the running Sluice")
     args = parser.parse_args(args_list)
+
+    if args.on_air or args.mute_mic:
+        from .control_socket import send
+
+        try:
+            reply = send({"cmd": "on-air"} if args.on_air else {"cmd": "mic-mute", "state": "toggle"}, timeout=2.0)
+        except Exception as exc:
+            print(f"Sluice is not running (or does not answer): {exc}", file=sys.stderr)
+            return 1
+        if not reply.get("ok"):
+            print(reply.get("error", "Sluice refused"), file=sys.stderr)
+            return 1
+        return 0
 
     is_command = bool(
         args.diagnose

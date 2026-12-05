@@ -504,6 +504,13 @@ def input_levels(device: str, channels: int, seconds: float = LISTEN_SECONDS, po
             "this reading may be wrong."
         )
         return "\n".join(lines + [f"  (read as {how})"])
+    if data_inputs and (0 in data_inputs or (channels > 1 and 1 in data_inputs)):
+        # 0.15.0-beta.10: never a verdict on the pair in use from this reading alone
+        lines.append(
+            "  The pair Sluice uses could not be read as sound here. That is this reading, not your microphone: the meter on "
+            f"its card is the one to go by ({'no reading' if meter is None else db(meter) if meter >= 1e-5 else 'silent'} "
+            "when the report was made)."
+        )
     if channels > 2 and peaks[loudest] >= 1e-3 and loudest >= 2:
         lines.append(
             f"  The loudest input is {names[loudest]}, not one Sluice uses: the microphone may be on another pair "
@@ -528,7 +535,18 @@ def _samples_by_input(data: bytes, channels: int) -> tuple:
     import numpy as np
 
     body, fmt = _wav_parts(data)
-    if fmt is not None:
+    au = _au_parts(data) if fmt is None else None
+    if au is not None:
+        # 0.15.0-beta.10: pw-record writes an AU file to a pipe on newer PipeWire. Its samples are big-endian; read as
+        # little-endian floats, every input with sound on it looked like "data" and the silent ones stayed silent (a beta.9
+        # report: the pair the microphone is on was marked "data" while the voice reached OBS).
+        body, kind, header_channels = au
+        channels = header_channels or channels
+        if kind is None:
+            return None, "an AU file with samples Sluice does not read", []
+        kinds, where = [kind], "an AU file"
+        fmt = (0, channels, 0)  # (a header said what they are: no guessing)
+    elif fmt is not None:
         tag, header_channels, bits = fmt
         channels = header_channels or channels
         kind = {(3, 32): "f32", (3, 64): "f64", (1, 16): "s16", (1, 24): "s24", (1, 32): "s32"}.get((tag, bits))
@@ -537,13 +555,15 @@ def _samples_by_input(data: bytes, channels: int) -> tuple:
         kinds, where = [kind], "a WAV file"
     else:
         kinds, where = ["f32", "s32"], "raw samples"
+        if _other_way_round(body, channels):
+            kinds = ["f32be", "s32"]  # (no header, and the floats make sense the other way round)
     for kind in kinds:
         samples = _decode(body, kind, channels)
         if samples is None:
             continue
         data_inputs: list = []
         note = ""
-        if kind in ("f32", "f64"):
+        if kind in ("f32", "f64", "f32be", "f64be"):
             with np.errstate(invalid="ignore"):
                 bad = ~np.isfinite(samples) | (np.abs(np.nan_to_num(samples, nan=0.0, posinf=9.0, neginf=9.0)) > 1.5)
             share = bad.mean(axis=0) if len(samples) else np.zeros(channels)
@@ -563,9 +583,56 @@ def _samples_by_input(data: bytes, channels: int) -> tuple:
     return None, "", []
 
 
+def _float_trouble(body: bytes, kind: str, channels: int) -> tuple:
+    """(the inputs that cannot be sound when the bytes are read as this kind of float: more than 1% of their values are not
+    numbers or far outside -1 to 1; each input's loudest sensible value)."""
+    import numpy as np
+
+    samples = _decode(body, kind, channels)
+    if samples is None or not len(samples):
+        return set(), []
+    with np.errstate(invalid="ignore"):
+        bad = ~np.isfinite(samples) | (np.abs(np.nan_to_num(samples, nan=0.0, posinf=9.0, neginf=9.0)) > 1.5)
+    peaks = np.abs(np.where(bad, 0.0, samples)).max(axis=0)
+    return {int(i) for i in np.nonzero(bad.mean(axis=0) > 0.01)[0]}, [float(v) for v in peaks]
+
+
+def _other_way_round(body: bytes, channels: int) -> bool:
+    """Raw floats that only make sense big-endian: read the usual way some inputs cannot be sound, read the other way none
+    is wrong and those inputs have a real level (whole numbers read as big-endian floats are next to nothing: not this)."""
+    usual, _peaks = _float_trouble(body, "f32", channels)
+    if not usual:
+        return False
+    turned, peaks = _float_trouble(body, "f32be", channels)
+    return not turned and all(peaks[i] > 1e-6 for i in usual)
+
+
+def _au_parts(data: bytes):
+    """(the samples, their kind or None when Sluice does not read it, channels) of an AU file (".snd"), else None."""
+    if data[:4] != b".snd" or len(data) < 24:
+        return None
+    offset = int.from_bytes(data[4:8], "big")
+    encoding = int.from_bytes(data[12:16], "big")
+    channels = int.from_bytes(data[20:24], "big")
+    kind = {3: "s16be", 4: "s24be", 5: "s32be", 6: "f32be", 7: "f64be"}.get(encoding)
+    if offset < 24 or offset > len(data) or not 1 <= channels <= 64:
+        return None
+    return data[offset:], kind, channels
+
+
 def _decode(body: bytes, kind: str, channels: int):
     import numpy as np
 
+    big = kind.endswith("be")  # (0.15.0-beta.10: an AU file's samples are big-endian)
+    if big:
+        base = kind[:-2]
+        size = {"f32": 4, "f64": 8, "s16": 2, "s24": 3, "s32": 4}[base]
+        usable = len(body) // (size * channels) * size * channels
+        if not usable:
+            return None
+        # turn each sample's bytes round and read it as the little-endian kind
+        turned = np.frombuffer(body[:usable], dtype=np.uint8).reshape(-1, size)[:, ::-1].tobytes()
+        return _decode(turned, base, channels)
     size = {"f32": 4, "f64": 8, "s16": 2, "s24": 3, "s32": 4}[kind]
     usable = len(body) // (size * channels) * size * channels
     if not usable:
@@ -606,6 +673,25 @@ def _wav_parts(data: bytes) -> tuple:
             return data[at + 8 :], fmt
         at += 8 + size + (size & 1)
     return b"", fmt
+
+
+def _restore_target() -> str:
+    """WirePlumber's own answer and, 0.15.0-beta.10, what Sluice did with the setting (a beta.9 report showed only "not
+    found", though the log said Sluice had switched it off when it started)."""
+    text = _run(["wpctl", "settings", "node.stream.restore-target"])
+    try:
+        from .pipewire import read_state
+
+        before = read_state().get("restore_target")
+    except Exception:  # noqa: BLE001
+        before = None
+    if before is not None:
+        text += f"\nSluice switched it off when it started (it was {before}) and sets it back when it quits."
+        if "not found" in text.lower():
+            text += "\nWirePlumber does not list the setting now; that it was read and set at the start is in the log."
+    else:
+        text += "\nSluice did not change it (WirePlumber had no such setting when Sluice started, or Sluice is not running)."
+    return text
 
 
 def busy_programs(limit: int = 6) -> str:
@@ -778,14 +864,17 @@ def look_summary() -> str:
     saved = saved if isinstance(saved, dict) else {}
     from . import looks
 
-    look = looks.valid_look(saved.get("look"))  # 0.15.0-beta.9: Console or Clean (with how much glass over which background)
+    look = looks.valid_look(saved.get("look"))
+    clean = look == looks.CLEAN  # 0.15.0-beta.9: Console or Clean (with how much glass over which background)
     if look == looks.CLEAN:
         glass = looks.valid_glass(saved.get("glass"))
         look += (
             f" (glass {round(glass * 100)}%" + (f" over {looks.valid_wallpaper(saved.get('wallpaper'))}" if glass else "") + ")"
         )
     return (
-        f"Look: {look}, accent {saved.get('accent', 'plasma')}, readouts {saved.get('readout_mode', 'auto')}, "
+        f"Look: {look}, accent {saved.get('accent', 'plasma')}, "
+        # (0.15.0-beta.10: the Clean look has no dial readouts; a beta.9 report said "readouts all" for it)
+        f"readouts {'none (the Clean look has none)' if clean else saved.get('readout_mode', 'auto')}, "
         f"smoothness {saved.get('smoothness', 'smooth')}, "
         f"dials for {saved.get('console_focus', 'both')}. Effects reduced: {'yes' if themes.reduce_effects() else 'no'}.\n"
     )
@@ -907,7 +996,8 @@ def _build_report(log_lines: int, include_settings: bool, snapshot: Optional[dic
     parts = [
         "sluice bug report\n"
         "Your user name, computer name, home folder, USB serial numbers and Bluetooth addresses are replaced.\n"
-        "It still contains device names, app names and plugin file paths. Look it over before sharing it.\n"
+        "It still contains device names, app names, the names of OBS's sound sources and plugin file paths. Look it over "
+        "before sharing it. It never contains OBS's WebSocket password.\n"
         f"Created: {time.strftime('%Y-%m-%d %H:%M:%S %Z')} by Sluice {__version__}\n"
         + _safe(header)
         + look_summary()
@@ -926,6 +1016,17 @@ def _build_report(log_lines: int, include_settings: bool, snapshot: Optional[dic
         parts.append(_section("Audio health (the panel in the top row)", info["health"]))
     if info.get("needs"):
         parts.append(_section("Needs a look, and the changes this session (with Undo)", info["needs"]))
+    # 0.15.0-beta.10
+    if info.get("obs"):
+        parts.append(_section("OBS (the connection, OBS's own sound sources and what OBS records)", info["obs"]))
+    if info.get("on_air"):
+        parts.append(_section("On Air panel (each opening and closing this session, with why)", info["on_air"]))
+    if info.get("shortcuts"):
+        parts.append(_section("Shortcuts", info["shortcuts"]))
+    if info.get("steam"):
+        parts.append(_section("Program names (the list of installed programs and Steam games)", info["steam"]))
+    if info.get("drawing"):
+        parts.append(_section("Drawing (what painting the dials and panels costs)", info["drawing"]))
     if info.get("mic_inputs"):
         listened = []
         for device, count in info["mic_inputs"]:
@@ -961,7 +1062,7 @@ def _build_report(log_lines: int, include_settings: bool, snapshot: Optional[dic
     parts.append(
         _section(
             "WirePlumber's memory of app devices (wpctl settings node.stream.restore-target)",
-            _run(["wpctl", "settings", "node.stream.restore-target"]),
+            _restore_target(),
         )
     )
     try:

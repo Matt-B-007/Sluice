@@ -536,7 +536,7 @@ def test_menu_bar_has_the_usual_menus_in_the_usual_order(ui):
         "MIDI controllers and Stream Deck…",
         "Updates",
         "Update automatically when a new version is found",
-        "Look for a new version at start and every 6 hours",
+        "Look for a new version at start and every hour",  # 0.15.0-beta.10 (it was every 6 hours)
         "Tell me with a desktop notification",
         "Check for updates…",
         "Go back to the previous version…",

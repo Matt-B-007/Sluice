@@ -725,6 +725,11 @@ QPushButton#needspill:hover { border-color: $hover; }
 QPushButton#onairbtn { color: $text; background: transparent; border: 1px solid $border; border-radius: 8px; padding: 0 14px;
     min-height: 32px; max-height: 32px; font-weight: 600; font-size: 13px; }
 QPushButton#onairbtn:hover { border-color: $hover; }
+QPushButton#onairbtn[live="stream"], QPushButton#onairbtn[live="record"] { color: $mute_fg; border-color: $mute; }
+QDialog QFrame#obsrow { background: $well; border: 1px solid $border; border-radius: 8px; }
+QDialog QPushButton#obsmute:checked { background: $mute; color: #ffffff; border-color: $mute; }
+QDialog QFrame#obsrow QProgressBar { background: $well; border: 1px solid $border; border-radius: 3px; }
+QDialog QFrame#obsrow QProgressBar::chunk { background: $ok; border-radius: 2px; }
 QPushButton#needspill[warn="true"] { color: #1b1300; background: $warn; border-color: $warn; font-weight: 700; }
 QPushButton#danger:hover { background: $mute; }
 QLabel { background: transparent; }
@@ -1672,6 +1677,7 @@ QPushButton#onairbtn, QPushButton#needspill { border-radius: 16px; }
 QPushButton#topmenu:hover, QPushButton#onairbtn:hover, QPushButton#needspill:hover { border-color: rgba(255,255,255,0.6); }
 QPushButton#topmenu:focus, QPushButton#onairbtn:focus, QPushButton#needspill:focus { border: 2px solid #ffffff; }
 QPushButton#needspill { color: #7fe69b; }
+QPushButton#onairbtn[live="stream"], QPushButton#onairbtn[live="record"] { color: #ff8f87; border-color: #ff453a; }
 QPushButton#needspill[warn="true"] { color: #1b1300; background: #ffd60a; border-color: #ffd60a; }
 QLabel#version, QLabel#demo { border-radius: 12px; background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.18); }
 """

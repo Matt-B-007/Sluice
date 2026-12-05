@@ -25,7 +25,15 @@ def _with_project_on_path() -> dict:
 
 def test_launcher_text_is_a_valid_desktop_entry():
     text = launcher.launcher_text("/home/me/sluice/.venv/bin/python")
-    lines = dict(line.split("=", 1) for line in text.strip().splitlines() if "=" in line)
+    # 0.15.0-beta.10: the entry has two actions after its main part (for system-wide shortcuts), each with its own Name and
+    # Exec: the main part is read by itself
+    main, _, actions = text.partition("\n[Desktop Action ")
+    lines = dict(line.split("=", 1) for line in main.strip().splitlines() if "=" in line)
+    assert lines["Actions"] == "OnAir;MuteMic;"
+    assert "Exec=/home/me/sluice/.venv/bin/python -m sluice --on-air\n" in text
+    assert "Exec=/home/me/sluice/.venv/bin/python -m sluice --mute-mic\n" in text
+    assert "X-KDE-Shortcuts=Meta+Shift+O\n" in text and "X-KDE-Shortcuts=Meta+Shift+M\n" in text
+    assert "Ctrl" not in actions  # (taken system-wide, Ctrl+M would stop working in every other program)
     assert text.startswith("[Desktop Entry]\n")
     assert lines["Type"] == "Application" and lines["Name"] == "Sluice" and lines["Terminal"] == "false"
     assert lines["Exec"] == "/home/me/sluice/.venv/bin/python -m sluice"

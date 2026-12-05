@@ -39,13 +39,16 @@ def available(latest="9.9.9"):
     return update_check.UpdateResult(status="available", current="0.13.1-beta.1", latest=latest, notes="Notes", page="")
 
 
-def test_file_settings_and_help_sit_together_at_the_top_left_and_the_pill_at_the_right(win):
-    """0.15.0: File, Settings and ? (Help) at the top left; the update pill stays at the top right."""
+def test_file_settings_and_help_sit_together_at_the_top_left_and_the_pill_beside_the_version(win):
+    """0.15.0: File, Settings and ? (Help) at the top left. The update pill: at the top right until 0.15.0-beta.10, which put
+    it beside the version, before the stretch, so nothing in the bar moves when it appears."""
     row = win.top_bar.layout()
     first = row.itemAt(0).layout()
     assert [first.itemAt(i).widget() for i in range(first.count())] == [win.file_button, win.settings_button, win.help_button]
     order = [row.itemAt(i).widget() for i in range(row.count()) if row.itemAt(i).widget() is not None]
-    assert order[-1] is win.update_pill
+    assert order.index(win.update_pill) == order.index(win.version_chip) + 2  # (after the Live chip)
+    stretch = next(i for i in range(row.count()) if row.itemAt(i).spacerItem() is not None and row.stretch(i) > 0)
+    assert row.indexOf(win.update_pill) < stretch
     assert not win.update_pill.isVisibleTo(win)  # only when there is an update
     assert "Ctrl+," in win.settings_button.toolTip()
 

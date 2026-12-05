@@ -115,6 +115,36 @@ def qapp():
     return app
 
 
+TEST_TIME_LIMIT = float(os.environ.get("SLUICE_TEST_TIME_LIMIT", "120"))  # seconds: no test takes more than a few
+_REAL_STDERR = []  # the terminal's stderr, kept before pytest captures it, so a hang report is not swallowed
+
+
+# 0.15.0-beta.10: a run that hangs stops after two minutes in one place, with every thread's stack printed, so the checks'
+# output says where it hung. (A run that simply timed out, with nothing to show where, cost two rounds.) The clock starts
+# when the run starts and again before each test, so collecting, the shared fixtures and each test's set-up, run and
+# tidy-up are all covered.
+def _arm_hang_clock() -> None:
+    import faulthandler
+
+    if _REAL_STDERR:
+        faulthandler.dump_traceback_later(TEST_TIME_LIMIT, exit=True, file=_REAL_STDERR[0])
+
+
+def pytest_configure(config):
+    _REAL_STDERR.append(os.fdopen(os.dup(2), "w"))
+    _arm_hang_clock()
+
+
+def pytest_runtest_logstart(nodeid, location):
+    _arm_hang_clock()
+
+
+def pytest_unconfigure(config):
+    import faulthandler
+
+    faulthandler.cancel_dump_traceback_later()
+
+
 @pytest.fixture(autouse=True)
 def _console_look_after_each_test():
     """0.15.0-beta.9: the look is kept by the program as a whole (sluice.looks), so a test that chose the Clean look puts the
@@ -161,6 +191,28 @@ def clap_room():
     return make
 
 
+COLLECT_AFTER_MB = 256
+_COLLECTED_AT = [0.0]  # the memory in use after the last collection
+
+
+def _memory_mb() -> float:
+    """The memory the test run uses now (resident), in MB; on a system without /proc, more each time, so it always collects."""
+    try:
+        with open("/proc/self/statm") as statm:
+            return int(statm.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 1e6
+    except (OSError, ValueError, IndexError):  # not Linux: collect every time, as before
+        _COLLECTED_AT[0] = 0.0
+        return float(COLLECT_AFTER_MB + 1)
+
+
+def pytest_collection_finish(session):
+    """The objects every test shares (modules, Qt's classes) are set aside once, so a collection does not walk them again."""
+    import gc
+
+    gc.collect()
+    gc.freeze()
+
+
 @pytest.fixture(autouse=True)
 def _delete_closed_windows():
     """After each test, delete the main windows it shut down (0.11.6). ``shutdown()`` leaves the window to Qt, and outside an event
@@ -182,6 +234,11 @@ def _delete_closed_windows():
             widget.hide()
             widget.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    import gc
+    # 0.15.0-beta.10: a full garbage collection after every test was 99 of the run's 233 seconds (it walks every object the
+    # run holds), and with two runs in one step the rust job ran out of time. Collect when memory has grown by 256 MB since
+    # the last collection instead: the run peaks under 0.7 GB and takes about half as long.
+    if _memory_mb() > _COLLECTED_AT[0] + COLLECT_AFTER_MB:
+        import gc
 
-    gc.collect()
+        gc.collect()
+        _COLLECTED_AT[0] = _memory_mb()
