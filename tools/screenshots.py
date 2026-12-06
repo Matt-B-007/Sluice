@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Make the README screenshots from the demo mixer, with the meters showing some sound (0.14.0: the console look).
 
-QT_QPA_PLATFORM=offscreen python3 tools/screenshots.py          # docs/screenshot.png, effects.png, popover.png, appearance.png
+QT_QPA_PLATFORM=offscreen python3 tools/screenshots.py   # docs/screenshot.png, clean.png, effects.png, popover.png, appearance.png
 """
 
 from __future__ import annotations
@@ -52,7 +52,12 @@ def _sound(app, window, engine, frames: int = 40) -> None:
                 levels[f"ch:{channel.id}:{mix.id}"] = base * wobble
         for mix in engine.mixer.mixes:
             levels[f"mix:{mix.id}"] = 0.7 * (0.6 + 0.4 * abs(math.sin(i)))
+        for channel in engine.mixer.channels:  # 0.15.0-beta.12: the voice chain's band and its IN and OUT meters
+            if channel.devices:
+                levels[f"in:{channel.id}"] = 0.45 + 0.1 * abs(math.sin(i * 0.5))
+                levels[f"fx:{channel.id}"] = 0.22 + 0.04 * abs(math.sin(i * 0.5))
         window.console.push(levels)
+        window.console.you._chain_at = 0.0
         for dial in window.findChildren(Dial):
             dial._last_step = dial._last_frame = 0.0
         app.processEvents()
@@ -66,7 +71,14 @@ def main() -> None:
     out = ROOT / "docs"
     window, engine = _window(app)
     _sound(app, window, engine)
+    window.say("Ready")
     window.grab().save(str(out / "screenshot.png"))
+    window.set_look("clean")  # 0.15.0-beta.12: the Clean look as well
+    _sound(app, window, engine)
+    window.say("Ready")
+    window.grab().save(str(out / "clean.png"))
+    window.set_look("console")
+    _sound(app, window, engine, 5)
     from sluice.ui_effects import EffectsDialog
 
     mic = next(c for c in engine.mixer.channels if c.devices)
@@ -100,7 +112,7 @@ def main() -> None:
         app.processEvents()
     settings.grab().save(str(out / "appearance.png"))
     window.shutdown()
-    print("docs: screenshot.png, effects.png, popover.png, appearance.png")
+    print("docs: screenshot.png, clean.png, effects.png, popover.png, appearance.png")
 
 
 if __name__ == "__main__":

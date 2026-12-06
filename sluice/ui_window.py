@@ -1755,6 +1755,26 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
                     card.refresh_badge()
 
     # ------------------------------------------------------------------- 0.15.0-beta.6: needs a look
+    def retired_plugins(self) -> list:
+        """0.15.0-beta.13: [(channel label, plugin name)] of the VST3 plugins taken off channels (kept in the settings file)."""
+        mixer = self.engine.mixer
+        labels = {c.id: c.label for c in mixer.channels}
+        found = []
+        for cid, entry in mixer.retired_effects:
+            name = entry.get("name") if isinstance(entry.get("name"), str) else ""
+            path = entry.get("path") if isinstance(entry.get("path"), str) else ""
+            found.append((labels.get(cid, cid), (name or path.rsplit("/", 1)[-1] or "a VST3 plugin")[:80]))
+        return found
+
+    def _ignore_hint(self, key: str) -> None:
+        if key not in self.engine.mixer.hints_seen:
+            self.engine.mixer.hints_seen.append(key)
+
+    def open_effects_for_mic(self) -> None:
+        strip = self.console.you._mic_strip()
+        if strip is not None:
+            self.console.open_effects(strip)
+
     def needs_items(self) -> list:
         """Everything that needs a look now, each in the short form (ui_needs.Item)."""
         from . import health
@@ -1807,6 +1827,25 @@ class MainWindow(MenusMixin, ThemesMixin, TrayMixin, UpdatingMixin, QMainWindow)
                     actions,
                     ignore=lambda: self._ignore_crackles(),
                     tone="danger" if state == "bad" else "warn",
+                )
+            )
+        retired = self.retired_plugins()
+        if retired and "vst3-retired" not in engine.mixer.hints_seen:  # 0.15.0-beta.13
+            names = ", ".join(f"\u201c{name}\u201d on {label}" for label, name in retired[:6])
+            if len(retired) > 6:
+                names += f" and {len(retired) - 6} more"
+            items.append(
+                Item(
+                    "vst3-retired",
+                    "A plugin was taken off" if len(retired) == 1 else f"{len(retired)} plugins were taken off",
+                    f"Sluice no longer loads VST3 plugins: {names}.",
+                    "Since this version Sluice runs only its own built-in effects (they run in its audio engine, and a "
+                    "plugin that crashed took your sound with it). Your other effects and settings are as they were, and "
+                    "the plugin's saved settings are still in Sluice's settings file, so going back a version brings it "
+                    "back. The De-esser and the Noise Reducer's AI kind are new built-in effects in this version.",
+                    [("Open Effects", lambda: self.open_effects_for_mic())],
+                    ignore=lambda: self._ignore_hint("vst3-retired"),
+                    tone="warn",
                 )
             )
         for channel in engine.obs_in_broadcast():  # 0.15.0-beta.9

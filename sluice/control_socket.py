@@ -39,9 +39,44 @@ def socket_path(demo: bool = False) -> str:
     override = os.environ.get("SLUICE_SOCKET")
     if override:
         return override
-    base = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/sluice-{os.getuid()}"
-    os.makedirs(base, mode=0o700, exist_ok=True)
+    base = os.environ.get("XDG_RUNTIME_DIR")
+    if not base:
+        base = f"/tmp/sluice-{os.getuid()}"
+        os.makedirs(base, mode=0o700, exist_ok=True)
+        # 0.15.0-beta.13: /tmp is everyone's. A folder of that name somebody else made first, or one others can write to,
+        # is not used: the socket would be theirs to replace.
+        info = os.lstat(base)
+        import stat
+
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise OSError(f"{base} is not a private folder of yours, so Sluice will not put its control socket there")
     return os.path.join(base, "sluice-control-demo.sock" if demo else "sluice-control.sock")
+
+
+def safe_socket_path(demo: bool = False) -> str:
+    """``socket_path``, or a ConnectionError saying why there is none (a /tmp folder that is not privately yours)."""
+    try:
+        return socket_path(demo)
+    except OSError as exc:
+        raise ConnectionError(str(exc)) from exc
+
+
+def peer_uid(descriptor: int):
+    """The user id of the program at the other end of a local socket (Linux), or None when it cannot be told."""
+    import socket
+    import struct
+
+    if descriptor is None or descriptor < 0 or not hasattr(socket, "SO_PEERCRED"):
+        return None
+    try:
+        probe = socket.fromfd(int(descriptor), socket.AF_UNIX, socket.SOCK_STREAM)  # (a copy: closing it leaves the socket)
+        try:
+            _pid, uid, _gid = struct.unpack("3i", probe.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
+        finally:
+            probe.close()
+        return uid
+    except OSError:
+        return None
 
 
 # --------------------------------------------------------------------------------------- the API
@@ -233,6 +268,10 @@ class ControlServer:
         self._watch_timer = None
         self.server = QLocalServer()
         self.server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+        if not path:  # 0.15.0-beta.13: no safe place for it (see socket_path): Sluice runs without outside control
+            self.listening = False
+            log.warning("no control socket: there is no private folder for it")
+            return
         QLocalServer.removeServer(path)  # a stale socket from a crash; sluice itself is single-instance
         self.listening = self.server.listen(path)
         if self.listening:
@@ -244,6 +283,14 @@ class ControlServer:
     def _accept(self) -> None:
         while self.server.hasPendingConnections():
             connection = self.server.nextPendingConnection()
+            # 0.15.0-beta.13: only your own programs. The socket's file already lets only you open it; this also asks the
+            # system who is at the other end, and hangs up on anyone else (a connection handed over by another user, say).
+            uid = peer_uid(connection.socketDescriptor())
+            if uid is not None and uid != os.getuid():
+                log.warning("control socket: refused a connection from user id %s", uid)
+                connection.abort()
+                connection.deleteLater()
+                continue
             self._buffers[connection] = bytearray()
             connection.readyRead.connect(lambda c=connection: self._read(c))
             connection.disconnected.connect(lambda c=connection: self._drop(c))
@@ -322,14 +369,16 @@ class ControlServer:
         self._buffers.clear()
         self._watchers.clear()
         self._sync_watch_timer()
-        try:
-            self.server.newConnection.disconnect()
-        except (RuntimeError, TypeError):
-            pass
+        if self.listening:  # (never connected when there was no socket to listen on)
+            try:
+                self.server.newConnection.disconnect()
+            except (RuntimeError, TypeError):
+                pass
         self.server.close()
         self.server.deleteLater()
         try:
-            os.unlink(self.path)
+            if self.path:
+                os.unlink(self.path)
         except OSError:
             pass
 
@@ -337,7 +386,7 @@ class ControlServer:
 # ------------------------------------------------------------------------------------ the client
 def send(request: dict, path: Optional[str] = None, timeout: float = 3.0) -> dict:
     """Send one request to a running sluice. Raises ``ConnectionError`` if none is running."""
-    path = path or socket_path()
+    path = path or safe_socket_path()
     connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     connection.settimeout(timeout)
     try:
@@ -364,7 +413,7 @@ def send(request: dict, path: Optional[str] = None, timeout: float = 3.0) -> dic
 def watch(callback, path: Optional[str] = None, timeout: float = 3.0, limit: Optional[int] = None) -> int:
     """Ask for the meters to be pushed and call ``callback(message)`` for each one (a dict) until the connection ends or ``limit``
     messages arrived. Returns how many came. Raises ``ConnectionError`` if no sluice is running."""
-    path = path or socket_path()
+    path = path or safe_socket_path()
     connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     connection.settimeout(timeout)
     count, data = 0, b""

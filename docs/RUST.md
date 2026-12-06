@@ -16,14 +16,14 @@ from `rust/`, which needs Rust, clang and PipeWire's development files (`libpipe
 | The connection to PipeWire: Sluice's devices, the links, the default devices, the buffer, where each app plays | Rust (`pw_control.rs`, pipewire-rs on its own thread) |
 | Sluice's node in PipeWire: its ports, the block callback, timing, dropout counting | Rust (`pw_io.rs`, a `pw_filter` on a real-time thread loop) |
 | Mixing: gain ramps, summing, mix fader, peak limiter, meters, NaN guard | Rust (`mix.rs`); numpy (`dsp.py`) as the reference |
-| Built-in effects: Gain, High-pass, EQ, Compressor, Noise gate, Limiter | Rust (`native.rs`); pedalboard as the reference |
+| Built-in effects: Gain, High-pass, EQ, Compressor, Noise gate, Limiter, De-esser | Rust (`native.rs`, `voice.rs`); pedalboard and `voicefx.py` as the reference (pedalboard: tests only since 0.15.0-beta.13) |
 | Noise Reducer, Echo Reducer (STFT) | Rust (`stft.rs`, `reducers.rs`); Python (`spectral.py`) as the reference |
 | Room, echo and voice measuring | Rust (`room.rs`); numpy (`room.py`) as the reference |
-| VST3 plugins (one already on a channel; not offered in 0.15.0-beta.1) | pedalboard (Python) |
+| The Noise Reducer's AI kind (0.15.0-beta.13) | Rust (`denoise.rs`, the nnnoiseless crate); no Python twin |
 | Interface, settings, presets, model, control and MIDI, self-update, logs, bug report, uninstall | Python |
 
 While every chain on every channel is one of Sluice's own effects, the Rust graph mixes the blocks without Python. The
-Effects window's live view, Measure my room and a VST3 plugin make the node call the Python mixing graph for those blocks.
+Effects window's live view and Measure my room make the node call the Python mixing graph for those blocks.
 
 ## Switches
 
@@ -55,5 +55,5 @@ when that connection goes, also when Sluice crashes.
 
 ## Not done
 
-VST3 hosting in Rust (so a plugin no longer needs Python in the callback), a global mute key through the desktop's
-global-shortcuts portal, and ready-built engines for other CPUs.
+A global mute key through the desktop's global-shortcuts portal, ready-built engines for other CPUs, and moving the
+rest of Sluice (settings, app routing, OBS, updates, reports, controllers) from Python into a Rust service.

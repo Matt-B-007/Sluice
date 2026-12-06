@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-import base64
 
 import numpy as np
 import pytest
 
-from sluice.effects import BUILTINS, Chain, EffectInstance, builtin_names, scan_vst3, toolbox, vst3_plugin_names
+from sluice.effects import BUILTINS, Chain, EffectInstance, builtin_names, toolbox
 from sluice.model import Effect, Mixer
 
 pedalboard = pytest.importorskip("pedalboard")
@@ -100,68 +99,16 @@ def test_unknown_builtin_is_an_error_not_a_crash():
     assert instance.param_infos() == []
 
 
-def test_missing_vst3_reports_a_clear_error():
-    instance = EffectInstance(Effect("x", "vst3", "Gone", path="/definitely/not/here/Gone.vst3"))
+def test_a_vst3_entry_is_never_loaded_and_says_so():
+    """0.15.0-beta.13: Sluice no longer loads VST3 plugins (the tests of finding, loading and saving them went with that).
+    An entry of that kind, wherever it comes from, is not usable, says why, and nothing about it crashes."""
+    instance = EffectInstance(Effect("x", "vst3", "Gone", path="/definitely/not/here/Gone.vst3", state="QUJD"))
     assert not instance.usable
-    assert "not found" in instance.error
+    assert "no longer loaded" in instance.error
     assert instance.param_infos() == []
     instance.set_param("anything", 0.5)  # no crash
     instance.capture_state()
-    instance.open_editor()
-
-
-def test_invalid_vst3_file_reports_a_clear_error(tmp_path):
-    fake = tmp_path / "Fake.vst3"
-    fake.mkdir()
-    instance = EffectInstance(Effect("x", "vst3", "Fake", path=str(fake)))
-    assert not instance.usable
-    assert instance.error.startswith("Could not load Fake.vst3")
-
-
-def test_vst3_plugin_names_of_garbage_is_empty(tmp_path):
-    assert vst3_plugin_names(str(tmp_path / "nope.vst3")) == []
-
-
-def test_scan_vst3_finds_bundles_sorted_and_depth_limited(tmp_path):
-    (tmp_path / "Zeta.vst3").mkdir()
-    (tmp_path / "alpha.vst3").mkdir()
-    (tmp_path / "Vendor" / "Sub").mkdir(parents=True)
-    (tmp_path / "Vendor" / "Comp.vst3").mkdir()
-    (tmp_path / "Vendor" / "Sub" / "Deep.vst3").mkdir()
-    (tmp_path / "Vendor" / "Sub" / "Deeper").mkdir()
-    (tmp_path / "Vendor" / "Sub" / "Deeper" / "TooDeep.vst3").mkdir()
-    (tmp_path / "notaplugin.txt").write_text("x")
-    names = [name for name, _ in scan_vst3([tmp_path, tmp_path / "missing"])]
-    assert names == ["alpha", "Comp", "Deep", "Zeta"]
-
-
-def test_vst3_state_roundtrip_helpers():
-    effect = Effect("x", "vst3", "Fake", path="/nowhere", state=base64.b64encode(b"state").decode())
-    instance = EffectInstance(effect)
-    instance.capture_state()  # nothing live, so the saved state is kept
-    assert base64.b64decode(effect.state) == b"state"
-
-
-def test_search_paths_include_the_usual_folders_the_environment_and_added_ones(tmp_path, monkeypatch):
-    from sluice.effects import vst3_search_paths
-
-    monkeypatch.setenv("VST3_PATH", f"{tmp_path}/env1:{tmp_path}/env2")
-    paths = [str(p) for p in vst3_search_paths([str(tmp_path / "mine"), str(tmp_path / "env1")])]
-    assert any(p.endswith("/.vst3") for p in paths) and "/usr/lib/vst3" in paths
-    assert paths.count(str(tmp_path / "env1")) == 1  # no duplicates
-    assert str(tmp_path / "env2") in paths and str(tmp_path / "mine") in paths
-
-
-def test_plugins_in_added_folders_and_nested_bridge_folders_are_found(tmp_path):
-    from sluice.effects import scan_vst3
-
-    (tmp_path / "yabridge" / "Vendor").mkdir(parents=True)
-    (tmp_path / "yabridge" / "Vendor" / "Comp.vst3").mkdir()
-    (tmp_path / "Top.vst3").mkdir()
-    (tmp_path / "SingleFile.vst3").write_bytes(b"x")
-    (tmp_path / "notes.txt").write_text("x")
-    names = [name for name, _ in scan_vst3([tmp_path])]
-    assert names == ["Comp", "SingleFile", "Top"]
+    assert instance.effect.state == "QUJD"  # what was saved is left as it was
 
 
 def test_added_plugin_folders_are_saved_and_junk_is_ignored(tmp_path):

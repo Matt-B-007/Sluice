@@ -292,3 +292,106 @@ impl CeilingLimiter {
         };
     }
 }
+
+/// 0.15.0-beta.13: a de-esser, the same algorithm as `sluice/voicefx.py`'s DeEsser. The sound is split at `SPLIT_HZ` (a
+/// one-pole low-pass and what is left over it). An "s" or "sh" has more above the split than below it, a vowel far less: when
+/// the top comes within `MARGIN_DB` of the bottom, the top is turned down, by at most `reduction_db`.
+pub struct DeEsser {
+    pub sample_rate: u32,
+    pub reduction_db: f64,
+    pub activity_db: f64,
+    lp: [f64; 2],
+    cut_db: f64,
+    gain_db: f64,
+    low: Stereo,
+    lv_low: Vec<f64>,
+    lv_high: Vec<f64>,
+    ends: Vec<f64>,
+}
+
+impl DeEsser {
+    pub const SPLIT_HZ: f64 = 5000.0;
+    pub const MARGIN_DB: f64 = 6.0;
+    pub const QUIET_DB: f64 = -55.0;
+    pub const ATTACK_MS: f64 = 1.0;
+    pub const RELEASE_MS: f64 = 40.0;
+
+    pub fn new(sample_rate: u32) -> Self {
+        DeEsser {
+            sample_rate,
+            reduction_db: 6.0,
+            activity_db: 0.0,
+            lp: [0.0; 2],
+            cut_db: 0.0,
+            gain_db: 0.0,
+            low: [Vec::with_capacity(8192), Vec::with_capacity(8192)],
+            lv_low: Vec::with_capacity(MAX_STEPS),
+            lv_high: Vec::with_capacity(MAX_STEPS),
+            ends: Vec::with_capacity(MAX_STEPS),
+        }
+    }
+
+    pub fn wake(&mut self) {
+        self.lp = [0.0; 2];
+        self.cut_db = 0.0;
+        self.gain_db = 0.0;
+    }
+
+    pub fn process(&mut self, audio: &mut Stereo) {
+        let step = step_of(self.sample_rate);
+        let seconds = step as f64 / self.sample_rate as f64;
+        let a =
+            1.0 - (-2.0 * std::f64::consts::PI * Self::SPLIT_HZ / self.sample_rate as f64).exp();
+        let mut low = std::mem::take(&mut self.low);
+        for c in 0..2 {
+            low[c].clear();
+            let mut y = self.lp[c];
+            for x in audio[c].iter_mut() {
+                y += a * (*x as f64 - y);
+                let l = y as f32;
+                low[c].push(l);
+                *x -= l; // (audio now holds the top)
+            }
+            self.lp[c] = y;
+        }
+        let (attack, release) = (
+            coefficient(Self::ATTACK_MS, seconds),
+            coefficient(Self::RELEASE_MS, seconds),
+        );
+        let mut lv_low = std::mem::take(&mut self.lv_low);
+        let mut lv_high = std::mem::take(&mut self.lv_high);
+        let mut ends = std::mem::take(&mut self.ends);
+        levels(&low, step, false, &mut lv_low);
+        levels(audio, step, false, &mut lv_high);
+        let start = self.gain_db;
+        ends.clear();
+        let most = self.reduction_db.max(0.0);
+        for (&lo, &hi) in lv_low.iter().zip(lv_high.iter()) {
+            let over = if hi > Self::QUIET_DB {
+                (hi - lo + Self::MARGIN_DB).max(0.0)
+            } else {
+                0.0
+            };
+            let target = -over.min(most);
+            let keep = if target < self.cut_db {
+                attack
+            } else {
+                release
+            };
+            self.cut_db = target + keep * (self.cut_db - target);
+            ends.push(self.cut_db);
+        }
+        self.activity_db = self.cut_db;
+        self.gain_db = ends.last().copied().unwrap_or(start);
+        apply(audio, start, &ends, step);
+        for c in 0..2 {
+            for (x, l) in audio[c].iter_mut().zip(low[c].iter()) {
+                *x += *l;
+            }
+        }
+        self.low = low;
+        self.lv_low = lv_low;
+        self.lv_high = lv_high;
+        self.ends = ends;
+    }
+}

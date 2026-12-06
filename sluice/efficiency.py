@@ -687,7 +687,7 @@ def format_section(data: Optional[dict], source: str = "") -> str:
         lines.append("What was switched on (counts only)")
         lines.append(
             f"  {data['channels']} channels, {data['mixes']} mixes, {data['mic_channels']} with a microphone; "
-            f"{data['effects_on']} effects on ({data['vst3_plugins']} VST3), {data['effects_bypassed']} bypassed"
+            f"{data['effects_on']} effects on, {data['effects_bypassed']} bypassed"
         )
         lines.append(f"  live voice display {'open' if data['live_voice_display'] else 'closed'}")
         lines.append(

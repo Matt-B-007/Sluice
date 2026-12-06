@@ -311,7 +311,7 @@ class Old:
 
 
 class New:
-    VERSION = "0.15.0"
+    VERSION = engine_install.ENGINE_VERSION  # (0.15.0-beta.13: the engine is 0.16.0; the test follows the number)
     PwEngine = object
 
 
@@ -319,15 +319,15 @@ def test_the_engine_state_and_the_wheel_for_this_computer(tmp_path):
     assert engine_install.state(lambda: New) == "ok"
     assert engine_install.state(lambda: Old) == "old"
     assert engine_install.state(lambda: (_ for _ in ()).throw(ImportError("nope"))).startswith("missing")
-    (tmp_path / "sluice_dsp-0.15.0-cp310-abi3-manylinux_2_35_x86_64.whl").write_text("")
+    (tmp_path / f"sluice_dsp-{engine_install.ENGINE_VERSION}-cp310-abi3-manylinux_2_35_x86_64.whl").write_text("")
     (tmp_path / "sluice_dsp-0.14.0-cp310-abi3-manylinux_2_35_x86_64.whl").write_text("")
-    assert engine_install.bundled_wheel(tmp_path, "x86_64").name.startswith("sluice_dsp-0.15.0")
+    assert engine_install.bundled_wheel(tmp_path, "x86_64").name.startswith(f"sluice_dsp-{engine_install.ENGINE_VERSION}")
     assert engine_install.bundled_wheel(tmp_path, "aarch64") is None
 
 
 def test_installing_prefers_the_wheel_and_explains_when_nothing_fits(tmp_path):
     (tmp_path / "engine").mkdir()
-    wheel = tmp_path / "engine" / f"sluice_dsp-0.15.0-cp310-abi3-linux_{engine_install.machine()}.whl"
+    wheel = tmp_path / "engine" / f"sluice_dsp-{engine_install.ENGINE_VERSION}-cp310-abi3-linux_{engine_install.machine()}.whl"
     wheel.write_text("")
     ran = []
 

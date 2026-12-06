@@ -139,7 +139,7 @@ def test_engine_logs_effect_problems(rig, caplog):
     with caplog.at_level(logging.INFO, logger="sluice"):
         engine.add_effect("chat", Effect(new_effect_id(), "vst3", "Gone", path="/no/such.vst3"))
         engine.add_effect("chat", Effect(new_effect_id(), "builtin", "Gain", type="gain"))
-    assert "could not load" in caplog.text and "not found" in caplog.text
+    assert "could not load" in caplog.text and "no longer loaded" in caplog.text  # (0.15.0-beta.13: was "not found")
     assert "effect 'Gain' (builtin) added" in caplog.text
 
 

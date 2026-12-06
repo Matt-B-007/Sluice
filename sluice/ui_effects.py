@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Effects dialog: a channel's effect chain (0.15.0: drawn in the console's style; VST3 plugins are not offered in this beta)."""
+"""Effects dialog: a channel's effect chain (0.15.0: drawn in the console's style; 0.15.0-beta.13: built-in effects only)."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ from .ui_base import ReadoutEdit, ResetSlider
 
 log = logging.getLogger(__name__)
 
-MAX_VST3_PARAMS = 64
+MAX_PARAMS = 64
 SLIDER_STEPS = 1000
 
 
@@ -129,6 +129,35 @@ class ParamRow(QWidget):
         self._on_change(info.key, value)
 
 
+class ChoiceRow(QWidget):
+    """0.15.0-beta.13: a label and a list of named choices for a setting that is one of a few kinds, not a number (the Noise
+    Reducer's Standard or AI)."""
+
+    def __init__(self, info: ParamInfo, on_change) -> None:
+        super().__init__()
+        from PySide6.QtWidgets import QComboBox
+
+        self.info = info
+        self._on_change = on_change
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 2, 0, 2)
+        name = QLabel(info.label)
+        name.setFixedWidth(120)
+        self.box = QComboBox()
+        self.box.addItems(list(info.choices))
+        self.box.setAccessibleName(info.label)
+        self.value = float(round(info.value))
+        self.box.setCurrentIndex(max(0, min(len(info.choices) - 1, int(self.value - info.lo))))
+        self.box.currentIndexChanged.connect(self._picked)
+        row.addWidget(name)
+        row.addWidget(self.box)
+        row.addStretch(1)
+
+    def _picked(self, index: int) -> None:
+        self.value = float(self.info.lo + index)
+        self._on_change(self.info.key, self.value)
+
+
 LEVEL_WATCH_SECONDS = 6.0  # how long the microphone is watched before it is called quiet
 LOW_PEAK_DB = -26.0  # speech whose loudest moments stay below this is quiet (a normal voice peaks near -17 dB)
 
@@ -143,6 +172,7 @@ SUMMARIES = {
     "echo_reducer": "Lowers room echo",
     "noise_gate": "Mutes the room",
     "eq": "Shapes the tone",
+    "deesser": "Softens harsh S",
     "compressor": "Evens out volume",
     "limiter": "Stops loud peaks",
 }
@@ -463,8 +493,8 @@ class EffectsDialog(QDialog):
             button.setIcon(icons.themed_icon(name, "text"))
             button.setIconSize(QSize(16, 16))
             button.setAccessibleName(label)
-        up.setToolTip("Move earlier (VST3 plugins only)")
-        down.setToolTip("Move later (VST3 plugins only)")
+        up.setToolTip("Move earlier")
+        down.setToolTip("Move later")
         up.clicked.connect(lambda: self._move(-1))
         down.clicked.connect(lambda: self._move(1))
         remove.clicked.connect(self._remove)
@@ -500,10 +530,7 @@ class EffectsDialog(QDialog):
         right.addWidget(self.error)
         right.addWidget(self.editor_button, 0, Qt.AlignmentFlag.AlignLeft)
         right.addWidget(self.params_area, 1)
-        foot = QLabel(
-            "Switch an effect off to skip it. The built-in effects stay in the best order; VST3 plugins can be moved "
-            "with the arrow buttons."
-        )
+        foot = QLabel("Switch an effect off to skip it. The effects always run in the best order for a voice.")
         foot.setObjectName("hint")
         foot.setWordWrap(True)
         right.addWidget(foot)
@@ -572,10 +599,8 @@ class EffectsDialog(QDialog):
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Unchecked if effect.bypass else Qt.CheckState.Checked)
             item.setData(Qt.ItemDataRole.UserRole, effect.id)
-            item.setData(SUMMARY_ROLE, SUMMARIES.get(effect.type, "") if effect.kind == "builtin" else "VST3 plugin")
+            item.setData(SUMMARY_ROLE, SUMMARIES.get(effect.type, ""))
             item.setSizeHint(QSize(CARD_W + ARROW_W, CARD_H + 8))
-            if effect.kind == "vst3":
-                item.setToolTip(f"VST3: {effect.path}")
             if effect.bypass:
                 item.setForeground(QColor(themes.color("muted")))
             self.list.addItem(item)
@@ -594,6 +619,11 @@ class EffectsDialog(QDialog):
         if self._user_cache is None or reload:
             self._user_cache = presets.load_user(self._presets_file())
         return self._user_cache
+
+    def _choice_changed(self, effect_id: str, key: str, value: float) -> None:
+        """A choice makes the effect again (another processor): show its settings again, with what it now says."""
+        self._param_changed(effect_id, key, value)
+        QTimer.singleShot(0, lambda: self._show_params(self.list.currentRow()))
 
     def _param_changed(self, effect_id: str, key: str, value: float) -> None:
         self.engine.set_effect_param(effect_id, key, value)
@@ -854,8 +884,8 @@ class EffectsDialog(QDialog):
 
     def _build_params(self) -> None:
         effect = self._current_effect()
-        movable = effect is not None and effect.kind == "vst3"
-        self.up.setVisible(movable)  # 0.12.0: shown only for an effect that can move (a VST3 plugin), not greyed out for the rest
+        movable = False  # (0.15.0-beta.13: only VST3 plugins could move; the built-in effects keep the best order)
+        self.up.setVisible(movable)
         self.down.setVisible(movable)
         self.up.setEnabled(movable)
         self.down.setEnabled(movable)
@@ -916,14 +946,27 @@ class EffectsDialog(QDialog):
         if instance.error:
             self.error.setText(instance.error)
             self.error.show()
-        if instance.has_editor and instance.usable:
-            self.editor_button.show()
         infos = instance.param_infos()
         self._rows = {}
         graph = None
         from .ui_fxgraph import GRAPH_TYPES, FxGraph
 
-        for info in infos[:MAX_VST3_PARAMS]:
+        self._choices = {}
+        for info in infos[:MAX_PARAMS]:
+            if info.choices:  # 0.15.0-beta.13: a choice (the Noise Reducer's Standard or AI)
+                choice = ChoiceRow(info, partial(self._choice_changed, effect.id))
+                self._choices[info.key] = choice
+                layout.addWidget(choice)
+                if info.key == "ai" and choice.value >= 0.5:
+                    from . import effects as fx
+
+                    why = fx.ai_note(self.engine.io.sample_rate)
+                    if why:
+                        note = QLabel(why)
+                        note.setWordWrap(True)
+                        note.setStyleSheet(f"color: {themes.color('warn')};")
+                        layout.addWidget(note)
+                continue
             row = ParamRow(info, partial(self._param_changed, effect.id))
             self._rows[info.key] = row
             layout.addWidget(row)
@@ -1005,10 +1048,6 @@ class EffectsDialog(QDialog):
             self._update_activity()
             if self.channel.devices:
                 layout.addWidget(self._voice_button(), 0, Qt.AlignmentFlag.AlignLeft)
-        if len(infos) > MAX_VST3_PARAMS:
-            more = QLabel(f"{len(infos) - MAX_VST3_PARAMS} more parameters: use “Open plugin window”.")
-            more.setObjectName("hint")
-            layout.addWidget(more)
         self.params_area.setWidget(panel)
 
     def _voice_button(self) -> QPushButton:
@@ -1100,10 +1139,7 @@ class EffectsDialog(QDialog):
         self._tell(f"Room: {name}, chosen to match what Sluice heard (about {result.noise_db:.0f} dB of background noise).")
 
     def _open_editor(self) -> None:
-        effect = self._current_effect()
-        instance = self.engine.effect_instance(effect.id) if effect else None
-        if instance is not None:
-            instance.open_editor()
+        """(Nothing since 0.15.0-beta.13: this opened a VST3 plugin's own window.)"""
 
     # ----------------------------------------------------------------- adding
     def _build_add_menu(self) -> None:
@@ -1111,8 +1147,7 @@ class EffectsDialog(QDialog):
         menu.clear()
         for key, name in builtin_names():
             menu.addAction(name, partial(self._add_builtin, key, name))
-        # 0.15.0: VST3 plugins are not offered in this beta (Sluice's engine does not host them yet); one already on a
-        # channel keeps working
+        # (0.15.0-beta.13: built-in effects only; Sluice no longer loads VST3 plugins)
 
     def _say(self, text: str) -> None:
         """A message in the main window's status line (0.12.2: no window to close for news that needs no answer)."""

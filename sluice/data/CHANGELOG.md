@@ -1,5 +1,105 @@
 # Changelog
 
+## 0.15.0-beta.13
+Two new built-in effects, VST3 plugins retired, and a smaller install. **Not in this version:** moving Sluice's inner
+workings (settings, app routing, OBS, updates, reports, controllers) from Python into a Rust service was planned for it
+and is not done: it is some ten thousand lines whose behaviour about 1,280 tests pin down, and it could not be moved and
+proven equal in one build. Nothing of it is half-done in here: this version runs on the same Python core as beta.12.
+
+**New: De-esser**
+- A built-in effect that tames harsh "s" and "sh" sounds. The sound is split at 5 kHz; when the top jumps out over the
+  rest (an "s"), only the top is turned down, by the *Amount* at most (6 dB to start with, up to 12), within a
+  millisecond, and let go over 40 ms. A vowel passes untouched (measured: nothing changes).
+- Add it from the Effects window's *Add*. It always runs after the EQ and before the Compressor. It is not put on anybody's
+  chain by itself, and *Use the recommended chain* leaves one you added where it is.
+- In the voice chain its arc shows what it is taking off right now, so it lights on each "s". In both looks.
+- In Rust (the audio engine) with a Python twin; the two give the same samples (tested at 44.1, 48 and 96 kHz).
+
+**New: AI noise removal**
+- The Noise Reducer has a **Kind**: *Standard* (as before) or **AI**: RNNoise, a small neural network, through the
+  nnnoiseless library (BSD 3-Clause; docs/THIRD-PARTY.md). It also follows noise that changes: a keyboard, a dog, a fan
+  speeding up. *Reduction* is the most it takes off, as for Standard.
+- Measured here: fan-like (brown) noise down by the full Reduction (12 dB at the default, 24 at the top); pink noise by
+  about 11 dB; a voice-like test sound alone within about 3 dB. On pure white hiss with nothing else it does little (about 1 to 3
+  dB): the network takes it for part of a voice. Standard does better on that, so try both.
+- It adds 10 ms of delay (it works on 10 ms frames) and costs about 1.3% of one processor core for a stereo microphone
+  (measured here; it will differ on your computer). It works at 48 kHz: at another rate Sluice uses Standard and the
+  Effects window says so. Without the Rust engine (it is always there in a normal install), Standard is used.
+- Choosing the Kind makes the effect again and rebuilds the channel's chain (as switching an effect on or off does); the
+  chain stays in the Rust audio path, with no Python in it. Measure my room's noise profile is kept for Standard.
+
+**Removed: VST3 plugins**
+- Sluice no longer loads VST3 plugins. (They have not been offered since 0.15.0-beta.1; one already on a channel still
+  loaded.) A plugin needed Python for every block of sound, and one that crashed took your audio with it.
+- A plugin on a channel is taken off when the settings are read. *Needs a look* names it and its channel, once, until you
+  dismiss it. Your other effects and every setting stay as they were. The plugin's saved entry is kept in the settings
+  file (under `retired_effects`), not thrown away.
+- **pedalboard is no longer needed to run Sluice** (it hosted the plugins and was the fallback for Gain, High-pass and
+  EQ; the Rust engine has those). It is now only a tool for the tests, which compare the Rust effects with it. A new
+  install is smaller, and the Arch package no longer depends on it. An install that already has it keeps it, unused.
+- The Effects window's plugin-only controls are gone (the move arrows and "Open plugin window" were only for plugins).
+
+**Changed**
+- The audio engine is 0.16.0 (it was 0.15.0): the De-esser and the AI reducer are in it. An update puts it in from the
+  release zip as before; Sluice asks for it if it finds the older one.
+- **The control socket accepts only your own programs.** Its file already let only you open it. Sluice now also asks the
+  system who is at the other end of each connection and hangs up on any other user. Without `XDG_RUNTIME_DIR` (rare), the
+  folder in /tmp is used only if it is yours and nobody else can write to it; otherwise Sluice runs without the socket
+  (controllers and the `sluice` commands that talk to a running Sluice then say so) instead of trusting it.
+
+**Going back to beta.12** (tested with beta.12's own code reading a settings file this version saved): every channel,
+level and older effect is there. beta.12 does not know the De-esser: it keeps it in the list, switched out, and says so
+in the log. It ignores the Noise Reducer's Kind (Standard is used).
+
+**Tests**
+- New: test_015_beta13 (22 tests): the De-esser in Python and Rust; the AI reducer's reduction, delay and length; the
+  whole voice chain built and run **with pedalboard made impossible to import**; real blocks through the Rust graph with
+  both new effects against the Python graph; a saved plugin taken off, kept and named once; beta.12 reading this version's
+  settings; the socket's checks; the Effects window and the voice chain in both looks.
+- Changed on purpose, each because VST3 loading is gone or the engine's number changed:
+  - test_effects: the six tests of finding, loading and saving VST3 plugins are replaced by one: an entry of that kind is
+    never loaded, says why, and nothing crashes.
+  - test_model's round trip no longer carries a VST3 entry (the new test covers what happens to one).
+  - test_logging_report expects the new reason in the log ("no longer loaded", it was "not found").
+  - test_015_features' engine tests follow the engine's number instead of writing "0.15.0" out.
+  - test_015_beta12's package test: pedalboard is in neither list of dependencies.
+
+## 0.15.0-beta.12
+The first step toward 1.0: an Arch package, a shorter README with new screenshots, the list of what 1.0 still needs, and a
+guide for people who want to help test. No new features in the app itself.
+
+**New: an Arch package (for the AUR)**
+- `packaging/aur/PKGBUILD` builds Sluice and its audio engine from a release's zip with Arch's own Python, Qt and Rust,
+  and installs the applications-menu entry (with the On Air and Mute-my-microphone actions) and the icon. Its
+  dependencies are Arch's own packages (PySide6, NumPy, cryptography, pedalboard, PipeWire, WirePlumber).
+- `tools/aur-update.sh <tag>` points it at a published release: it downloads the release's checksum file and signature,
+  checks the signature against Sluice's two keys, and writes the checksum, the version and `.SRCINFO`. The steps to
+  publish it on the AUR (an account and a push there, which only you can do) are in docs/PUBLISHING.md.
+- A copy installed this way is updated by the package manager. Sluice's updater now says so ("update it with your AUR
+  helper, for example yay -Syu") instead of "this copy was not installed from the release zip", and the self-check finds
+  the package's menu entry instead of saying there is none.
+- The build was tried here step by step (the engine and app built, installed into a staging folder and started); `makepkg`
+  itself was not, as it needs Arch. The first `makepkg -si` on your computer is the real test.
+
+**New: documents on the way to 1.0**
+- **docs/ROAD-TO-1.0.md**: what has to be true before 1.0, each item ticked or open: testing on other distributions and
+  desktops, the AUR package published, the license decided, then a release candidate with no new features, which becomes
+  1.0 after about two weeks without a serious bug.
+- **docs/TESTING.md**: for testers: how to install (the AUR, or the one command with `--beta`), ten things to try in about
+  20 minutes, and how to send a report (privately: it has device and app names, never OBS's password).
+- **The README** is shorter (868 lines, from 972): what Sluice is, how to install it (the AUR first, for Arch-based systems)
+  and how to use it. The notes on every beta since 0.15.0-beta.3 are in this changelog, not repeated there. Its *Status*
+  section says what has and has not been confirmed, and links both documents.
+- **New screenshots** of both looks (tools/screenshots.py now also makes the Clean one, and shows the voice band).
+
+**Changed**
+- The voice chain's IN and OUT meters turn amber above −3 dB (it was −6 dB, an ordinary speaking level) and red at 0 dB.
+
+**Tests**
+- New: test_015_beta12: the package is for this version and needs what pyproject needs, under their Arch names; the
+  package's version for pacman (the same sed the script runs); what a package-installed copy says about updates and its
+  menu entry; the README's links and pictures exist and it has one *What's new*.
+
 ## 0.15.0-beta.11
 The look of the cards and the voice chain, a real Broadcast dial for OBS's own sound, and a fix for what looked like OBS
 dropping its connection (from a beta.10 report). Everything works the same in the Console and Clean looks.

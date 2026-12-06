@@ -2,6 +2,7 @@
 //! Sluice's audio engine pieces in Rust. Python (`sluice/spectral.py`) uses these when the module is installed and
 //! keeps its own numpy versions as the fallback, so every class here has the same methods as its Python twin.
 
+mod denoise;
 mod graph;
 mod mix;
 mod native;
@@ -581,6 +582,23 @@ impl Proc for CompProc {
     }
 }
 
+struct DeEsserProc(Arc<Mutex<voice::DeEsser>>);
+impl Proc for DeEsserProc {
+    fn run(&mut self, buf: &mut Stereo, _sr: u32) {
+        locked(&self.0).process(buf);
+    }
+    fn wake(&mut self) {
+        locked(&self.0).wake();
+    }
+}
+
+struct AiDenoiseProc(Arc<Mutex<denoise::AiDenoise>>);
+impl Proc for AiDenoiseProc {
+    fn run(&mut self, buf: &mut Stereo, _sr: u32) {
+        locked(&self.0).process(buf);
+    }
+}
+
 struct CeilingProc(Arc<Mutex<voice::CeilingLimiter>>);
 impl Proc for CeilingProc {
     fn run(&mut self, buf: &mut Stereo, _sr: u32) {
@@ -625,6 +643,12 @@ fn proc_of(b: &Bound<'_, PyAny>) -> Option<Box<dyn Proc>> {
     }
     if let Ok(c) = b.extract::<PyRef<CeilingLimiter>>() {
         return Some(Box::new(CeilingProc(c.core.clone())));
+    }
+    if let Ok(d) = b.extract::<PyRef<DeEsser>>() {
+        return Some(Box::new(DeEsserProc(d.core.clone())));
+    }
+    if let Ok(d) = b.extract::<PyRef<AiDenoise>>() {
+        return Some(Box::new(AiDenoiseProc(d.core.clone())));
     }
     if let Ok(r) = b.extract::<PyRef<Run>>() {
         return Some(Box::new(RunProc(
@@ -901,6 +925,91 @@ impl CeilingLimiter {
     #[setter]
     fn set_release_ms(&self, v: f64) {
         locked(&self.core).set_release_ms(v);
+    }
+    #[getter]
+    fn activity_db(&self) -> f64 {
+        locked(&self.core).activity_db
+    }
+    fn wake(&self) {}
+    fn process(&self, py: Python<'_>, audio: PyReadonlyArray2<f32>) -> PyResult<Py<PyArray2<f32>>> {
+        let mut buf = to_stereo(&audio)?;
+        locked(&self.core).process(&mut buf);
+        Ok(from_stereo(py, &buf))
+    }
+}
+
+/// 0.15.0-beta.13: the de-esser (see voice::DeEsser).
+#[pyclass]
+struct DeEsser {
+    core: Arc<Mutex<voice::DeEsser>>,
+}
+
+#[pymethods]
+impl DeEsser {
+    #[new]
+    fn new(sample_rate: u32) -> Self {
+        DeEsser {
+            core: Arc::new(Mutex::new(voice::DeEsser::new(sample_rate))),
+        }
+    }
+    #[getter]
+    fn sample_rate(&self) -> u32 {
+        locked(&self.core).sample_rate
+    }
+    #[getter]
+    fn reduction_db(&self) -> f64 {
+        locked(&self.core).reduction_db
+    }
+    #[setter]
+    fn set_reduction_db(&self, v: f64) {
+        locked(&self.core).reduction_db = v;
+    }
+    #[getter]
+    fn activity_db(&self) -> f64 {
+        locked(&self.core).activity_db
+    }
+    fn wake(&self) {
+        locked(&self.core).wake();
+    }
+    fn process(&self, py: Python<'_>, audio: PyReadonlyArray2<f32>) -> PyResult<Py<PyArray2<f32>>> {
+        let mut buf = to_stereo(&audio)?;
+        locked(&self.core).process(&mut buf);
+        Ok(from_stereo(py, &buf))
+    }
+}
+
+/// 0.15.0-beta.13: the Noise Reducer's "AI" choice (see denoise::AiDenoise). 48 kHz only: any other rate is refused.
+#[pyclass]
+struct AiDenoise {
+    core: Arc<Mutex<denoise::AiDenoise>>,
+}
+
+#[pymethods]
+impl AiDenoise {
+    #[new]
+    fn new(sample_rate: u32) -> PyResult<Self> {
+        if sample_rate != 48000 {
+            return Err(PyValueError::new_err(
+                "the AI noise reducer works at 48000 Hz only",
+            ));
+        }
+        Ok(AiDenoise {
+            core: Arc::new(Mutex::new(denoise::AiDenoise::new(sample_rate))),
+        })
+    }
+    #[classattr]
+    const DELAY_FRAMES: usize = denoise::FRAME;
+    #[getter]
+    fn sample_rate(&self) -> u32 {
+        locked(&self.core).sample_rate
+    }
+    #[getter]
+    fn reduction_db(&self) -> f64 {
+        locked(&self.core).reduction_db
+    }
+    #[setter]
+    fn set_reduction_db(&self, v: f64) {
+        locked(&self.core).reduction_db = v;
     }
     #[getter]
     fn activity_db(&self) -> f64 {
@@ -1257,6 +1366,8 @@ fn sluice_dsp(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<VoiceGate>()?;
     m.add_class::<LinkedCompressor>()?;
     m.add_class::<CeilingLimiter>()?;
+    m.add_class::<DeEsser>()?;
+    m.add_class::<AiDenoise>()?;
     m.add_class::<NativeGraph>()?;
     m.add_class::<pw_io::PwEngine>()?;
     m.add_class::<pw_control::PwControl>()?;

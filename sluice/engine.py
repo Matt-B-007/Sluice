@@ -1527,13 +1527,13 @@ class Engine:
         self._rebuild_chain(channel_id)
 
     def move_effect(self, channel_id: str, effect_id: str, delta: int) -> None:
-        """Move a VST3 plugin in the chain. Built-in effects cannot be moved: they keep the best order themselves."""
+        """(Before 0.15.0-beta.13: moved a VST3 plugin in the chain.) Built-in effects keep the best order themselves."""
         channel = self.mixer.channel(channel_id)
         effects = channel.effects
         for i, effect in enumerate(effects):
             if effect.id == effect_id:
                 if effect.kind == "builtin":
-                    self._error("Built-in effects are kept in the best order automatically; only VST3 plugins can be moved.")
+                    self._error("Built-in effects are kept in the best order automatically.")
                     return
                 j = max(0, min(len(effects) - 1, i + delta))
                 effects.insert(j, effects.pop(i))
@@ -1542,7 +1542,7 @@ class Engine:
         self._rebuild_chain(channel_id)
 
     def apply_voice_chain(self, channel_id: str) -> None:
-        """Replace the channel's built-in voice effects with the recommended chain. VST3 plugins and Gain stay."""
+        """Replace the channel's built-in voice effects with the recommended chain. Gain and the De-esser stay."""
         channel = self.mixer.channel(channel_id)
         for effect in [e for e in channel.effects if e.kind == "builtin" and e.type in VOICE_CHAIN]:
             self._instances.pop(effect.id, None)
@@ -1565,8 +1565,31 @@ class Engine:
     def set_effect_param(self, effect_id: str, key: str, value: float) -> None:
         instance = self._instances.get(effect_id)
         if instance is not None:
+            spec = instance._spec(key)
+            before = instance.effect.params.get(key)
             instance.record_param(key, value)  # saved settings update at once
+            if spec is not None and spec.choices:
+                # 0.15.0-beta.13: a choice (the Noise Reducer's Standard or AI) is another processor: the effect is made
+                # again and the channel's chain rebuilt, as when an effect is switched on or off
+                if instance.effect.params.get(key) != before:
+                    self._remake_effect(effect_id)
+                return
             self.graph.submit(partial(instance.apply_param, key, value))  # the live plugin on the audio thread
+
+    def _remake_effect(self, effect_id: str) -> None:
+        old = self._instances.get(effect_id)
+        if old is None:
+            return
+        for channel in self.mixer.channels:
+            if any(e.id == effect_id for e in channel.effects):
+                fresh = EffectInstance(old.effect)
+                profile = getattr(old.stage, "profile", None)
+                if profile is not None and fresh.stage is not None:
+                    fresh.stage.profile = profile  # (Measure my room's noise profile carries over)
+                self._instances[effect_id] = fresh
+                self._rebuild_chain(channel.id)
+                log.info("effect '%s' on '%s' remade (%s)", old.effect.name, channel.id, old.effect.params)
+                return
 
     # ------------------------------------------------------------ measure my room
     def measure_room_start(self, channel_id: str, seconds: float = room.LISTEN_SECONDS) -> None:

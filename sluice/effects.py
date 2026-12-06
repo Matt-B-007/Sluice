@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Effects: built-in processors and VST3 plugins, hosted with Spotify's ``pedalboard``.
+"""Effects: Sluice's built-in processors. (0.15.0-beta.13: VST3 plugins are no longer loaded, and ``pedalboard`` is not
+needed to run Sluice: the Rust engine has every built-in effect. pedalboard stays a tool for the tests, which compare the
+Rust effects with it, and the fallback when the Rust effects are switched off.)
 
 ``EffectInstance`` wraps the live plugin objects for one ``model.Effect``. The model
 holds only the saved description; instances are created by the engine.
@@ -8,18 +10,16 @@ holds only the saved description; instances are created by the engine.
 from __future__ import annotations
 
 import logging
-import base64
 import os
-import threading
 from collections import deque
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Callable, Optional
 
 import numpy as np
 
 from .model import BUILTIN_NAMES, Effect  # the effects' names are written once, in model (0.12.0)
 from .voicefx import CeilingLimiter, LinkedCompressor, VoiceGate
+from . import voicefx
 from .spectral import EchoReducer, Joint, NoiseReducer
 from . import spectral
 
@@ -31,10 +31,11 @@ class EffectError(Exception):
 
 
 def _pedalboard():
+    """pedalboard, or None when it is not installed (0.15.0-beta.13: it is not needed with the Rust engine)."""
     try:
         import pedalboard
-    except ImportError as exc:
-        raise EffectError("The 'pedalboard' package is not installed (pip install pedalboard).") from exc
+    except ImportError:
+        return None
     return pedalboard
 
 
@@ -46,6 +47,7 @@ class ParamSpec:
     hi: float
     default: float
     unit: str = ""
+    choices: tuple = ()  # 0.15.0-beta.13: names for the whole values lo..hi (a choice, not a slider): ("Standard", "AI")
 
 
 @dataclass
@@ -59,7 +61,8 @@ class ParamInfo:
     value: float
     unit: str
     normalized: bool = False
-    default: Optional[float] = None  # None when the plugin does not say; the slider then cannot be reset
+    default: Optional[float] = None  # None when there is none; the slider then cannot be reset
+    choices: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -89,6 +92,8 @@ class Toolbox:
     def __getattr__(self, name: str):
         if self._native is not None and name in NATIVE_NAMES:
             return self._native_factory(name)
+        if self._pb is None:
+            raise EffectError("This effect needs Sluice's audio engine (Settings \u203a Updates can put it in again).")
         return getattr(self._pb, name)
 
     def _native_factory(self, name: str):
@@ -114,7 +119,13 @@ def _native_module():
 
 
 def toolbox(pb):
-    return Toolbox(pb, _native_module() if pb is not None else None)
+    """(0.15.0-beta.13: ``pb`` may be None: the Rust effects alone.)"""
+    return Toolbox(pb, _native_module())
+
+
+def can_build() -> bool:
+    """Is there something to make the plain effects (Gain, High-pass, EQ) from: the Rust engine, or pedalboard?"""
+    return _native_module() is not None or _pedalboard() is not None
 
 
 def is_native(item) -> bool:
@@ -125,14 +136,18 @@ class Stage:
     """A processor that runs next to the Pedalboard plugins in a chain (the spectral noise and echo reducers).
     The processor itself is made on first use, because it needs the sample rate."""
 
+    NOT_SETTINGS = ("ai",)  # values that choose the processor, and are not settings of it
+
     def __init__(self, factory: Callable, values: dict) -> None:
         self._factory = factory
-        self.values = dict(values)
+        self.values = {k: v for k, v in values.items() if k not in self.NOT_SETTINGS}
         self._sample_rate = 0
         self._processor = None
         self.profile = None
 
     def set(self, key: str, value: float) -> None:
+        if key in self.NOT_SETTINGS:
+            return
         self.values[key] = float(value)
         if self._processor is not None:
             setattr(self._processor, key, float(value))
@@ -410,12 +425,16 @@ BUILTINS: dict = {
     ),
     "noise_reducer": BuiltinDef(
         BUILTIN_NAMES["noise_reducer"],
-        (ParamSpec("reduction_db", "Reduction", 0, 24, 12, "dB"),),
+        (
+            ParamSpec("reduction_db", "Reduction", 0, 24, 12, "dB"),
+            ParamSpec("ai", "Kind", 0, 1, 0, "", choices=("Standard", "AI")),  # 0.15.0-beta.13
+        ),
         None,
-        stage=lambda v: Stage(lambda sr: NoiseReducer(sr), v),
-        hint="Made for a microphone. Lowers steady noise (fan, air conditioner, road hiss) while you talk, and needs a "
-        "second or two to learn it. It cannot tell a TV or other people talking from you. If your voice sounds "
-        "thin or watery, turn Reduction down. Together with the Echo Reducer it adds about 16 ms of delay.",
+        stage=lambda v: _noise_stage(v),
+        hint="Made for a microphone. Standard lowers steady noise (fan, air conditioner, road hiss) while you talk, and needs "
+        "a second or two to learn it. AI (new) is a small neural network that also follows noise that changes: a keyboard, "
+        "a dog, a fan speeding up. It adds 10 ms of delay and works at 48 kHz (at another rate Sluice uses Standard). "
+        "Neither can tell a TV or other people talking from you. If your voice sounds thin or watery, turn Reduction down.",
     ),
     "noise_gate": BuiltinDef(
         BUILTIN_NAMES["noise_gate"],
@@ -443,6 +462,15 @@ BUILTINS: dict = {
             ParamSpec("high_db", "High gain", -15, 15, 1, "dB"),
         ),
         _build_eq,
+    ),
+    "deesser": BuiltinDef(  # 0.15.0-beta.13
+        BUILTIN_NAMES["deesser"],
+        (ParamSpec("reduction_db", "Amount", 0, 12, 6, "dB"),),
+        None,
+        stage=lambda v: PlainStage(lambda sr: voicefx.DeEsser(sr), v),
+        hint="Tames harsh \u201cs\u201d and \u201csh\u201d sounds. When the top of your voice (above 5 kHz) jumps out, only that "
+        "top is turned down, by the Amount at most, for as long as the sound lasts. Vowels are left as they are. Start "
+        "at 6 dB; if your \u201cs\u201d sounds like a lisp, turn it down.",
     ),
     "compressor": BuiltinDef(
         BUILTIN_NAMES["compressor"],
@@ -472,9 +500,40 @@ BUILTINS: dict = {
 }
 
 
+AI_RATE = 48000  # the only sample rate the AI noise reducer works at
+
+
+def ai_available() -> bool:
+    """Does this Sluice have the AI noise reducer (the Rust engine 0.16.0 or newer)?"""
+    return voicefx.AiDenoise is not None
+
+
+def ai_note(sample_rate: int) -> str:
+    """Why the Noise Reducer's AI choice is not in use, or '' when it can be."""
+    if not ai_available():
+        return "AI needs Sluice's audio engine 0.16.0 or newer, so Standard is used (Settings \u203a Updates can put the engine in again)."
+    if int(sample_rate) != AI_RATE:
+        return f"AI works at 48 kHz and your audio runs at {sample_rate / 1000:g} kHz, so Standard is used."
+    return ""
+
+
+def _noise_stage(values: dict) -> Stage:
+    """The Noise Reducer's processor: Standard (spectral, joined with the Echo Reducer into one pass) or, with ``ai`` 1,
+    the neural one on its own. AI where it cannot run (no engine, not 48 kHz) is Standard."""
+    if values.get("ai", 0) >= 0.5 and ai_available():
+
+        def make(sample_rate: int):
+            if int(sample_rate) == AI_RATE:
+                return voicefx.AiDenoise(sample_rate)
+            return NoiseReducer(sample_rate)
+
+        return PlainStage(make, values)
+    return Stage(lambda sr: NoiseReducer(sr), values)
+
+
 def runner_for(effects: list, sample_rate: int) -> Optional[Callable]:
     """A function that runs a (2, n) array through fresh copies of the built-in ``effects`` given, in order, without
-    touching the live ones (VST3 plugins and bypassed effects are skipped). None if there is nothing to run."""
+    touching the live ones (bypassed effects are skipped). None if there is nothing to run."""
     pb = _pedalboard()
     items: list = []
     for effect in effects:
@@ -483,7 +542,7 @@ def runner_for(effects: list, sample_rate: int) -> Optional[Callable]:
         copy = EffectInstance(Effect(effect.id, effect.kind, effect.name, type=effect.type, params=dict(effect.params)))
         if copy.usable:
             items.extend(copy.items)
-    if pb is None or not items:
+    if not can_build() or not items:
         return None
     chain = Chain(toolbox(pb), items)
     return lambda audio: chain(np.ascontiguousarray(audio, dtype=np.float32), sample_rate)
@@ -503,13 +562,11 @@ class EffectInstance:
         self.stage: Optional[Stage] = None
         self.error = ""
         self._targets: dict = {}
-        self._vst3 = None
-        self._editor_thread: Optional[threading.Thread] = None
         try:
             if effect.kind == "builtin":
                 self._load_builtin()
             elif effect.kind == "vst3":
-                self._load_vst3()
+                raise EffectError("VST3 plugins are no longer loaded (0.15.0-beta.13)")
             else:
                 raise EffectError(f"Unknown effect kind '{effect.kind}'")
         except EffectError as exc:
@@ -524,7 +581,7 @@ class EffectInstance:
 
     @property
     def items(self) -> list:
-        """What the chain runs for this effect: Pedalboard plugins, or one Stage."""
+        """What the chain runs for this effect: plain effect objects, or one Stage."""
         return [self.stage] if self.stage is not None else list(self.plugins)
 
     def _load_builtin(self) -> None:
@@ -541,25 +598,6 @@ class EffectInstance:
             self.plugins, self._targets = definition.build(toolbox(_pedalboard()), values)
         self.effect.params = dict(values)
 
-    def _load_vst3(self) -> None:
-        pb = _pedalboard()
-        path = self.effect.path
-        if not path or not Path(path).exists():
-            raise EffectError(f"VST3 plugin not found: {path or '(no path)'}")
-        kwargs = {"plugin_name": self.effect.plugin_name} if self.effect.plugin_name else {}
-        try:
-            plugin = pb.load_plugin(path, **kwargs)
-        except Exception as exc:
-            first_line = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
-            raise EffectError(f"Could not load {Path(path).name}: {first_line}") from exc
-        if self.effect.state:
-            try:
-                plugin.raw_state = base64.b64decode(self.effect.state)
-            except Exception as exc:  # a stale or incompatible saved state is not fatal: the plugin starts with its defaults
-                log.warning("could not restore the saved settings of %s: %s", Path(path).name, exc)
-        self._vst3 = plugin
-        self.plugins = [plugin]
-
     # -------------------------------------------------------------- parameters
     def param_infos(self) -> list:
         if self.effect.kind == "builtin":
@@ -568,32 +606,18 @@ class EffectInstance:
                 return []
             return [
                 ParamInfo(
-                    s.key, s.label, s.lo, s.hi, float(self.effect.params.get(s.key, s.default)), s.unit, default=float(s.default)
+                    s.key,
+                    s.label,
+                    s.lo,
+                    s.hi,
+                    float(self.effect.params.get(s.key, s.default)),
+                    s.unit,
+                    default=float(s.default),
+                    choices=s.choices,
                 )
                 for s in definition.params
             ]
-        if self._vst3 is None:
-            return []
-        infos = []
-        for key, param in self._vst3.parameters.items():
-            try:
-                default = getattr(param, "default_raw_value", None)
-                infos.append(
-                    ParamInfo(
-                        key,
-                        str(getattr(param, "name", key)),
-                        0.0,
-                        1.0,
-                        float(param.raw_value),
-                        "",
-                        True,
-                        float(default) if isinstance(default, (int, float)) else None,
-                    )
-                )
-            except Exception as exc:  # one odd parameter must not hide the others
-                log.debug("skipping plugin parameter %s: %s", key, exc)
-                continue
-        return infos
+        return []
 
     def _spec(self, key: str) -> Optional[ParamSpec]:
         definition = BUILTINS.get(self.effect.type) if self.effect.kind == "builtin" else None
@@ -603,7 +627,8 @@ class EffectInstance:
         """Remember a built-in parameter in the saved settings. Safe to call from the UI thread."""
         spec = self._spec(key)
         if spec is not None:
-            self.effect.params[key] = min(spec.hi, max(spec.lo, float(value)))
+            value = min(spec.hi, max(spec.lo, float(value)))
+            self.effect.params[key] = float(round(value)) if spec.choices else value
 
     def apply_param(self, key: str, value: float) -> None:
         """Change the live plugin. While audio is running this must happen on the audio thread."""
@@ -615,87 +640,13 @@ class EffectInstance:
                 target = self._targets[key]
                 for index, attr in target if isinstance(target, list) else [target]:  # (some controls drive two plugins)
                     setattr(self.plugins[index], attr, min(spec.hi, max(spec.lo, float(value))))
-        elif self._vst3 is not None and key in self._vst3.parameters:
-            self._vst3.parameters[key].raw_value = min(1.0, max(0.0, float(value)))
 
     def set_param(self, key: str, value: float) -> None:
         self.record_param(key, value)
         self.apply_param(key, value)
 
     def capture_state(self) -> None:
-        """Copy live state into the saved ``Effect`` (call before saving the config)."""
-        if self._vst3 is not None:
-            try:
-                self.effect.state = base64.b64encode(bytes(self._vst3.raw_state)).decode("ascii")
-            except Exception as exc:  # keep the state saved last time rather than lose it
-                log.warning("could not read the settings of a VST3 plugin to save them: %s", exc)
-
-    # ------------------------------------------------------------ plugin window
-    @property
-    def has_editor(self) -> bool:
-        return self._vst3 is not None and hasattr(self._vst3, "show_editor")
-
-    def open_editor(self) -> None:
-        """Show the plugin's own window (runs in a background thread; one window at a time)."""
-        if not self.has_editor:
-            return
-        if self._editor_thread is not None and self._editor_thread.is_alive():
-            return
-
-        def run() -> None:
-            try:
-                self._vst3.show_editor()
-            except Exception as exc:  # a plugin's own window failed: the plugin keeps working without it
-                log.warning("the plugin window could not be shown: %s", exc)
-
-        self._editor_thread = threading.Thread(target=run, name="vst3-editor", daemon=True)
-        self._editor_thread.start()
-
-
-# ------------------------------------------------------------------------ VST3
-def vst3_search_paths(extra: Optional[list] = None) -> list:
-    """The usual VST3 folders (the same ones REAPER and other Linux hosts use), the folders in the VST3_PATH
-    environment variable, and any folders the user added (``extra``). Duplicates are dropped."""
-    paths = [Path.home() / ".vst3", Path("/usr/lib/vst3"), Path("/usr/lib64/vst3"), Path("/usr/local/lib/vst3")]
-    paths.extend(Path(p) for p in os.environ.get("VST3_PATH", "").split(os.pathsep) if p)
-    paths.extend(Path(p).expanduser() for p in (extra or []))
-    seen: set = set()
-    unique = []
-    for path in paths:
-        if str(path) not in seen:
-            seen.add(str(path))
-            unique.append(path)
-    return unique
-
-
-def scan_vst3(search_paths: Optional[list] = None, max_depth: int = 2) -> list:
-    """Find installed VST3 plugins. Returns [(display name, path)] sorted by name."""
-    found: dict = {}
-
-    def walk(directory: Path, depth: int) -> None:
-        try:
-            entries = sorted(directory.iterdir())
-        except OSError:
-            return
-        for entry in entries:
-            if entry.suffix.lower() == ".vst3":
-                found.setdefault(str(entry), entry.stem)
-            elif entry.is_dir() and depth < max_depth:
-                walk(entry, depth + 1)
-
-    for root in search_paths if search_paths is not None else vst3_search_paths():
-        if Path(root).is_dir():
-            walk(Path(root), 0)
-    return sorted(((name, path) for path, name in found.items()), key=lambda item: item[0].lower())
-
-
-def vst3_plugin_names(path: str) -> list:
-    """Names of the plugins inside a VST3 file (some bundles hold several)."""
-    try:
-        return list(_pedalboard().VST3Plugin.get_plugin_names_for_file(path))
-    except Exception as exc:  # not a plugin file, or one that cannot be opened: no names to offer
-        log.debug("could not read the plugin names in %s: %s", path, exc)
-        return []
+        """(Nothing to copy since 0.15.0-beta.13: a built-in effect's settings are saved as they change.)"""
 
 
 def native_backend() -> str:

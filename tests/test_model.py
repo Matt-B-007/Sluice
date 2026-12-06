@@ -129,9 +129,7 @@ def test_roundtrip(tmp_path):
     mixer.channel("system").effects.append(
         Effect(new_effect_id(), "builtin", "Compressor", type="compressor", params={"threshold_db": -30.0})
     )
-    mixer.channel("system").effects.append(
-        Effect("abc123", "vst3", "Plug", path="/x/Plug.vst3", plugin_name="Plug", bypass=True, state="QUJD")
-    )
+    # (0.15.0-beta.13: a VST3 entry was here; it is no longer loaded back onto a channel: see test_015_beta13)
     mixer.mix(MONITOR).device = "alsa_output.bar"
     mixer.mix(STREAM).limiter = False
     mixer.add_channel("Browser")

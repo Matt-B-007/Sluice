@@ -7,7 +7,7 @@ The commands below are already filled in for the GitHub user **Matt-B-007** and 
 
 1. On github.com click **+ > New repository**.
 2. Name: `sluice` (or another name; the script in step 3 takes it as a second argument).
-3. Description: *Open-source virtual audio mixer for PipeWire on Linux: channels, a Listen and a Broadcast mix, VST3 effects.*
+3. Description: *Open-source virtual audio mixer for PipeWire on Linux: channels, a Listen and a Broadcast mix, voice effects.*
 4. **Public.** Leave "Add a README", ".gitignore" and "license" **unticked**: the project already has them.
 5. Click **Create repository**.
 
@@ -119,6 +119,40 @@ The Rust crate, the tests and the docs are part of the zip, so the dry run lists
 While the version starts with `0.`, every release is marked as a pre-release. When you decide it is ready, release `1.0.0`
 (the workflow then publishes a normal release).
 
+## 8. The Arch package (AUR)
+
+The package's recipe is in this repository, in `packaging/aur/PKGBUILD`. It builds Sluice and its audio engine from a
+published release's zip, with Arch's own Python, Qt and Rust, and installs the applications-menu entry and the icon.
+A copy installed this way does not update itself: Sluice tells the person to update with their AUR helper.
+
+**Once, to set it up** (on your Arch or CachyOS computer):
+
+1. Make an account on <https://aur.archlinux.org>, and add your SSH public key in *My Account* (the AUR pushes over SSH).
+2. Search the AUR for `sluice` to make sure the name is free. If it is taken, pick another name and change `pkgname=`
+   in the PKGBUILD (and the README's install line).
+3. Clone the empty package: `git clone ssh://aur@aur.archlinux.org/sluice.git ~/aur/sluice`
+
+**For each release** (after the release workflow has published it on GitHub):
+
+```bash
+cd ~/Sluice                                     # this repository, at the release's commit
+bash tools/aur-update.sh v0.15.0-beta.12        # the release's tag
+cp packaging/aur/PKGBUILD packaging/aur/.SRCINFO ~/aur/sluice/
+cd ~/aur/sluice
+makepkg -si                                     # builds and installs it here first: check that Sluice starts
+git add PKGBUILD .SRCINFO
+git commit -m "Update to 0.15.0beta12"
+git push
+```
+
+`tools/aur-update.sh` downloads the release's checksum file and its signature, checks the signature against Sluice's two
+public keys (as the updater does), and puts the checksum, the tag and the version into the PKGBUILD. It refuses a
+release whose signature is not good. Commit the PKGBUILD it changed in this repository too, so the two stay the same.
+
+The package's version drops the dashes (`0.15.0-beta.12` is `0.15.0beta12`), so pacman sorts a test version before the
+release it leads to.
+
 ## Later
 
-An AUR package (`PKGBUILD` that builds from a tagged release) would let CachyOS and Arch users install with `paru -S sluice`.
+A Flatpak would bring Sluice to every distribution's software centre, though Sluice's own PipeWire connection and virtual
+devices need permissions a Flatpak normally does not have.

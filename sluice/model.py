@@ -115,14 +115,14 @@ class Effect:
     """One entry in a channel's effect chain (the saved description, not the live plugin)."""
 
     id: str
-    kind: str  # "builtin" or "vst3"
+    kind: str  # "builtin" (0.15.0-beta.13: the only kind; VST3 plugins are no longer loaded)
     name: str
     type: str = ""  # builtin effect type, e.g. "compressor"
-    path: str = ""  # VST3 bundle path
-    plugin_name: str = ""  # which plugin inside a multi-plugin VST3 bundle
+    path: str = ""  # (unused since 0.15.0-beta.13: a VST3 bundle's path)
+    plugin_name: str = ""  # (unused since 0.15.0-beta.13)
     bypass: bool = False
     params: dict = field(default_factory=dict)  # builtin parameter values
-    state: str = ""  # base64 VST3 state
+    state: str = ""  # (unused since 0.15.0-beta.13)
 
 
 def new_effect_id() -> str:
@@ -132,7 +132,7 @@ def new_effect_id() -> str:
 # Built-in effects always run in this order, which is the usual order for a voice (trim the level, remove
 # rumble, gate the room noise, shape the tone, even out the level, catch the peaks). VST3 plugins are not
 # part of it: they stay wherever you put them.
-BUILTIN_ORDER = ("gain", "highpass", "echo_reducer", "noise_reducer", "noise_gate", "eq", "compressor", "limiter")
+BUILTIN_ORDER = ("gain", "highpass", "echo_reducer", "noise_reducer", "noise_gate", "eq", "deesser", "compressor", "limiter")
 BUILTIN_NAMES = {
     "gain": "Gain",
     "highpass": "High-pass",
@@ -140,6 +140,7 @@ BUILTIN_NAMES = {
     "noise_reducer": "Noise Reducer",
     "noise_gate": "Noise Gate",
     "eq": "3-Band EQ",
+    "deesser": "De-esser",  # 0.15.0-beta.13
     "compressor": "Compressor",
     "limiter": "Limiter",
 }
@@ -287,7 +288,12 @@ class Mixer:
     def __init__(self, channels: list, mixes: list):
         self.channels = channels
         self.mixes = mixes
-        self.vst3_folders: list = []  # extra places to look for VST3 plugins, added by the user
+        self.vst3_folders: list = []  # (unused since 0.15.0-beta.13; kept in the file so going back a version loses nothing)
+        # 0.15.0-beta.13: VST3 plugins found on channels when the settings were read: [(channel id, the saved entry)]. Kept
+        # in the settings file (so nothing is lost), never loaded. ``dropped_plugins`` is those taken off a chain in this
+        # reading, [(channel label, plugin name)], for the one-time note; it is not saved.
+        self.retired_effects: list = []
+        self.dropped_plugins: list = []
         self.hints_seen: list = []  # one-time tips already shown (they are only ever shown once)
         self.app_names: dict = {}  # 0.15.0-beta.10: names seen for Steam games the list of programs does not know
         self.obs_connect = True  # 0.15.0-beta.10: connect to OBS's WebSocket server when it is on (Set up your apps › OBS)
@@ -525,6 +531,7 @@ class Mixer:
         return {
             "version": CONFIG_VERSION,
             "vst3_folders": list(self.vst3_folders),
+            "retired_effects": [{"channel": cid, "effect": dict(entry)} for cid, entry in self.retired_effects],
             "hints_seen": list(self.hints_seen),
             "app_names": dict(self.app_names),
             "obs_connect": bool(self.obs_connect),
@@ -709,6 +716,13 @@ class Mixer:
         folders = data.get("vst3_folders")
         if isinstance(folders, list):
             mixer.vst3_folders = [f for f in folders if isinstance(f, str) and f][:50]
+        retired = data.get("retired_effects")
+        if isinstance(retired, list):
+            mixer.retired_effects = [
+                (r["channel"], dict(r["effect"]))
+                for r in retired
+                if isinstance(r, dict) and isinstance(r.get("channel"), str) and isinstance(r.get("effect"), dict)
+            ][:200]
 
         # (0.15.0: a saved "recording_mix" is ignored: the Recording mix is retired)
         for item in data.get("mixes", []):
@@ -762,9 +776,13 @@ class Mixer:
                 channel.levels[m.id] = clamp_db(level) if isinstance(level, (int, float)) and not isinstance(level, bool) else 0.0
                 channel.mutes[m.id] = mutes.get(m.id) if isinstance(mutes.get(m.id), bool) else False
             for e in item.get("effects", []) if isinstance(item.get("effects"), list) else []:
-                effect = _effect_from_dict(e)
+                dropped: list = []
+                effect = _effect_from_dict(e, dropped)
                 if effect is not None:
                     channel.effects.append(effect)
+                for name in dropped:  # 0.15.0-beta.13: a VST3 plugin: kept in the file, off the chain, said once
+                    mixer.retired_effects.append((channel.id, dict(e)))
+                    mixer.dropped_plugins.append((channel.label, name))
             channel.effects = canonical_order(channel.effects)
             channels.append(channel)
         if channels or raw_channels == []:
@@ -860,8 +878,16 @@ def backup_before(config: Path, version: str, now: Optional[float] = None) -> Op
     return target
 
 
-def _effect_from_dict(item: object) -> Optional[Effect]:
-    if not isinstance(item, dict) or item.get("kind") not in ("builtin", "vst3"):
+def _effect_from_dict(item: object, dropped: Optional[list] = None) -> Optional[Effect]:
+    """A saved effect, or None for anything that is not one. 0.15.0-beta.13: a VST3 plugin (from 0.14 or before) is not
+    loaded any more; its name goes into ``dropped`` so the person is told once, and it is left out of the chain."""
+    if isinstance(item, dict) and item.get("kind") == "vst3":
+        if dropped is not None:
+            name = item.get("name") if isinstance(item.get("name"), str) else ""
+            path = item.get("path") if isinstance(item.get("path"), str) else ""
+            dropped.append((name or path.rsplit("/", 1)[-1] or "a VST3 plugin")[:80])
+        return None
+    if not isinstance(item, dict) or item.get("kind") != "builtin":
         return None
 
     def text(key: str) -> str:

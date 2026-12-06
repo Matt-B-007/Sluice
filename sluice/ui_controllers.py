@@ -50,7 +50,12 @@ class Controls:
         self.engine, self.window = engine, window
         self.bindings_file = bindings_file
         self.api = ControlApi(engine, on_change=self._changed)
-        self.server = ControlServer(self.api, socket_path(demo))
+        try:
+            path = socket_path(demo)
+        except OSError as exc:  # 0.15.0-beta.13: no private folder for the socket: no outside control, Sluice still runs
+            log.warning("%s", exc)
+            path = ""
+        self.server = ControlServer(self.api, path)
         bindings = load_bindings(bindings_file) if bindings_file else []
         self.hub = MidiHub(self.api.handle, bindings)
         self.poll_timer = QTimer(window)

@@ -81,8 +81,22 @@ def install_root(package_file: Optional[str] = None) -> Optional[Path]:
     return root
 
 
-def unavailable_reason(root: Optional[Path]) -> str:
+SYSTEM_PREFIXES = ("/usr/lib/", "/usr/lib64/", "/usr/local/lib/", "/usr/share/")
+
+
+def system_package(package_file: Optional[str] = None) -> bool:
+    """0.15.0-beta.12: installed by the system's package manager (the Arch package from the AUR puts Sluice in /usr)."""
+    where = str(Path(package_file or __file__).resolve())
+    return where.startswith(SYSTEM_PREFIXES)
+
+
+def unavailable_reason(root: Optional[Path], package_file: Optional[str] = None) -> str:
     """Why this copy cannot update itself, or '' when it can."""
+    if root is None and system_package(package_file):
+        return (
+            "Sluice was installed with your system's package manager, so it is updated there with the rest of your system: "
+            "on Arch, with your AUR helper (for example: yay -Syu, or paru -Syu)."
+        )
     if root is None:
         return (
             "This copy of Sluice was not installed from the release zip (there is no Sluice folder next to its code), "

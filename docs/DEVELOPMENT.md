@@ -21,7 +21,7 @@ QT_QPA_PLATFORM=offscreen sluice --demo --screenshot out.png
 |---|---|
 | `sluice/model.py` | channels, mixes, gain/mute/link logic, saving (no Qt, no audio) |
 | `sluice/dsp.py` | the real-time mixing graph and limiter |
-| `sluice/effects.py` | built-in effects (and pedalboard for a VST3 plugin already on a channel) |
+| `sluice/effects.py` | built-in effects (the Rust engine has each; pedalboard is only the tests' reference) |
 | `sluice/audio_io.py` | 0.15.0: Sluice's PipeWire node (`PipeWireIO`, around the engine's `PwEngine`), plus a synthetic one for demo and tests |
 | `sluice/pipewire.py` | 0.15.0: Sluice's PipeWire system: its devices, the defaults, the buffer, WirePlumber's memory, apps, recorders, the links |
 | `sluice/linker.py`, `sluice/backend.py` | what a linker and an audio system offer the engine, and the pretend ones for the demo and the tests |

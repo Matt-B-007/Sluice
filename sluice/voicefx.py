@@ -191,15 +191,74 @@ class CeilingLimiter:
         return out
 
 
+class DeEsser:
+    """0.15.0-beta.13: tames harsh "s" and "sh" sounds. The sound is split at ``SPLIT_HZ`` (a one-pole low-pass, and what is
+    left over it). An "s" has more above the split than below it; a vowel has far less. When the top comes within
+    ``MARGIN_DB`` of the bottom, the top is turned down, by ``reduction_db`` at most, fast (``ATTACK_MS``), and let go over
+    ``RELEASE_MS``. Nothing else is touched: with no "s", what goes in comes out."""
+
+    SPLIT_HZ = 5000.0
+    MARGIN_DB = 6.0
+    QUIET_DB = -55.0  # a top quieter than this is left alone (hiss between words is not an "s")
+    ATTACK_MS = 1.0
+    RELEASE_MS = 40.0
+
+    def __init__(self, sample_rate: int) -> None:
+        self.sample_rate = sample_rate
+        self.reduction_db = 6.0
+        self._lp = [0.0, 0.0]
+        self._cut_db = 0.0
+        self._gain_db = 0.0
+        self.activity_db = 0.0
+
+    def wake(self) -> None:
+        self._lp = [0.0, 0.0]
+        self._cut_db = self._gain_db = 0.0
+
+    def process(self, audio: np.ndarray) -> np.ndarray:
+        step = _step(self.sample_rate)
+        seconds = step / self.sample_rate
+        a = 1.0 - math.exp(-2.0 * math.pi * self.SPLIT_HZ / self.sample_rate)
+        audio = np.asarray(audio, dtype=np.float32)
+        low = np.empty_like(audio)
+        for c in range(2):
+            y = self._lp[c]
+            row = audio[c].astype(np.float64).tolist()
+            out = [0.0] * len(row)
+            for i, x in enumerate(row):
+                y += a * (x - y)
+                out[i] = y
+            self._lp[c] = y
+            low[c] = np.asarray(out, dtype=np.float32)
+        high = audio - low
+        attack, release = _coefficient(self.ATTACK_MS, seconds), _coefficient(self.RELEASE_MS, seconds)
+        most = max(0.0, self.reduction_db)
+        start = self._gain_db
+        ends = []
+        for lo, hi in zip(_levels(low, step, rms=False), _levels(high, step, rms=False)):
+            over = max(0.0, hi - lo + self.MARGIN_DB) if hi > self.QUIET_DB else 0.0
+            target = -min(most, over)
+            keep = attack if target < self._cut_db else release
+            self._cut_db = target + keep * (self._cut_db - target)
+            ends.append(self._cut_db)
+        self.activity_db = self._cut_db
+        self._gain_db = ends[-1] if ends else start
+        return (low + _apply(high, start, ends, step)).astype(np.float32)
+
+
 # 0.13.1: the classes above are the reference and the fallback. The Rust engine (0.12.0 and later) has the same three with the
 # same settings and results (tests/test_native_graph.py compares them); using them lets a chain of built-in effects run in the
 # Rust audio path without Python. SLUICE_NO_RUST=1 keeps these.
 PythonVoiceGate, PythonLinkedCompressor, PythonCeilingLimiter = VoiceGate, LinkedCompressor, CeilingLimiter
+PythonDeEsser = DeEsser
+AiDenoise = None  # 0.15.0-beta.13: the Noise Reducer's "AI" choice; only the Rust engine has it (there is no Python twin)
 if not __import__("os").environ.get("SLUICE_NO_RUST"):
     try:
         import sluice_dsp as _rust
 
         if hasattr(_rust, "VoiceGate"):
             VoiceGate, LinkedCompressor, CeilingLimiter = _rust.VoiceGate, _rust.LinkedCompressor, _rust.CeilingLimiter
+        if hasattr(_rust, "DeEsser"):
+            DeEsser, AiDenoise = _rust.DeEsser, _rust.AiDenoise
     except Exception:  # no Rust engine, or one built for another Python: the Python ones are used
         pass

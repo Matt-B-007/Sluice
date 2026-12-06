@@ -1,0 +1,73 @@
+# Maintainer: Matt-B-007 <https://github.com/Matt-B-007>
+# Sluice's Arch package (for the AUR). tools/aur-update.sh sets _tag, pkgver and the checksum for a published release and
+# writes .SRCINFO; see docs/PUBLISHING.md, "The Arch package (AUR)".
+
+pkgname=sluice
+_tag=v0.15.0-beta.13
+pkgver=0.15.0beta13
+pkgrel=1
+pkgdesc="Virtual audio mixer for PipeWire: channels, a Listen mix, a Broadcast mix and effects, with OBS built in"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Matt-B-007/Sluice"
+license=('GPL-3.0-or-later')
+depends=(
+    'python'
+    'pyside6'
+    'python-numpy'
+    'python-cryptography'
+    'pipewire'
+    'pipewire-pulse'
+    'wireplumber'
+    'hicolor-icon-theme'
+)
+makedepends=(
+    'rust'
+    'clang'
+    'python-build'
+    'python-installer'
+    'python-setuptools'
+    'python-wheel'
+    'python-maturin'
+)
+optdepends=(
+    'layer-shell-qt: desktop widgets that place themselves and stay on top on KDE Wayland'
+    'kconfig: Sluice writes its KDE settings with kwriteconfig6'
+)
+source=("sluice-$_tag.zip::$url/releases/download/$_tag/sluice-$_tag.zip")
+sha256sums=('SKIP')
+
+prepare() {
+    cd "$srcdir/sluice/rust/sluice_dsp"
+    # Arch's own Rust builds it (the project pins a version only for its checks)
+    rm -f rust-toolchain.toml
+    export RUSTUP_TOOLCHAIN=stable
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
+}
+
+build() {
+    cd "$srcdir/sluice/rust/sluice_dsp"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    # (no wheel repair: the engine links to the system's PipeWire, as an Arch package should)
+    maturin build --release --locked --offline --auditwheel skip --out "$srcdir/wheels"
+    cd "$srcdir/sluice"
+    python -m build --wheel --no-isolation --outdir "$srcdir/wheels"
+}
+
+check() {
+    cd "$srcdir/sluice"
+    # the engine and the app agree, and Sluice starts far enough to print its version
+    PYTHONPATH="$srcdir/sluice" python -c "import sluice; print('Sluice', sluice.__version__)"
+}
+
+package() {
+    cd "$srcdir/sluice"
+    python -m installer --destdir="$pkgdir" "$srcdir"/wheels/*.whl
+    # the applications-menu entry (with the On Air and Mute-my-microphone actions) and the icon
+    PYTHONPATH="$srcdir/sluice" python -c "from pathlib import Path; from sluice import launcher; print(launcher.launcher_text(script=Path('/usr/bin/sluice')), end='')" \
+        > sluice.desktop
+    install -Dm644 sluice.desktop "$pkgdir/usr/share/applications/sluice.desktop"
+    install -Dm644 sluice/data/sluice-launcher.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/sluice.svg"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

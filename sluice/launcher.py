@@ -189,12 +189,12 @@ def launcher_text(python: Optional[str] = None, script: Optional[Path] = None) -
         "Type=Application\n"
         "Name=Sluice\n"
         "GenericName=Audio Mixer\n"
-        "Comment=Virtual audio mixer for PipeWire: channels, a Listen mix, a Broadcast mix and VST3 effects\n"
+        "Comment=Virtual audio mixer for PipeWire: channels, a Listen mix, a Broadcast mix and voice effects\n"
         f"Exec={exec_line}\n"
         f"Icon={APP_ID}\n"
         "Terminal=false\n"
         "Categories=AudioVideo;Audio;Mixer;\n"
-        "Keywords=audio;mixer;pipewire;stream;obs;microphone;vst;\n"
+        "Keywords=audio;mixer;pipewire;stream;obs;microphone;effects;\n"
         f"StartupWMClass={APP_ID}\n"
         # 0.15.0-beta.10: actions the desktop can run from anywhere. KDE lists them under System Settings › Shortcuts ›
         # Sluice, with these keys to start with (Meta, not Ctrl: taken system-wide, Ctrl+M would stop working in every
@@ -318,6 +318,17 @@ def uninstall() -> bool:
 
 def is_installed() -> bool:
     return launcher_path().is_file()
+
+
+def system_entry() -> Optional[Path]:
+    """0.15.0-beta.12: the applications-menu entry a system package installed (the Arch package's), or None."""
+    dirs = os.environ.get("XDG_DATA_DIRS", "") or "/usr/local/share:/usr/share"
+    for folder in dirs.split(":"):
+        if folder:
+            entry = Path(folder) / "applications" / f"{APP_ID}.desktop"
+            if entry.is_file():
+                return entry
+    return None
 
 
 def launcher_problem() -> Optional[str]:

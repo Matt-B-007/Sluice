@@ -4,11 +4,13 @@ An open-source virtual audio mixer for Linux (PipeWire). Put your mic, games, mu
 **channels**, decide what *you* hear and what your *audience* hears, and clean up your voice with built-in effects.
 
 
-![Sluice main window, demo mode](docs/screenshot.png)
+![Sluice main window, demo mode, the Console look](docs/screenshot.png)
 
-> **Beta.** Sluice works on the system it was developed on (CachyOS, PipeWire, an Elgato Wave XLR Pro) and has automated
-> tests, but it has had little testing elsewhere. Please report problems: run `sluice --report` and open an
-> [issue](https://github.com/Matt-B-007/Sluice/issues) with the file. The newest version is on the
+![The same in the Clean look](docs/clean.png)
+
+> **Beta, on its way to 1.0.** Sluice works on the system it was developed on (CachyOS, PipeWire, an Elgato Wave XLR Pro)
+> and has automated tests, but it has had little testing elsewhere: [help test it](docs/TESTING.md). Please report
+> problems: run `sluice --report` and open an [issue](https://github.com/Matt-B-007/Sluice/issues) with the file. The newest version is on the
 > [releases page](https://github.com/Matt-B-007/Sluice/releases).
 >
 > **Questions, chat or a problem you are not sure is a bug?** Join the [Discord server](https://discord.gg/awDvJ5Vj2S)
@@ -58,152 +60,38 @@ The On Air panel (the On Air button in the top bar, Ctrl+Shift+O, or a middle-cl
 ![On Air panel](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.15.0-beta.11
-- **OBS's own sound has a real Broadcast dial**: on the channel that carries what OBS plays, the dial moves all of OBS's
-  own sound sources together in OBS, keeping their balance. Mute mutes them all; Sources still opens each one's fader.
-- **A clearer voice chain**: an arc on each effect shows how hard it works, your voice flows through the chain as a band
-  in your mic's colour, and IN and OUT meters show what the chain does to it.
-- **The mix's name sits under each dial**, so the percent and dB are larger and "Broadcast" no longer runs into them.
-- **Channel tiles show the app's own icon** (Discord on Chat) when one app owns the channel, and an icon for the
-  channel's kind otherwise. All of it works the same in the Console and Clean looks.
+## What's new in 0.15.0-beta.13
+- **A De-esser**: a new built-in effect that tames harsh "s" and "sh" sounds. Add it from the Effects window; it runs
+  after the EQ and before the Compressor, and its arc in the voice chain lights on each "s".
+- **AI noise removal**: the Noise Reducer has a *Kind*: Standard, or **AI**, a small neural network that also follows
+  noise that changes (a keyboard, a dog, a fan speeding up). It adds 10 ms of delay.
+- **VST3 plugins are no longer loaded.** Sluice runs only its own effects, all in its audio engine. A plugin you had on a
+  channel is taken off, named once under *Needs a look*, and kept in the settings file.
+- **Smaller install**: pedalboard is no longer needed to run Sluice.
+- **Not in this version**: the move of Sluice's inner workings to a Rust service, planned for it, is not done yet.
 
-### In beta.10
+### In beta.12
+The first step toward 1.0 (see [docs/ROAD-TO-1.0.md](docs/ROAD-TO-1.0.md)):
 
-- **Sluice connects to OBS** through OBS's own WebSocket server (turn it on once in OBS: *Tools › WebSocket Server
-  Settings*). OBS's sound sources appear in Sluice with their faders, a new one is set so that you hear it, the top bar
-  says when you are live, and Sluice can add the channels OBS does not record.
-- **Fixed** from a beta.9 report: two whole rows of cards at 1680×860; a false "OBS is in Broadcast"; Hear my stream with
-  OBS recording channels one by one; the On Air panel from the tray's menu; Steam games without a name.
-- **Mute buttons** are filled when muted, with a line through the icon: blue for you, red for your stream.
-- **Shortcuts from anywhere**: Meta+Shift+O (On Air panel) and Meta+Shift+M (mute my microphone), set in KDE's shortcut
-  settings.
-- **Update in one click**: the update pill beside the version downloads the new version with its progress, then says
-  Restart to update (right-click for what's new or to skip it). Sluice looks every hour, and the tray icon gets a blue dot.
+- **An Arch package.** Sluice can be installed from the AUR like any other app (see *Install*); it updates with the rest of
+  your system.
+- **This page is shorter**: it says what Sluice is, how to install it and how to use it. Each version's changes are in
+  [CHANGELOG.md](CHANGELOG.md). New screenshots of both looks.
+- **Help test it**: [docs/TESTING.md](docs/TESTING.md) says what to try on your computer and how to send a report.
+  Reports from other distributions and desktops are what 1.0 needs most.
+- Small things: the voice chain's IN meter turns amber at −3 dB (it did at −6, an ordinary speaking level).
 
-### In beta.9
-
-- **A second look, Clean** (*Settings › Appearance › Look*, or on the welcome screen): rounded panels, plain type and round
-  mute buttons, shown at once. It can be **glass**: frosted panels over a quiet background (Aurora, Midnight, Graphite or
-  your own picture), from 0 to 100%. The Console look is still there, and still the default.
-- **Hear OBS's music and sounds**: the OBS card in *Set up your apps* says how (Monitor and Output), with live checks.
-  OBS's own sound gets a channel that is muted in Broadcast, so your stream never gets it twice.
-- **Fixed**: the empty box under Stream; a muted Listen that looked switched on (it is calm now; only a mute that leaves
-  your stream is red); Chat's card, whose pink-red outline looked like an alarm.
-
-![The Clean look with glass](docs/clean.png)
-
-### In beta.8
-
-- **The On Air panel opens from the window**: an **On Air** button in the top bar, *Window › On Air panel* and Ctrl+Shift+O.
-  The tray icon is there whenever your desktop has a tray, and a middle-click on it opens the panel (KDE sends no
-  double-click).
-- **Nothing jumps**: muting your mic, a crackle or a warning no longer moves the top row or the top bar.
-- **"Hear my stream"** is the one name for it everywhere, and the On Air panel matches the main window.
-- **The report reads each microphone input on its own** (an input that carries data no longer spoils the rest), and
-  Audio health reads your devices' sample rates.
-
-### In beta.7
-
-- **Headphones and Stream always fit**: the blocks get smaller in a short window, down to the smallest one.
-- **Report a problem opens at once** and gathers the details in the background; the report has Audio health and Needs a
-  look, and reads multi-input microphones right.
-- **Calmer colours**: only a mute that takes something off your stream is red. Dials keep their text readable at every
-  text size, and the limiter light waits for the limiter.
-
-### In beta.6
-
-From a UX review: the same look, easier to use.
-
-- **Dials show the percent big and the dB small**, and a ring that looks half full is 50%. The bright mark is 100%; the
-  boost past it shows in amber.
-- **Headphones and Stream** replace Master out: where each goes at the top, a light under each dial (level OK, limiting
-  peaks, too loud), and a muted stream you cannot miss.
-- **Audio health** takes the Output panel's place: the delay, the quality and the crackles in plain words, the last 10
-  minutes, and a one-tap fix when the sound crackles.
-- **"Needs a look"** in the top bar: every warning, short, with its fix button, and the changes Sluice made, with Undo.
-- **A welcome screen** with three questions, and **one question** in Settings › General: how should Sluice run?
-- **Drag an app** onto another card to move it. Mute buttons turn red. Readable text everywhere, and a **Text size**
-  setting.
-- **OBS's sources come back** after Sluice restarts.
-
-### In beta.5
-
-- **Screen-share sound is left alone**: an app another program routed (Chrome into Discord's screen share, say) stays there.
-- **The report's microphone levels are right** on PipeWire 1.6 (they read "nan dB", then "771 dB").
-- **No early "OBS doesn't record" warning** while OBS reconnects after Sluice restarts.
-
-### In beta.4
-
-- **Set up your apps is a card per app**: what needs a look first (each with a button that fixes it or shows how), then
-  Discord, OBS, games and browsers, and other calls, each with numbered steps in the app's own words, a checklist that ticks
-  itself, and its switch. OBS shows the steps for the way you use it, with a live list of your channels for a source per
-  channel.
-- **A warning when OBS doesn't record a channel** that something plays on (a channel added after OBS was set up).
-- **Fixed**: Chrome updated while running stayed on Desktop; reports showed "nan dB" for the microphone inputs and 0.0us in
-  the pw-top table; the start-up time after starting in the tray.
-- **The logo has no dark square** in the taskbar and the window's corner.
-
-### In beta.3
-
-From a beta tester's reports: setting up should be as simple as Elgato's, with no clicking from button to button.
-
-- **Apps set themselves up.** Leave your apps on *Default*. OBS's Desktop Audio now gets all your channels except your mic
-  (with Mic/Aux on Sluice: Mic, the stream has everything once), and a voice app that uses your microphone directly is
-  switched to Sluice: Mic, with **Undo** beside the note. Both can be turned off.
-- **Settings › Set up your apps** (it was Streaming) shows each app with a tick, or a warning and what to do, plus short steps
-  for OBS with a source per channel. Warnings have a **How to fix** button that opens it.
-- **New warnings**: OBS recording *Sluice: OBS* (its own monitoring: it hears itself), and OBS recording Desktop only.
-- **Channel devices end in "for OBS"** (Sluice: Game for OBS), so Discord's microphone list makes clear which one is yours:
-  Sluice: Mic.
-- **A click on the tray icon opens the window** (the On Air panel is a double-click, or a setting), and **minimizing goes to the
-  taskbar** like any app unless you choose the tray.
-- **The version is on screen**: beside the name in the top bar (click it for what's new) and at the top of Settings › Updates.
-- **File, Settings and ?** sit in boxes with icons, and the File and Help menus have the Settings window's look.
-- **Bug reports** list each channel's apps and levels even without your settings, and how loud each input of your
-  microphone's sound card is, so a mic on the wrong input pair shows at once.
-- Fixed: the report and What's new windows were kept in memory after closing (a few MB each time), and the start-up times
-  were wrong after the audio engine was put in.
-
-What beta.2 fixed: on a setup with a loopback device (such as the Elgato Wave XLR's "Stereo" output), beta.1 moved on a setup with a loopback device (such as the Elgato Wave XLR's "Stereo" output), beta.1 moved
-the loopback itself onto Sluice: Desktop and nothing was heard. Loopbacks and filters are now left alone.
-
-What beta.1 brought:
-
-
-The big rework, as a test version (the Beta channel only). **Sluice now talks to PipeWire itself**, with its own engine:
-no JACK library, no PulseAudio modules and no pw-link any more.
-
-- **New device names, all starting with "Sluice:".** Sluice: Desktop is your default output and Sluice: Mic your default
-  microphone while Sluice runs, so every app goes through Sluice. In OBS, Sluice: Broadcast is your stream mix and every
-  channel has its own device (Sluice: Game, Sluice: Chat); renaming a channel renames its device at once. OBS scenes made
-  with 0.14 keep working.
-- **Chrome and Discord no longer go silent.** WirePlumber's memory of where each app played is switched off while Sluice runs
-  (and put back when it quits), and apps start on Sluice: Desktop, where they can always be heard.
-- **One check for doubled audio** replaces the old warnings: if OBS records Sluice: Broadcast and also a part of it again, a
-  warning in the top bar says what to turn off. Channel cards show an **OBS** badge while OBS records their device, and the
-  Output panel says what OBS records.
-- **File, Settings and Help** sit together at the top left. Settings has seven sections, with a new **Streaming** page that
-  lists what OBS can record. **The audio buffer changes at once**, no restart.
-- **The tray icon always opens something**: the On Air panel (or the window: Settings › General). The panel can be dragged,
-  opens where you left it, can be pinned, and has your accent colour round it, as do the desktop widgets.
-- **"Before Sluice can start"**: when something Sluice needs is missing, the window says what and how to install it, instead
-  of quietly starting in demo mode.
-- **The engine comes ready-built** in the release zip (x86_64): installing needs no Rust or clang.
-- Retired: the Recording mix, the recording-device switches, the "Play to" switch, "Playing now" in the top bar, and VST3
-  plugins in the Effects window for this beta (one already on a channel keeps working).
-
-The full list, and every earlier version, is in [CHANGELOG.md](CHANGELOG.md) (also under *Help (?) › What's new*).
+Everything before: [CHANGELOG.md](CHANGELOG.md).
 
 ## Status: please read
 
-Sluice is in beta: every 0.x version is. The mixing engine, effects, routing, the PipeWire connection and the interface are
-covered by more than 1,100 automated tests, run on Python 3.10 to 3.14, and the interface is screenshotted
-for this page. 0.15.0-beta.1 is the first version with Sluice's own PipeWire connection: it has been run against a real
-PipeWire 1.0 and WirePlumber 0.4 in testing, and is now being tried on CachyOS (PipeWire 1.6, WirePlumber 0.5). Until it
-has been confirmed there, treat it as a test version; Settings › Updates › Go back returns to 0.14.0-beta.5 in one click.
-Not yet confirmed on real hardware: controller support, recording devices for channels other than Mic, and every
-distribution other than Arch. If something does not work, use **Help (?) › Report a problem** (or
-`sluice --report`) and send the file: see *Logs and bug reports* below.
+Sluice is in beta, on its way to 1.0 ([what is left](docs/ROAD-TO-1.0.md)). The mixing engine, effects, routing, the PipeWire
+connection and the interface are covered by about 1,280 automated tests, run on Python 3.10 to 3.14, and both looks are
+checked at three window sizes. Day to day it is used on CachyOS with KDE on Wayland (PipeWire 1.6, WirePlumber 0.5).
+**Not yet confirmed elsewhere**: other distributions, GNOME, X11, controllers, and recording devices on channels other than
+Mic. If you can try one of those, [docs/TESTING.md](docs/TESTING.md) says how. If something does not work, use
+**Help (?) › Report a problem** (or `sluice --report`) and send the file: see *Logs and bug reports* below.
+Settings › Updates › Go back returns to the version before in one click.
 
 ## Install
 
@@ -213,7 +101,18 @@ Python 3.10 or newer. Most current distributions qualify. It does **not** work o
 zip carries Sluice's audio engine ready-built for x86_64; on another CPU, `install.sh` builds it, which needs Rust, clang and
 PipeWire's development files (it says which packages).
 
-### The easiest way: one command
+### On Arch, CachyOS, EndeavourOS or Manjaro: from the AUR
+
+```bash
+yay -S sluice        # or: paru -S sluice
+```
+
+The package builds Sluice's audio engine on your computer, puts Sluice in your applications menu and installs what it
+needs from Arch's own repositories. It is updated with the rest of your system (`yay -Syu`); Sluice's own updater says so
+and leaves it to your package manager. (Settings stay in `~/.config/sluice` either way. If you used `install.sh` before,
+uninstall that copy first (*Settings › Help & about › Uninstall*), so there is one Sluice.)
+
+### The easiest way on any distribution: one command
 
 Open a terminal and paste this line:
 
@@ -302,7 +201,7 @@ python -m venv .venv && source .venv/bin/activate && pip install -e . && python 
 sluice --diagnose && sluice --demo && sluice
 ```
 
-- The Python packages (PySide6, pedalboard, numpy) have wheels for recent Python versions on x86_64;
+- The Python packages (PySide6, numpy) have wheels for recent Python versions on x86_64;
   a brand-new Python can lag (check with `python --version` if `pip install` complains).
 - `pipewire-jack` and `libpulse` are no longer needed by Sluice (0.15.0); keep them if other programs use them.
 
@@ -633,7 +532,7 @@ hear it. To silence an app in the mix instead, keep it on its channel and mute t
 | File | Contents |
 |---|---|
 | `~/.local/state/sluice/sluice.log` | startup, devices found, connections made, apps moved, warnings and errors. Rotates at 512 KB and keeps 3 old copies. |
-| `~/.local/state/sluice/crash.log` | a Python traceback if Sluice itself crashes natively, for example inside a VST3 plugin. Each run adds a dated line, so a trace belongs to the session above it. |
+| `~/.local/state/sluice/crash.log` | a Python traceback if Sluice itself crashes natively. Each run adds a dated line, so a trace belongs to the session above it. |
 | `~/.local/state/sluice/running` | exists while Sluice runs; if it is still there at the next start, the last run did not end normally and Sluice logs a warning |
 
 Normal runs log the important events. `sluice --debug` also logs every connection and command, and prints them in
@@ -743,17 +642,23 @@ Built-in effects always run in this order, which is the usual order for a voice,
    says the clap was not clear instead of guessing (the clap has to stand at least 35 dB above the room's noise).
 4. **Noise Reducer** (up to 12 dB): follows the steady part of the room's noise (fan, air conditioner, road hiss) and turns
    it down, also while you talk. It learns the noise from the quietest moments of the last second or two, so it
-   needs a few seconds after it starts. It cannot tell a TV or other people talking from you.
+   needs a few seconds after it starts. It cannot tell a TV or other people talking from you. Its **Kind** can be set to
+   **AI** (new in 0.15.0-beta.13): a small neural network (RNNoise) that also follows noise that changes, such as a
+   keyboard, a dog or a fan speeding up. AI adds 10 ms of delay and works at 48 kHz; at another rate Sluice uses Standard
+   and says so. On pure hiss with nothing else, Standard can do better: try both.
 5. **Noise Gate** (threshold -40 dB, depth 24 dB, attack 2 ms, hold 120 ms, release 150 ms): quiets the room between
    words. It listens to both channels together, opens at the threshold and closes only 4 dB below it (so a voice hovering
    near the threshold does not make it flutter), stays open for the hold time after you stop (so word endings are not
    cut), then turns the room down by the depth.
 6. **3-Band EQ**: a small cut around 250 Hz (the "boom" an echoing room adds), a slight cut below 120 Hz and a
    little air above 10 kHz.
-7. **Compressor** (3:1, threshold -18 dB, attack 10 ms, release 100 ms, a 6 dB soft knee): takes a few dB off the loud
+7. **De-esser** (new in 0.15.0-beta.13; up to 6 dB; not in the starting chain, add it from *Add*): tames harsh "s" and
+   "sh" sounds. When the top of your voice (above 5 kHz) jumps out over the rest, only that top is turned down, for as long
+   as the sound lasts; vowels pass untouched.
+8. **Compressor** (3:1, threshold -18 dB, attack 10 ms, release 100 ms, a 6 dB soft knee): takes a few dB off the loud
    parts so you stay even; 2 dB of makeup gain brings the level back up. Left and right are turned down together, so a
    sound stays where it was between them.
-8. **Limiter** (ceiling -2 dB): catches the occasional shout. Nothing gets past the ceiling, and it adds no gain of its
+9. **Limiter** (ceiling -2 dB): catches the occasional shout. Nothing gets past the ceiling, and it adds no gain of its
    own. Each mix's own limiter sits at -1 dB, so a voice that was limited here is not limited a second time.
 
 The gate, the compressor and the limiter are one Python implementation used with or without the Rust engine (0.12.0), so
@@ -782,7 +687,7 @@ the gate sees it. In the simulated rooms a gentler compressor (2:1, no makeup) l
 noise and a harder one (4:1) made no difference, so the compressor stays as it was; the EQ was set by ear for how a
 voice sounds in an echoing room, not measured. Every value can be changed, and every effect can be bypassed or removed.
 A new install puts this chain on the Mic channel, set to *Room: Normal* and *Voice style: Natural* (below). Settings
-you already have are kept when you update. VST3 plugins can be moved up and down with the arrows and are never reordered.
+you already have are kept when you update.
 
 **Room and Voice style.** The left side of the Effects window has two rows of choices. *Room* is about the space around
 you and only sets the two reducers: **Quiet** (both off, no extra delay), **Normal** (the values above), **Noisy** (echo
@@ -845,8 +750,10 @@ moment.
 
 ## VST3 plugins
 
-VST3 plugins are not offered in 0.15.0-beta.1: the Effects window's *Add* lists the built-in effects only, while Sluice's own
-engine learns to host plugins. A plugin already on a channel from 0.14 still loads and runs (with pedalboard, as before).
+Sluice no longer loads VST3 plugins (0.15.0-beta.13). Its own effects run in its audio engine without Python; a plugin
+needed Python for every block of sound, and one that crashed took your audio with it. A plugin that was on a channel is
+taken off, named once under *Needs a look*, and its saved settings stay in Sluice's settings file (going back a version
+brings it back). To use plugins with Sluice, run them in a plugin host such as Carla and put that program on a channel.
 
 ## How it works
 
@@ -948,10 +855,12 @@ release are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md); the audio engine is i
 
 ## Roadmap
 
-A gate and reducers that keep adjusting themselves while you play (today *Measure my room* is a one-time
-measurement), a global mute key inside Sluice itself (through the desktop's global-shortcuts portal), VST3 plugins in Sluice's
-own engine, per-app volume inside a channel,
-a de-esser, auto-assigning apps by rules, and an AUR package (so it installs like any other app).
+**1.0**: testing on more computers, then a release candidate with no new features; what is left is in
+[docs/ROAD-TO-1.0.md](docs/ROAD-TO-1.0.md).
+
+**After 1.0**: a gate and reducers that keep adjusting themselves while you play (today *Measure my room* is a one-time
+measurement), a global mute key inside Sluice itself (through the desktop's global-shortcuts portal), per-app volume inside a
+channel, and auto-assigning apps by rules.
 
 ## Name
 
@@ -961,12 +870,13 @@ virtual devices now start with `Sluice` and `sluice_`, so choose **Sluice: Broad
 
 ## License and notices
 
-GPL-3.0-or-later. See `LICENSE`. pedalboard is GPLv3 as well, which is why Sluice uses the same license.
+GPL-3.0-or-later. See `LICENSE`. The audio engine includes nnnoiseless (the Noise Reducer's AI kind; BSD 3-Clause): see
+[docs/THIRD-PARTY.md](docs/THIRD-PARTY.md).
 
 The S in the logo is the letter from the font [Inter](https://rsms.me/inter/) Bold, converted to a shape. Inter is licensed under the SIL Open Font License 1.1, which allows this.
 
 Sluice is an independent project. It is written from scratch, contains no code or artwork from other mixer
 applications, and is not affiliated with or endorsed by any other audio-software vendor.
 
-VST is a registered trademark of Steinberg Media Technologies GmbH. It is used here only to say which
-plugin format Sluice can load. PipeWire, JACK, PulseAudio and other names belong to their respective projects.
+VST is a registered trademark of Steinberg Media Technologies GmbH. It is used here only to name the plugin format
+Sluice loaded before 0.15.0-beta.13. PipeWire, JACK, PulseAudio and other names belong to their respective projects.

@@ -22,7 +22,7 @@ from typing import Callable, Optional
 
 log = logging.getLogger("sluice.engine")
 
-ENGINE_VERSION = "0.15.0"  # the engine in this Sluice (rust/sluice_dsp/Cargo.toml); spectral.RUST_EXPECTED says the same
+ENGINE_VERSION = "0.16.0"  # the engine in this Sluice (rust/sluice_dsp/Cargo.toml); spectral.RUST_EXPECTED says the same
 NEEDS = "PwEngine"  # what an engine must have for this Sluice (0.15.0: its own PipeWire connection)
 
 

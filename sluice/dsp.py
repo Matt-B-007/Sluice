@@ -22,7 +22,7 @@ from typing import Callable, Iterable, Optional
 
 import numpy as np
 
-from .effects import Chain, JointStage, NativeRun, Stage, Tap, toolbox
+from .effects import Chain, JointStage, NativeRun, Stage, Tap, can_build, toolbox
 
 log = logging.getLogger(__name__)
 
@@ -230,7 +230,7 @@ class Graph:
             elif isinstance(part, Stage):
                 items.append(part.ensure(self.sample_rate))
             else:
-                return None  # a pedalboard plugin (VST3 or one with no Rust twin)
+                return None  # a pedalboard plugin (only with the Rust effects switched off)
         return items
 
     def _sync_native(self) -> None:
@@ -260,7 +260,7 @@ class Graph:
                 elif channel.capture is not None:
                     reason = reason or "Measure my room is listening"
                 elif not known[1]:
-                    reason = reason or f"'{cid}' has an effect that needs Python (a VST3 plugin, say)"
+                    reason = reason or f"'{cid}' has an effect that runs in Python"
             for cid in [c for c in self._native_boards if c not in self.channels]:
                 del self._native_boards[cid]
             for mid, mix in self.mixes.items():
@@ -378,7 +378,7 @@ class Graph:
             items.extend(instance.items)
             if instance is channel.tap_target and instance.items:
                 span = (start, len(items))
-        if not items or not self._pb:
+        if not items or not can_build():  # (0.15.0-beta.13: the Rust effects alone will do; pedalboard is not needed)
             channel.board = None
             return
         tap = (span[0], span[1], channel.tap) if span and channel.tap is not None else None

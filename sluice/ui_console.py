@@ -790,6 +790,7 @@ SHORT_NAMES = {  # 0.15.0-beta.6: for a narrow voice-chain module, in place of c
     "NOISE GATE": "GATE",
     "HIGH-PASS": "HPF",
     "3-BAND EQ": "EQ",
+    "DE-ESSER": "DE-ESS",
 }
 
 
@@ -800,6 +801,7 @@ CLEAN_SHORT_NAMES = {  # 0.15.0-beta.9: the same, as the Clean look writes them
     "NOISE GATE": "Gate",
     "HIGH-PASS": "HPF",
     "3-BAND EQ": "EQ",
+    "DE-ESSER": "De-ess",
 }
 
 
@@ -1015,6 +1017,7 @@ class ChainModule(QPushButton):
         self.taken = 0.0
         self.muted = False
         self.tint = hud.LIVE  # the microphone channel's colour
+        self.activity = None  # 0.15.0-beta.13: reads how many dB the live effect is taking off now (0 or negative)
         self.setMinimumWidth(MODULE_W)
         self.setFixedHeight(86)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -1052,6 +1055,10 @@ class ChainModule(QPushButton):
         self.level = mic_db
         self.muted = muted
         self.work, self.taken, self.value, self.short = effect_state(self.effect, self.param, mic_db)
+        if self.effect.type == "deesser" and not self.effect.bypass and self.activity is not None:
+            # 0.15.0-beta.13: the de-esser's arc is what it is taking off right now (it lights on an "s"), read from the effect
+            cut = -min(0.0, float(self.activity()))
+            self.work = min(1.0, cut / max(1.0, self.param("reduction_db", 6)))
         if not hud.CLEAN:
             self.value, self.short = self.value.upper(), self.short.upper()
         shown = (self.value, round(mic_db), round(self.work, 2), muted)
@@ -1125,6 +1132,9 @@ class ChainModule(QPushButton):
             if p.fontMetrics().horizontalAdvance(name) > room.width():  # the short names audio people use
                 name = SHORT_NAMES.get(name, name)
         p.setPen(QColor(hud.TEXT if on else hud.DIM))
+        if p.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, int(room.width())) != name:
+            # 0.15.0-beta.13: it would be cut off after all ("Compress…" with eight modules): the short name
+            name = (CLEAN_SHORT_NAMES if hud.CLEAN else SHORT_NAMES).get(self.effect.name.upper(), name)
         name = p.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, int(room.width()))
         p.drawText(room, int(Qt.AlignmentFlag.AlignCenter), name)
         # the value
@@ -1163,6 +1173,12 @@ def effect_state(effect, param, level_db: float) -> tuple:
         low, mid, high = param("low_db", -2), param("mid_db", -4), param("high_db", 1)
         low_t, high_t = f"{low:+.0f}".replace("-", "−"), f"{high:+.0f}".replace("-", "−")
         return min(1.0, (abs(low) + abs(mid) + abs(high)) / 18.0), 0.0, f"Low {low_t} · High {high_t}", f"{low_t} / {high_t}"
+    if kind == "deesser":  # 0.15.0-beta.13: it works on an "s" only; its arc shows the most it would take off
+        amount = param("reduction_db", 6)
+        text = f"−{amount:.0f} dB"
+        return 0.0, 0.0, f"S {text}", text
+    if kind == "noise_reducer" and param("ai", 0) >= 0.5:
+        return 0.4, 0.5, "AI", "AI"
     return 0.4, 0.5, "On", "On"  # the reducers and anything else: working all the time
 
 
@@ -1201,7 +1217,7 @@ class ChainMeter(QWidget):
             fill = QRectF(
                 bar.left(), bar.bottom() - bar.height() * min(1.0, self.frac), bar.width(), bar.height() * min(1.0, self.frac)
             )
-            color = hud.MUTE if self.db > -0.5 else hud.WARN if self.db > -6.0 else self.tint
+            color = hud.MUTE if self.db > -0.5 else hud.WARN if self.db > -3.0 else self.tint  # (speech sits around -12 to -6)
             p.setBrush(QColor(color))
             p.drawRoundedRect(fill, 4, 4)
         p.setFont(hud.mono_font(10, 500))
@@ -1408,6 +1424,7 @@ class YouBand(QWidget):
         for i, effect in enumerate(shown, 1):  # (0.15.0-beta.11: no "›" between them: the band shows the way)
             module = ChainModule(i, effect)
             module.tint = tint
+            module.activity = partial(self._effect_activity, effect.id)
             module.clicked.connect(lambda _c=False: self.view.open_effects(self._mic_strip()))
             self.modules_row.addWidget(module, 1)
             module.update_live(getattr(self, "_last_db", -90.0))  # (0.15.0-beta.8: a rebuilt module shows its value at once)
@@ -1618,6 +1635,11 @@ class YouBand(QWidget):
         self.stage.inn.set_level(shown[0], -90.0 if muted else in_db)
         self.stage.out.set_level(shown[-1], -90.0 if muted else out_db)
         self.stage.update()
+
+    def _effect_activity(self, effect_id: str) -> float:
+        instance = self.window_.engine.effect_instance(effect_id)
+        stage = getattr(instance, "stage", None)
+        return float(stage.activity_db) if stage is not None else 0.0
 
     def _mic_id(self) -> str:
         strip = self._mic_strip()

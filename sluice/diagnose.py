@@ -98,6 +98,8 @@ def _launcher() -> tuple:
     from . import launcher
 
     if not launcher.is_installed():
+        if launcher.system_entry() is not None:  # 0.15.0-beta.12: the system package's own entry
+            return True, f"in the applications menu (installed with Sluice's package: {launcher.system_entry()})"
         return True, "not in the applications menu (add it with: sluice --install-desktop)"
     problem = launcher.launcher_problem()
     if problem:
