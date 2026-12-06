@@ -287,6 +287,9 @@ def test_a_wrong_password_a_server_that_is_off_and_turning_it_off(win, obs, qapp
 
 
 def test_the_obs_channels_card_shows_obs_sources_in_place_of_a_dial(win, obs, qapp, tmp_path):
+    """beta.10 showed a panel here ("2 IN OBS" and a Sources button). 0.15.0-beta.11 (the user's choice, "A") puts a real
+    Broadcast dial there instead, that moves OBS's own faders: its own test is in test_015_beta11. This one keeps what is
+    the same: OBS's controls in place of Sluice's Broadcast dial, the card's size, Sources, and no alarm."""
     engine = win.engine
     engine.system.streams.append(Stream(9, "obs", "OBS", engine.system.sinks[0].name))
     engine.apply_rules(1.0)
@@ -295,14 +298,15 @@ def test_the_obs_channels_card_shows_obs_sources_in_place_of_a_dial(win, obs, qa
     _settle(qapp)
     card = next(c for c in win.console.cards if c.channel.label == "OBS")
     other = next(c for c in win.console.cards if c.channel.id == "game")
-    assert card.obs_panel.isVisibleTo(win) and not card.dials[STREAM].isVisibleTo(win) and not card.mutes[STREAM].isVisibleTo(win)
+    controls = card.obs_broadcast
+    assert controls.dial.isVisibleTo(win) and not card.dials[STREAM].isVisibleTo(win) and not card.mutes[STREAM].isVisibleTo(win)
     assert card.dials[MONITOR].isVisibleTo(win)  # how loud you hear it stays a dial
-    assert not other.obs_panel.isVisibleTo(win) and other.dials[STREAM].isVisibleTo(win)
+    assert not other.obs_broadcast.dial.isVisibleTo(win) and other.dials[STREAM].isVisibleTo(win)
     assert card.height() == other.height()  # (the card keeps its size)
-    assert card.obs_panel.big.text() == "SET IN OBS" and card.obs_panel.button.text().upper() == "CONNECT"
+    assert controls.dial.placeholder == "SET IN OBS" and controls.sources.text().upper() == "CONNECT"
     _connect(win, obs, qapp, tmp_path)
-    assert _wait(qapp, lambda: card.obs_panel.big.text() == "2 IN OBS")
-    card.obs_panel.button.click()
+    assert _wait(qapp, lambda: controls.dial.placeholder == "" and controls.sources.text().upper() == "SOURCES")
+    controls.sources.click()
     assert win.obs_sources_dialog is not None and win.obs_sources_dialog.isVisible()
     win.obs_sources_dialog.close()
     # with OBS recording channels one by one, the OBS channel in Broadcast is no alarm (a beta.9 report)

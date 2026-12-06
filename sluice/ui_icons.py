@@ -569,6 +569,19 @@ def guess_icon(name: str) -> str:
     return ""
 
 
+def app_image(spec: str, label: str, key: str = ""):
+    """An app's or game's own picture (a QImage), or None when none is known. 0.12.2: with no picture given, the app is looked
+    up by its name, so it shows its real icon. (0.15.0-beta.11: apart from app_pixmap, for a channel's tile.)"""
+    image = _source_image(spec) if spec else None
+    if image is None:
+        for name in (key.split(":")[-1] if key else "", label):
+            guessed = guess_icon(name)
+            image = _source_image(guessed) if guessed else None
+            if image is not None:
+                break
+    return image
+
+
 def app_pixmap(spec: str, label: str, size: int = 20, ratio: float = 1.0, key: str = "") -> QPixmap:
     """A square picture of an app or game, ``size`` points wide, sharp at ``ratio``. When no picture is known: a rounded square
     with the first letter of the name, in a colour chosen from the name so it is always the same one."""
@@ -585,13 +598,7 @@ def app_pixmap(spec: str, label: str, size: int = 20, ratio: float = 1.0, key: s
     clip = QPainterPath()
     clip.addRoundedRect(QRectF(0, 0, size, size), size * 0.24, size * 0.24)
     p.setClipPath(clip)
-    image = _source_image(spec)
-    if image is None:  # 0.12.2: no picture given: look the app up by its name, so a chip shows its real icon, not a letter
-        for name in (key.split(":")[-1] if key else "", label):
-            guessed = guess_icon(name)
-            image = _source_image(guessed) if guessed else None
-            if image is not None:
-                break
+    image = app_image(spec, label, key)
     if image is not None:
         side = min(image.width(), image.height())
         square = image.copy((image.width() - side) // 2, (image.height() - side) // 2, side, side)

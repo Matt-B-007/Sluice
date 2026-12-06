@@ -75,6 +75,10 @@ class Dial(QWidget):
         self._base = None  # the parts that only change with the size, colour or state, drawn once (see _base_layer)
         self.mute_color = hud.MUTE  # 0.15.0-beta.7: a Listen dial mutes in grey (only what leaves your stream is red)
         self.caption_optional = False  # 0.15.0-beta.7: leave the mix's name out when it does not fit (Master's small dials)
+        # 0.15.0-beta.11: a channel card writes the mix's name under the dial ("BROADCAST" ran into the percent inside the
+        # ring); the room it leaves goes to a larger percent and dB. Master and the desktop widgets keep it inside.
+        self.caption_inside = True
+        self.placeholder = ""  # 0.15.0-beta.11: words shown in place of the level while the dial cannot be used ("SET IN OBS")
         self._base_key = None
         self.setFixedSize(size, size)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -261,7 +265,17 @@ class Dial(QWidget):
         """The scale, the unlit segments and the scale's two ends: a picture redrawn only when the dial's size, colour or state
         changes (0.14.0: the meters repaint many times a second; this keeps each repaint cheap)."""
         ratio = self.devicePixelRatioF()
-        key = (self.width(), self.height(), ratio, color, self.muted, self.stereo, hud.reduce(), self.caption, self.big)
+        key = (
+            self.width(),
+            self.height(),
+            ratio,
+            color,
+            self.muted,
+            self.stereo,
+            hud.reduce(),
+            self.caption if self.caption_inside else "",
+            self.big,
+        )
         if self._base is not None and self._base_key == key:
             return self._base
         pixmap = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
@@ -308,7 +322,7 @@ class Dial(QWidget):
             pixels -= 0.5
             font = hud.hud_font(pixels, 600, 2)
         fits = QFontMetricsF(font).horizontalAdvance(caption) <= room
-        if not fits and self.caption_optional:  # 0.15.0-beta.7: a small Master dial: its block's title names the mix
+        if (not fits and self.caption_optional) or not self.caption_inside:  # (0.15.0-beta.7: a small Master dial)
             caption = ""
         p.setFont(font)
         p.setPen(QColor(color))
@@ -395,7 +409,7 @@ class Dial(QWidget):
         side = min(self.width(), self.height())
         k = side / 120.0
         c = QPointF(self.width() / 2, self.height() / 2)
-        color = self.mute_color if self.muted else self.color
+        color = hud.EDGE_HI if self.placeholder else self.mute_color if self.muted else self.color
         reduce = hud.reduce()
         p.drawPixmap(0, 0, self._base_layer(k, c, color))
         rings = [(47, 52, self.live), (39.5, 44.5, self.live2)] if self.stereo else [(43, 51, self.live)]
@@ -430,30 +444,99 @@ class Dial(QWidget):
             p.drawLine(QPointF(0, -34.5 * k), QPointF(0, -31.5 * k))
             p.rotate(90)
         p.restore()
+        if self.placeholder:
+            p.setFont(hud.hud_font(max(10.0, 9 * k), 700, 4))
+            p.setPen(QColor(hud.DIM))
+            p.drawText(
+                QRectF(c.x() - 34 * k, c.y() - 14 * k, 68 * k, 28 * k),
+                int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap),
+                self.placeholder,
+            )
+            p.end()
+            return
         if self.style_letter == "L":
             readouts.draw_rain_field(p, c, 30 * k, self.state, self.color)
         p.drawPixmap(0, 0, self._set_layer(k, c, color))
         # the centre: the mix, the value, the unit and the readout
         big, unit = hud.level_parts(self.db)
         text = "MUTED" if self.muted else big
-        size = (13 if self.muted else 20 if not self.big else 23) * k
+        number, unit_box, readout_box = self.centre_boxes(k, c)
+        if self.muted:
+            size = 13 * k
+        elif self.caption_inside:
+            size = (23 if self.big else 20) * k
+        else:
+            size = self.number_size(k)
         p.setFont(hud.mono_font(size, 600))
         if not reduce and not self.muted:
             p.setPen(hud.qcolor(color, 0.35))
-            p.drawText(QRectF(c.x() - 40 * k, c.y() - 21 * k + 1, 80 * k, 22 * k), int(Qt.AlignmentFlag.AlignCenter), text)
+            p.drawText(number.translated(0, 1), int(Qt.AlignmentFlag.AlignCenter), text)
         p.setPen(QColor((hud.TEXT2 if self.mute_color != hud.MUTE else hud.MUTE_TEXT) if self.muted else hud.TEXT))
-        p.drawText(QRectF(c.x() - 40 * k, c.y() - 21 * k, 80 * k, 22 * k), int(Qt.AlignmentFlag.AlignCenter), text)
-        p.setFont(hud.mono_font(max(UNIT_MIN_PX, 7 * k), 500))  # 0.15.0-beta.6: at least 10 px
+        p.drawText(number, int(Qt.AlignmentFlag.AlignCenter), text)
+        p.setFont(hud.mono_font(self.unit_size(k), 500))  # 0.15.0-beta.6: at least 10 px (beta.11: 11 with the name outside)
         p.setPen(QColor(hud.DIM))
         if not self.muted and unit:
-            p.drawText(QRectF(c.x() - 32 * k, c.y() + 0.5 * k, 64 * k, max(12.0, 8 * k)), int(Qt.AlignmentFlag.AlignCenter), unit)
+            p.drawText(unit_box, int(Qt.AlignmentFlag.AlignCenter), unit)
         if self.style_letter != "L":
-            readouts.draw(p, QRectF(c.x() - 28 * k, c.y() + 10 * k, 56 * k, 17.5 * k), self.style_letter, self.state, self.color)
+            readouts.draw(p, readout_box, self.style_letter, self.state, self.color)
         if self.hasFocus():
             p.setPen(QPen(QColor(hud.TEXT), 1, Qt.PenStyle.DotLine))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawEllipse(c, 60 * k - 1, 60 * k - 1)
         p.end()
+
+
+def centre_boxes(self, k: float, c: QPointF) -> tuple:
+    """Where the Console dial's centre draws the number, the unit line and the readout. 0.15.0-beta.11: with the mix's name
+    under the dial, the number moves up into the room the name had, and everything is larger."""
+    if self.caption_inside:
+        return (
+            QRectF(c.x() - 40 * k, c.y() - 21 * k, 80 * k, 22 * k),
+            QRectF(c.x() - 32 * k, c.y() + 0.5 * k, 64 * k, max(12.0, 8 * k)),
+            QRectF(c.x() - 28 * k, c.y() + 10 * k, 56 * k, 17.5 * k),
+        )
+    unit_h = max(13.0, 11 * k)
+    return (
+        QRectF(c.x() - 40 * k, c.y() - 24 * k, 80 * k, 24 * k),
+        QRectF(c.x() - 32 * k, c.y() + 0.5 * k, 64 * k, unit_h),
+        QRectF(c.x() - 28 * k, c.y() + 0.5 * k + unit_h, 56 * k, 17.5 * k),
+    )
+
+
+NUMBER_ROOM = 34.0  # (in dial units) the radius inside the set arc and its glow, which the number must stay within
+_NUMBER_SIZES: dict = {}
+WIDEST_LEVEL = "158%"  # the widest the number gets ("+12.0" in dB is no wider)
+
+
+def number_size(self, k: float) -> float:
+    """The largest number (at most 23 units, 25 on a big dial) whose widest text stays inside the set arc."""
+    from PySide6.QtGui import QFontMetricsF as _Metrics
+
+    key = (round(k, 4), self.big)
+    if key in _NUMBER_SIZES:  # (worked out once for each dial size: it is asked on every repaint)
+        return _NUMBER_SIZES[key]
+    size = (25 if self.big else 23) * k
+    number = self.centre_boxes(k, QPointF(0, 0))[0]
+    while size > 10:
+        metrics = _Metrics(hud.mono_font(size, 600))
+        half = metrics.horizontalAdvance(WIDEST_LEVEL) / 2
+        top = number.center().y() - metrics.capHeight() / 2  # (centred: the digits' top)
+        if math.hypot(half, top) <= NUMBER_ROOM * k:
+            break
+        size -= 0.5
+    _NUMBER_SIZES[key] = size
+    return size
+
+
+def unit_size(self, k: float) -> float:
+    if self.caption_inside:
+        return max(UNIT_MIN_PX, 7 * k)
+    return max(11.0, 9 * k)
+
+
+Dial.centre_boxes = centre_boxes
+Dial.number_size = number_size
+Dial.unit_size = unit_size
 
 
 def _paint_clean(self) -> None:
@@ -467,6 +550,19 @@ def _paint_clean(self) -> None:
     c = QPointF(self.width() / 2, self.height() / 2)
     color = self.mute_color if self.muted else self.color
     round_cap = Qt.PenCapStyle.RoundCap
+    if self.placeholder:  # 0.15.0-beta.11: the track and the words only
+        r = 48 * k
+        p.setPen(QPen(QColor(hud.SEG_OFF), 6 * k, Qt.PenStyle.SolidLine, round_cap))
+        p.drawArc(QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r), -135 * 16, -270 * 16)
+        p.setFont(hud.text_font(max(11.0, 10 * k), 600))
+        p.setPen(QColor(hud.DIM))
+        p.drawText(
+            QRectF(c.x() - 34 * k, c.y() - 16 * k, 68 * k, 32 * k),
+            int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap),
+            hud.case(self.placeholder),
+        )
+        p.end()
+        return
     solid = Qt.PenStyle.SolidLine
 
     def arc(radius: float, start: float, end: float, pen: QPen) -> None:
@@ -536,15 +632,21 @@ def _paint_clean(self) -> None:
     p.drawEllipse(dot, 5.5 * k, 5.5 * k)
     big, unit = hud.level_parts(self.db)
     centre = int(Qt.AlignmentFlag.AlignCenter)
-    p.setFont(hud.text_font((13 if self.muted else 21 if self.big else 19) * k, 600))
+    # 0.15.0-beta.11: with the mix's name under the dial (a channel card), the number and the dB are larger
+    p.setFont(
+        hud.text_font(
+            (13 if self.muted else (24 if self.big else 22) if not self.caption_inside else 21 if self.big else 19) * k, 600
+        )
+    )
     p.setPen(QColor((hud.TEXT2 if self.mute_color != hud.MUTE else hud.MUTE_TEXT) if self.muted else hud.TEXT))
     p.drawText(QRectF(c.x() - 44 * k, c.y() - 16 * k, 88 * k, 26 * k), centre, "Muted" if self.muted else hud.case(big))
     small = hud.text_font(max(UNIT_MIN_PX, 8.5 * k), 500)
-    p.setFont(small)
+    p.setFont(hud.text_font(max(11.0, 10 * k), 500) if not self.caption_inside else small)
     p.setPen(QColor(hud.DIM))
     if not self.muted and unit:
-        p.drawText(QRectF(c.x() - 40 * k, c.y() + 6 * k, 80 * k, 14 * k), centre, hud.case(unit))
-    caption = self.caption[:1].upper() + self.caption[1:].lower()
+        p.drawText(QRectF(c.x() - 40 * k, c.y() + 6 * k, 80 * k, 16 * k), centre, hud.case(unit))
+    p.setFont(small)
+    caption = self.caption[:1].upper() + self.caption[1:].lower() if self.caption_inside else ""
     room = 62 * k  # (the opening at the bottom of the ring)
     if QFontMetricsF(small).horizontalAdvance(caption) <= room or not self.caption_optional:
         caption = QFontMetricsF(small).elidedText(caption, Qt.TextElideMode.ElideRight, room)

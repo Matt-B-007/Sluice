@@ -138,8 +138,8 @@ class ObsLink(QObject):
         socket = self.socket = QTcpSocket(self)
         socket.connected.connect(self._on_connected)
         socket.readyRead.connect(self._on_ready)
-        socket.disconnected.connect(lambda s=socket: self._on_gone(s))
-        socket.errorOccurred.connect(lambda _e, s=socket: self._on_gone(s))
+        socket.disconnected.connect(lambda s=socket: self._on_gone(s, "OBS closed the connection"))
+        socket.errorOccurred.connect(lambda _e, s=socket: self._on_gone(s, s.errorString()))
         socket.connectToHost("127.0.0.1", settings.port)
         QTimer.singleShot(CONNECT_TIMEOUT_MS, lambda s=socket: self._give_up(s))
 
@@ -151,10 +151,12 @@ class ObsLink(QObject):
         if self.socket is not None:
             self.socket.write(obs_ws.handshake("127.0.0.1", self._port, self._key))
 
-    def _on_gone(self, socket) -> None:
+    def _on_gone(self, socket, why: str = "") -> None:
         if socket is not self.socket:
             return
         was = self.state.status
+        if was == obs_ws.CONNECTED:  # 0.15.0-beta.11: say why a working connection ended (the report showed only "Connected")
+            self._note(f"Lost the connection to OBS: {why or 'no reason given'}")
         self._drop(obs_ws.WAITING if was in (obs_ws.CONNECTED, obs_ws.CONNECTING, obs_ws.WAITING) else was)
 
     def _drop(self, status: str, detail: str = "", quiet: bool = False) -> None:
@@ -208,6 +210,9 @@ class ObsLink(QObject):
                     self._retry_after = time.monotonic() + WRONG_PASSWORD_WAIT
                     self._drop(obs_ws.WRONG_PASSWORD)
                 else:
+                    if self.state.status == obs_ws.CONNECTED:
+                        reason = payload[2:].decode("utf-8", "replace").strip()
+                        self._note(f"Lost the connection to OBS: OBS closed it (code {code}{': ' + reason if reason else ''})")
                     self._drop(obs_ws.WAITING)
                 return
         if self._reader.error and self.socket is socket:
@@ -240,6 +245,11 @@ class ObsLink(QObject):
             self._send(obs_ws.IDENTIFY, obs_ws.identify(data, self._password))
             self._password = ""  # (not kept a moment longer than it is needed)
         elif op == obs_ws.IDENTIFIED:
+            # 0.15.0-beta.11: OBS also answers a Reidentify (the meters turned on or off as the Sources window opens and
+            # closes) with Identified. beta.10 took that for a new connection: it read every source again (an answer could
+            # put a fader you were moving back) and logged "Connected" again, which looked like the connection dropping.
+            if self.state.status == obs_ws.CONNECTED:
+                return
             self._set_status(obs_ws.CONNECTED)
             self._ask_everything()
         elif op == obs_ws.EVENT:

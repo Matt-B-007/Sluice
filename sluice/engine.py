@@ -1809,7 +1809,7 @@ class Engine:
     def levels(self) -> dict:
         """Peak levels since the last call. 'ch:<id>:<mix>' is after the fader (and after the effects, except for a channel with
         a microphone, which is measured before them); 'in:<id>' is what comes into the channel, before its effects and faders;
-        'mix:<id>' is the output."""
+        'fx:<id>' (a channel with a microphone) is what comes out of its effects, before the faders; 'mix:<id>' is the output."""
         peaks = self.graph.take_peaks() if self.graph else {}
         result: dict = {}
         mic_level = 0.0
@@ -1826,6 +1826,8 @@ class Engine:
             # 0.14.0-beta.2: the sound coming into the channel, before its effects and faders (for the Effects graph, which
             # showed the level after the fader, so a muted or turned-down channel looked silent against the threshold)
             result[f"in:{channel.id}"] = min(1.0, peaks.get(f"in:{channel.id}", peaks.get(f"ch:{channel.id}", 0.0)))
+            if channel.devices:  # 0.15.0-beta.11: what comes out of a microphone's effects (the voice chain's OUT meter)
+                result[f"fx:{channel.id}"] = min(1.0, peaks.get(f"ch:{channel.id}", 0.0))
         for mix in self.mixer.mixes:
             result[f"mix:{mix.id}"] = min(1.0, peaks.get(f"mix:{mix.id}", 0.0))
         self.mic_level = min(1.0, mic_level)

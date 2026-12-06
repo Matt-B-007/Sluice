@@ -58,7 +58,16 @@ The On Air panel (the On Air button in the top bar, Ctrl+Shift+O, or a middle-cl
 ![On Air panel](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.15.0-beta.10
+## What's new in 0.15.0-beta.11
+- **OBS's own sound has a real Broadcast dial**: on the channel that carries what OBS plays, the dial moves all of OBS's
+  own sound sources together in OBS, keeping their balance. Mute mutes them all; Sources still opens each one's fader.
+- **A clearer voice chain**: an arc on each effect shows how hard it works, your voice flows through the chain as a band
+  in your mic's colour, and IN and OUT meters show what the chain does to it.
+- **The mix's name sits under each dial**, so the percent and dB are larger and "Broadcast" no longer runs into them.
+- **Channel tiles show the app's own icon** (Discord on Chat) when one app owns the channel, and an icon for the
+  channel's kind otherwise. All of it works the same in the Console and Clean looks.
+
+### In beta.10
 
 - **Sluice connects to OBS** through OBS's own WebSocket server (turn it on once in OBS: *Tools › WebSocket Server
   Settings*). OBS's sound sources appear in Sluice with their faders, a new one is set so that you hear it, the top bar

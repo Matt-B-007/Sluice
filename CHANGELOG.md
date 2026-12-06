@@ -1,5 +1,61 @@
 # Changelog
 
+## 0.15.0-beta.11
+The look of the cards and the voice chain, a real Broadcast dial for OBS's own sound, and a fix for what looked like OBS
+dropping its connection (from a beta.10 report). Everything works the same in the Console and Clean looks.
+
+**New: OBS's own sound has a Broadcast dial**
+- On the channel that carries what OBS itself plays (its audio monitoring), beta.10 showed a panel ("7 IN OBS" and a
+  Sources button) where the Broadcast dial is, and the dial before it did nothing: OBS mixes its own sound into your
+  stream itself. Now it is a real dial: it moves the faders of all of OBS's own sound sources together, in OBS, keeping
+  their balance. It shows the loudest of them and goes no higher than 100% (OBS's faders stop at 0 dB). Its ring is the
+  sound OBS plays, as you hear it. Its Mute mutes them all in OBS; unmuting leaves muted any you had muted yourself.
+  *Sources* still opens each one's fader. Not connected, the dial says *Set in OBS* and the button is *Connect*.
+- Laid out as every other column (a dial, its name, a row of buttons), so it lines up with Listen beside it at every
+  dial size. (beta.10's Sources button sat 5 px above the Listen mute: its panel was sized from a button before the style
+  sheet had given the button its height.) In the Clean look, Mute and Sources are round icon buttons.
+
+**New: the voice chain**
+- Each effect has an **arc** that fills with how hard it works: the gate when it opens, the dB the compressor takes off,
+  the limiter catching a peak; the reducers work all the time. Its name and value are under the arc.
+- **Your voice is drawn through the chain** as a band in your microphone channel's colour. It starts at a new **IN**
+  meter, narrows under each effect that turns you down, and ends at a new **OUT** meter, with the level in dB under each.
+  IN and OUT are measured (before and after the effects); the steps between are worked out from each effect's settings,
+  as its value always was, and fitted to the measured OUT.
+- A switched-off effect is dimmed, as a channel that is in no mix. With your microphone muted, the band empties and each
+  arc shows the slash the mute buttons use. The modules are glass the band shows through, and the "›" between them is gone.
+- In both looks. With *Reduce effects*, the band does not fall slowly and the arcs have no glow. In a window too narrow
+  for two modules, the chain is the list of its effects, as before.
+- The engine now gives the window the microphone's level after its effects (for the OUT meter); nothing else changes.
+
+**New: the mix's name under each dial**
+- On a channel's card, "LISTEN" and "BROADCAST" are under the dials, in the mix's colour, tucked into the open bottom of
+  the ring (nothing is drawn there), so the cards are no taller: two whole rows still show at 1680×860. "BROADCAST" no
+  longer runs into the percent. The room it leaves goes to a **larger percent** (as large as fits inside the ring at each
+  dial size: the widest, "158%", is measured) and a **larger dB** (11 px at least, it was 10). Master's dials keep the
+  name inside (there is no room under them). In the Clean look too.
+
+**New: the app's own icon on a channel's tile**
+- The tile beside a channel's name showed its first letter (Chat and Comms looked alike). Now it shows the app's own icon
+  when one app owns the channel (Discord on Chat, your browser on Browser), the same icon your desktop shows, framed in the
+  channel's colour. Otherwise, an icon for the channel's kind: a microphone, a screen, a globe, a game pad, a speech
+  bubble, a note, a gear, OBS's broadcast mark, or a sound wave for any other. A cut-corner tile in Console, a round one
+  in Clean.
+
+**Fixed**
+- **OBS seemed to drop its connection** (the report: "Connected to OBS" four times in five minutes). It did not: opening
+  and closing the Sources window turns OBS's level meters on and off, OBS confirms that, and Sluice took each confirmation
+  for a new connection. It read every source again (an answer could put back a fader you were moving) and logged
+  "Connected" again. It now does neither. A connection that really ends now says why in the log and the report ("Lost
+  the connection to OBS: ...").
+
+**Tests**
+- New: test_015_beta11, which checks each change in both looks at 1000, 1400 and 1680 px wide (nothing cut off, the
+  OBS column lined up with Listen, the same controls in both looks).
+- Changed on purpose: the beta.10 test of the OBS card checked its "2 IN OBS" panel; the panel is replaced by the dial
+  (the user's choice), so it now checks the dial's place, the card's size, Sources and Connect. The dial's own behaviour
+  has its own test.
+
 ## 0.15.0-beta.10
 Sluice connects to OBS, and the fixes from a beta.9 report (KDE on Wayland, 1680×860, the Clean look, OBS recording
 channels one by one).

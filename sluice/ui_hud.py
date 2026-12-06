@@ -961,6 +961,55 @@ def paint_icon(name: str):
             p.drawEllipse(QPointF(12, 12), 8, 8)
             p.setBrush(ink if isinstance(ink, QColor) else QColor(ink))
             p.drawEllipse(QPointF(12, 12), 3.5, 3.5)
+        # 0.15.0-beta.11: Clean's Sources button, and a channel's kind on its tile when no single app owns it
+        elif name == "sliders":
+            for x, knob in ((7, 9), (12, 15), (17, 7)):
+                p.drawLine(QPointF(x, 4), QPointF(x, 20))
+                p.setBrush(ink if isinstance(ink, QColor) else QColor(ink))
+                p.drawEllipse(QPointF(x, knob), 2.2, 2.2)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+        elif name == "desktop":
+            p.drawRoundedRect(QRectF(3, 4, 18, 12), 2, 2)
+            p.drawLine(QPointF(12, 16), QPointF(12, 20))
+            p.drawLine(QPointF(8, 20), QPointF(16, 20))
+        elif name == "globe":
+            p.drawEllipse(QPointF(12, 12), 9, 9)
+            p.drawEllipse(QRectF(8, 3, 8, 18))
+            p.drawLine(QPointF(3, 12), QPointF(21, 12))
+        elif name == "game":
+            path = QPainterPath()
+            path.addRoundedRect(QRectF(2.5, 7, 19, 11), 5.5, 5.5)
+            p.drawPath(path)
+            p.drawLine(QPointF(7, 10.5), QPointF(7, 14.5))
+            p.drawLine(QPointF(5, 12.5), QPointF(9, 12.5))
+            p.setBrush(ink if isinstance(ink, QColor) else QColor(ink))
+            p.drawEllipse(QPointF(15.5, 11), 1.2, 1.2)
+            p.drawEllipse(QPointF(18, 13.5), 1.2, 1.2)
+        elif name == "chat":
+            path = QPainterPath(QPointF(7, 18))
+            path.lineTo(4, 21)
+            path.lineTo(4.6, 16.4)
+            path.arcTo(QRectF(3, 4, 18, 14), 200, -320)
+            path.closeSubpath()
+            p.drawPath(path)
+        elif name == "music":
+            p.drawLine(QPointF(9, 17), QPointF(9, 5))
+            p.drawLine(QPointF(9, 5), QPointF(19, 3))
+            p.drawLine(QPointF(19, 3), QPointF(19, 15))
+            p.setBrush(ink if isinstance(ink, QColor) else QColor(ink))
+            p.drawEllipse(QPointF(6.5, 17.5), 2.6, 2.2)
+            p.drawEllipse(QPointF(16.5, 15.5), 2.6, 2.2)
+        elif name == "gear":
+            p.drawEllipse(QPointF(12, 12), 3, 3)
+            p.drawEllipse(QPointF(12, 12), 7, 7)
+            for i in range(8):
+                a = math.radians(i * 45)
+                p.drawLine(
+                    QPointF(12 + 7 * math.cos(a), 12 + 7 * math.sin(a)), QPointF(12 + 9.5 * math.cos(a), 12 + 9.5 * math.sin(a))
+                )
+        elif name == "wave":  # any other channel: a sound wave
+            for x, h in ((5, 4), (9, 9), (13, 14), (17, 8), (21, 4)):
+                p.drawLine(QPointF(x - 1.5, 12 - h / 2), QPointF(x - 1.5, 12 + h / 2))
         p.restore()
 
     return paint

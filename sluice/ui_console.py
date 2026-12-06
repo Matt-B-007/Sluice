@@ -15,7 +15,7 @@ from functools import partial
 from typing import Optional
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
@@ -188,39 +188,89 @@ class _FadeLine(QWidget):
         p.end()
 
 
+CHANNEL_KINDS = (  # 0.15.0-beta.11: a channel's kind, from words in its id or name, for its tile when no one app owns it
+    ("desktop", ("desktop",)),
+    ("globe", ("browser", "web", "chrome", "firefox")),
+    ("game", ("game", "steam")),
+    ("chat", ("chat", "voice", "discord", "call", "team")),
+    ("music", ("music", "spotify", "song", "radio")),
+    ("gear", ("system", "notification", "alert")),
+    ("broadcast", ("obs", "stream", "broadcast")),
+)
+
+
+def channel_kind(channel) -> str:
+    """The line icon for a channel's kind: a microphone for one with a device, else from its id and name, else a sound wave."""
+    if getattr(channel, "devices", None):
+        return "mic"
+    words = f"{getattr(channel, 'id', '')} {getattr(channel, 'label', '')}".lower()
+    for kind, keys in CHANNEL_KINDS:
+        if any(k in words for k in keys):
+            return kind
+    return "wave"
+
+
 class Monogram(QWidget):
-    """A channel's letter on a cut-corner tile in its colour."""
+    """A channel's tile. Before 0.15.0-beta.11: its first letter (Chat and Comms looked alike). Now the app's own icon when one
+    app owns the channel (Discord on Chat), else an icon for the channel's kind; in the channel's colour either way. The
+    Console look draws a cut-corner tile, the Clean look a round one (an app's icon on a rounded square)."""
 
     def __init__(self, letter: str, color: str, size: int = 34) -> None:
         super().__init__()
         self.letter, self.color = letter, color
+        self.kind = "wave"
+        self.image = None  # the owning app's picture (QImage), or None
+        self.app_name = ""
         self.setFixedSize(size, size)
+
+    def set_face(self, kind: str, image=None, app_name: str = "") -> None:
+        if (kind, app_name) != (self.kind, self.app_name) or image is not self.image:
+            self.kind, self.image, self.app_name = kind, image, app_name
+            self.update()
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if hud.CLEAN:  # 0.15.0-beta.9: a layered tile, as an app's icon
-            r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-            path = QPainterPath()
-            path.addRoundedRect(r, r.width() * 0.27, r.width() * 0.27)
-            g = QLinearGradient(r.topLeft(), r.bottomLeft())
-            g.setColorAt(0, QColor(self.color).lighter(135))
-            g.setColorAt(1, QColor(self.color).darker(115))
-            p.fillPath(path, g)
-            gloss = QPainterPath()
-            gloss.addRoundedRect(r.adjusted(2, 2, -2, -r.height() * 0.5), r.width() * 0.22, r.width() * 0.22)
-            p.fillPath(gloss, QColor(255, 255, 255, 46))
-            p.setPen(QPen(QColor(255, 255, 255, 90), 1))
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        tint = QColor(self.color)
+        if self.image is not None:  # the app's own icon, framed in the channel's colour
+            if hud.CLEAN:
+                path = QPainterPath()
+                path.addRoundedRect(r, r.width() * 0.27, r.width() * 0.27)
+                inner = r.adjusted(2, 2, -2, -2)
+            else:
+                path = hud.chamfer(r, 8)
+                inner = r.adjusted(4, 4, -4, -4)
+            p.fillPath(path, QColor(hud.PANEL))
+            p.save()
+            clip = QPainterPath()
+            clip.addRoundedRect(inner, inner.width() * 0.22, inner.width() * 0.22)
+            p.setClipPath(clip)
+            image = self.image
+            side = min(image.width(), image.height())
+            square = image.copy((image.width() - side) // 2, (image.height() - side) // 2, side, side)
+            p.drawImage(inner, square)
+            p.restore()
+            p.setPen(QPen(tint, 1.5))
+            p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawPath(path)
-            p.setFont(hud.text_font(16, 700))
-            p.setPen(QColor("#ffffff"))
-            p.drawText(QRectF(self.rect()), int(Qt.AlignmentFlag.AlignCenter), self.letter)
             p.end()
             return
-        p.fillPath(hud.chamfer(QRectF(self.rect()), 8), QColor(self.color))
-        p.setFont(hud.hud_font(15, 700, 0))
-        p.setPen(QColor(hud.BG))
-        p.drawText(QRectF(self.rect()), int(Qt.AlignmentFlag.AlignCenter), self.letter)
+        glyph = hud.paint_icon(self.kind)
+        box = r.adjusted(r.width() * 0.2, r.height() * 0.2, -r.width() * 0.2, -r.height() * 0.2)
+        if hud.CLEAN:  # a soft round tile in the channel's colour
+            fill = QColor(tint)
+            fill.setAlphaF(0.22)
+            ring = QColor(tint)
+            ring.setAlphaF(0.55)
+            p.setPen(QPen(ring, 1))
+            p.setBrush(fill)
+            p.drawEllipse(r)
+            glyph(p, box, tint.lighter(115))
+        else:
+            p.fillPath(hud.chamfer(r, 8), tint)
+            glyph(p, box, QColor(hud.BG))
         p.end()
 
 
@@ -652,7 +702,6 @@ class MicRing(QPushButton):
 
 
 MODULE_W = 84  # 0.14.0-beta.5: a voice-chain module's least width (96 before: 7 effects did not fit at 1680 wide)
-ARROW_W = 20  # the "›" between two modules, with the spacing
 
 
 SUMMARY_H = 136  # the summary is taller than a module: the names wrap over several lines
@@ -758,64 +807,199 @@ CLEAN_PAIR = ("ECHO REDUCER", "NOISE REDUCER")
 CLEAN_LONGEST_NAME = "Noise Reducer"
 
 
-class ObsStreamPanel(QWidget):
-    """0.15.0-beta.10: on a channel that carries what OBS itself plays (its audio monitoring), in place of the Broadcast dial.
-    That dial did nothing: OBS mixes its own sound into your stream itself, at each source's fader in OBS. Connected to
-    OBS, the button opens the list of those sources with their faders; not connected, it says where to set them."""
+NAME_TUCK = 0.14  # (of the dial's size) how far the mix's name sits up into the empty bottom of the dial's ring
 
-    def __init__(self, view, width: int, height: int) -> None:
+
+class NamedDial(QWidget):
+    """0.15.0-beta.11: a dial with the mix's name under it, tucked up into the open bottom of the ring (nothing is drawn there),
+    so a card is no taller than when the name was inside the ring: two rows of cards still show at 1680x860."""
+
+    def __init__(self, dial, name: QLabel) -> None:
         super().__init__()
-        self.view = view
+        self.dial, self.name = dial, name
+        dial.setParent(self)
+        name.setParent(self)
+        self.tuck = round(dial.width() * NAME_TUCK)
+        self._place()
+
+    def _place(self) -> None:
+        dial, name = self.dial, self.name
+        name.adjustSize()
+        width = max(dial.width(), name.sizeHint().width())
+        height = dial.height() + name.sizeHint().height() - self.tuck
         self.setFixedSize(width, height)
-        box = QVBoxLayout(self)
-        box.setContentsMargins(0, 4, 0, 0)
-        box.setSpacing(4)
-        centre = Qt.AlignmentFlag.AlignHCenter
-        self.caption = _label("BROADCAST", font=hud.hud_font(10, 600, 16), color=hud.CAST_TEXT)
-        box.addWidget(self.caption, 0, centre)
-        box.addStretch(1)
-        self.big = _label("SET IN OBS", font=hud.hud_font(15, 700, 6))
-        box.addWidget(self.big, 0, centre)
-        self.small = _label("", color=hud.DIM)
-        box.addWidget(self.small, 0, centre)
-        box.addStretch(1)
-        self.button = hud.HudButton("Sources", "cast", height=26)
-        self.button.setFixedWidth(width)
-        self.button.clicked.connect(self._open)
-        box.addWidget(self.button, 0, centre)
-        self.sync()
+        dial.move((width - dial.width()) // 2, 0)
+        name.setGeometry(0, dial.height() - self.tuck, width, name.sizeHint().height())
+        name.raise_()
+
+    def event(self, event) -> bool:
+        done = super().event(event)
+        if event.type() in (QEvent.Type.Polish, QEvent.Type.StyleChange, QEvent.Type.FontChange):
+            self._place()  # (the name's height comes from the style sheet)
+        return done
+
+
+OBS_BASELINE_SECONDS = 2.0  # a pause this long in turning the OBS dial and the sources' balance is read again
+OBS_SEND_MS = 50  # how often a turning OBS dial tells OBS (20 times a second)
+
+
+class ObsBroadcast:
+    """0.15.0-beta.11: the Broadcast column of a channel that carries OBS's own sound (its audio monitoring). beta.10 showed a
+    panel ("2 IN OBS" and a Sources button) in place of the dial, and the dial that was there before did nothing: OBS mixes its
+    own sound into your stream itself. Now it is a real dial again: it moves all of OBS's own sound sources' faders together,
+    keeping their balance (the loudest is what the dial shows, at most 100%: OBS's faders go no higher). Mute mutes them all in
+    OBS (and unmuting leaves muted the ones you had muted yourself). Sources opens each one's fader. Not connected, the dial
+    says so and the button is Connect. Laid out as every other column (a dial, its name, a row of buttons), so it lines up."""
+
+    def __init__(self, card, size: int, width: int) -> None:
+        from PySide6.QtCore import QTimer
+
+        self.card = card
+        self.dial = Dial("Broadcast", hud.CAST, size=size)
+        self.dial.caption_inside = False
+        self.dial.changed.connect(self._turned)
+        self.name = card._mix_name("Broadcast", STREAM)
+        self.box = NamedDial(self.dial, self.name)
+        self.row = QWidget()
+        line = QHBoxLayout(self.row)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(6)
+        self.mute = hud.HudButton("", "cast", checkable=True, height=26)
+        self.mute.icon_painter = hud.paint_icon("broadcast")
+        self.mute.calm = False
+        self.mute.slash = True
+        self.mute.clicked.connect(lambda _c=False: self._muted(self.mute.isChecked()))
+        self.sources = hud.HudButton("Sources", "cast", height=26)
+        self.sources.clicked.connect(self._open)
+        if hud.CLEAN:  # round icon toggles, as Clean's mutes
+            for button in (self.mute, self.sources):
+                button.round = True
+                button.setFixedSize(40, 40)
+            self.sources.setText("")
+            self.sources.icon_painter = hud.paint_icon("sliders")
+        else:  # (as wide as "CONNECT" needs, from its own size: the column may be a little wider than the dial)
+            self.mute.setFixedWidth(40)
+            self.sources.setMinimumWidth(width - 46)
+            self.sources.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        line.addWidget(self.mute)
+        line.addWidget(self.sources)
+        if hud.CLEAN:
+            self.row.setFixedWidth(86)
+        self.widgets = (self.box, self.row)
+        self._base: dict = {}
+        self._base_top = 0.0
+        self._turned_at = 0.0
+        self._targets: dict = {}
+        self._was_muted: Optional[set] = None
+        self._send = QTimer(card)
+        self._send.setSingleShot(True)
+        self._send.setInterval(OBS_SEND_MS)
+        self._send.timeout.connect(self._tell_obs)
+        for w in self.widgets:
+            w.hide()
+
+    @property
+    def link(self):
+        return getattr(self.card.window_, "obs", None)
+
+    def _own(self) -> list:
+        return list(self.card.engine.obs.own_sources())
 
     def _open(self) -> None:
-        window = self.view.window_
-        if self.view.engine.obs.connected:
+        window = self.card.window_
+        if self.card.engine.obs.connected:
             window.open_obs_sources()
         else:
             window.open_settings("Set up your apps")
 
-    def sync(self) -> None:
-        state = self.view.engine.obs
-        if state.connected:
-            count = len(state.own_sources())
-            self.big.setText(f"{count} IN OBS" if count else "NONE YET")
-            self.small.setText("sound sources" if count != 1 else "sound source")
-            self.button.setText("Sources")
-            self.button.setAccessibleName("OBS sources")
-            tip = (
-                "OBS mixes its own sound sources into your stream itself. Sources opens them with their faders "
-                "(the level on your stream). The Listen dial here is how loud you hear them."
-            )
+    def _turned(self, db: float) -> None:
+        sources = self._own()
+        if not sources or self.link is None:
+            return
+        if db > 0.0:  # (OBS's faders stop at 0 dB: the loudest source goes no higher)
+            db = 0.0
+            self.dial.set_db(0.0)
+        now = time.monotonic()
+        if not self._base or now - self._turned_at > OBS_BASELINE_SECONDS:
+            self._base = {s.name: s.db for s in sources}
+            self._base_top = max(MIN_DB, max(self._base.values()))
+        self._turned_at = now
+        for source in sources:
+            start = self._base.get(source.name, source.db)
+            if db <= MIN_DB + 0.05:
+                self._targets[source.name] = -100.0
+            else:
+                self._targets[source.name] = max(-100.0, min(0.0, start + db - self._base_top))
+        if not self._send.isActive():
+            self._send.start()
+
+    def _tell_obs(self) -> None:
+        link, targets, self._targets = self.link, self._targets, {}
+        if link is None:
+            return
+        for name, db in targets.items():
+            link.set_volume(name, db)
+
+    def _muted(self, on: bool) -> None:
+        link = self.link
+        sources = self._own()
+        if link is None or not sources:
+            return
+        if on:
+            self._was_muted = {s.name for s in sources if s.muted}
+            for source in sources:
+                if not source.muted:
+                    link.set_muted(source.name, True)
         else:
-            self.big.setText("SET IN OBS")
-            self.small.setText("its own faders")
-            self.button.setText("Connect")
-            self.button.setAccessibleName("How to connect Sluice to OBS")
-            tip = (
-                "OBS mixes its own sound sources into your stream itself: their level on your stream is each source's "
-                "fader in OBS, not a dial in Sluice. The Listen dial here is how loud you hear them. Connected to OBS, "
-                "Sluice shows those faders here (Connect says how)."
+            kept = self._was_muted or set()
+            for source in sources:
+                if source.muted and source.name not in kept:
+                    link.set_muted(source.name, False)
+            self._was_muted = None
+
+    def show(self, on: bool) -> None:
+        for w in self.widgets:
+            w.setVisible(on)
+
+    def sync(self) -> None:
+        state = self.card.engine.obs
+        sources = self._own() if state.connected else []
+        dial = self.dial
+        if not state.connected:
+            dial.placeholder, tip = (
+                "SET IN OBS",
+                (
+                    "OBS mixes its own sound sources into your stream itself, at their faders in OBS. Connected to OBS, this dial "
+                    "moves them all together (Connect says how)."
+                ),
             )
-        for part in (self, self.big, self.small, self.button):
-            part.setToolTip(tip)
+            self.sources.setText("" if hud.CLEAN else "Connect")
+            self.sources.setAccessibleName("How to connect Sluice to OBS")
+        elif not sources:
+            dial.placeholder, tip = "NONE IN OBS", "OBS has no sound sources of its own yet (a media file, a web page...)."
+        else:
+            dial.placeholder = ""
+            tip = (
+                f"OBS's own sound on your stream: moves the faders of its {len(sources)} sound source"
+                f"{'s' if len(sources) != 1 else ''} in OBS together, keeping their balance. Sources opens each one."
+            )
+        if state.connected:
+            self.sources.setText("" if hud.CLEAN else "Sources")
+            self.sources.setAccessibleName("OBS's sound sources")
+        dial.setEnabled(not dial.placeholder)
+        all_muted = bool(sources) and all(s.muted for s in sources)
+        self.mute.setEnabled(bool(sources))
+        self.mute.setChecked(all_muted)
+        self.mute.setAccessibleName("Unmute OBS's sound sources" if all_muted else "Mute OBS's sound sources")
+        dial.set_muted(all_muted)
+        if sources and time.monotonic() - self._turned_at > OBS_BASELINE_SECONDS:
+            dial.set_db(max(MIN_DB, max(s.db for s in sources)))
+        dial.update()
+        for w in (dial, self.mute, self.sources):
+            w.setToolTip(tip)
+
+    def push(self, levels: dict) -> None:
+        self.dial.push(levels.get(f"in:{self.card.channel.id}", 0.0))
 
 
 class ChainModule(QPushButton):
@@ -825,7 +1009,12 @@ class ChainModule(QPushButton):
         super().__init__()
         self.index, self.effect = index, effect
         self.value = ""
+        self.short = ""
         self.level = 0.0
+        self.work = 0.0  # 0.15.0-beta.11: how hard it works now (its arc), 0 to 1
+        self.taken = 0.0
+        self.muted = False
+        self.tint = hud.LIVE  # the microphone channel's colour
         self.setMinimumWidth(MODULE_W)
         self.setFixedHeight(86)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -857,184 +1046,235 @@ class ChainModule(QPushButton):
                 return float(s.default)
         return fallback
 
-    def update_live(self, mic_db: float) -> None:
-        """The value line, with a short form for a narrow module (0.15.0-beta.6: "LOW −1 · HIGH…" was cut off)."""
+    def update_live(self, mic_db: float, muted: bool = False) -> None:
+        """The value line, with a short form for a narrow module (0.15.0-beta.6: "LOW −1 · HIGH…" was cut off), and how hard the
+        effect works now (0.15.0-beta.11: the arc), from the level coming into it."""
         self.level = mic_db
-        kind = self.effect.type
-        self.short = ""
-        if self.effect.bypass:
-            self.value = "OFF"
-        elif kind == "noise_gate":
-            talking = mic_db > self.param("threshold_db", -40)
-            self.value, self.short = ("OPEN · TALKING", "OPEN") if talking else ("CLOSED · HUSHED", "CLOSED")
-        elif kind == "compressor":
-            th, ratio = self.param("threshold_db", -18), self.param("ratio", 3)
-            gr = max(0.0, (mic_db - th) * (1 - 1 / max(1.0, ratio)))
-            self.value, self.short = f"GR −{gr:.1f} DB", f"−{gr:.1f} DB"
-        elif kind == "limiter":
-            ceiling = f"{self.param('threshold_db', -2):.1f}".replace("-", "−")
-            self.value, self.short = f"CEILING {ceiling} DB", f"{ceiling} DB"
-        elif kind == "eq":
-            low = f"{self.param('low_db', -2):+.0f}".replace("-", "−")
-            high = f"{self.param('high_db', 1):+.0f}".replace("-", "−")
-            self.value, self.short = f"LOW {low} · HIGH {high}", f"{low} / {high}"
-        else:
-            self.value = "ON"
-        if (self.value, round(mic_db)) != getattr(self, "_shown", None):
-            self._shown = (self.value, round(mic_db))
+        self.muted = muted
+        self.work, self.taken, self.value, self.short = effect_state(self.effect, self.param, mic_db)
+        if not hud.CLEAN:
+            self.value, self.short = self.value.upper(), self.short.upper()
+        shown = (self.value, round(mic_db), round(self.work, 2), muted)
+        if shown != getattr(self, "_shown", None):
+            self._shown = shown
             self.update()
 
     def paintEvent(self, _event) -> None:  # noqa: N802
-        if hud.CLEAN:  # 0.15.0-beta.9: the effect's name and whether it is on; the graphs stay in the Effects window
-            p = QPainter(self)
-            p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-            on = not self.effect.bypass
-            p.setPen(QPen(QColor(hud.EDGE), 1))
-            p.setBrush(QColor(hud.PANEL if not self.underMouse() else hud.EDGE))
-            p.drawRoundedRect(r, 10, 10)
-            if self.hasFocus():
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                p.setPen(QPen(QColor(hud.TEXT), 1, Qt.PenStyle.DotLine))
-                p.drawRoundedRect(r.adjusted(2, 2, -2, -2), 8, 8)
-            p.setPen(QColor(hud.TEXT if on else hud.DIM))
-            room = int(r.width() - 20)
-            # The whole name where it fits, its short name where it does not. The two reducers change together (the boxes
-            # of a chain are equally wide, and "Echo Reducer" beside "Denoise" looked like a mistake).
-            p.setFont(hud.text_font(12.5, 500))
-            name = self.effect.name
-            widest = CLEAN_LONGEST_NAME if name.upper() in CLEAN_PAIR else name
-            if p.fontMetrics().horizontalAdvance(widest) > room:
-                name = CLEAN_SHORT_NAMES.get(name.upper(), name)
-            name = p.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, room)
-            p.drawText(QRectF(r.left() + 11, r.top() + 8, r.width() - 20, 18), int(Qt.AlignmentFlag.AlignVCenter), name)
-            p.setFont(hud.text_font(11, 500))
-            p.setPen(QColor(hud.DIM))
-            p.drawText(QRectF(r.left() + 11, r.bottom() - 26, 40, 18), int(Qt.AlignmentFlag.AlignVCenter), "On" if on else "Off")
-            sw = QRectF(r.right() - 42, r.bottom() - 26, 32, 18)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(hud.LIVE if on else hud.SEG_OFF))
-            p.drawRoundedRect(sw, 9, 9)
-            p.setBrush(QColor("#ffffff" if on else hud.DIM))
-            p.drawEllipse(QPointF(sw.right() - 9 if on else sw.left() + 9, sw.center().y()), 6.5, 6.5)
-            p.end()
-            return
+        """0.15.0-beta.11, both looks: an arc that fills with how hard the effect works (the gate open, the dB the compressor
+        takes off, the limiter catching a peak), its name and its value, on glass the voice band shows through. Switched off:
+        dimmed, as a channel that is in no mix. Your microphone muted: a slash, as on the mute buttons. (beta.6 to beta.10: a
+        number, an on light and a small graph; the graphs are in the Effects window.)"""
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        path = hud.chamfer(r, 7)
-        hover = self.underMouse()
-        p.fillPath(path, QColor("#0f141c" if hover else hud.PANEL))
-        p.setPen(QPen(QColor(hud.accent() if hover or self.hasFocus() else hud.EDGE), 1))
-        p.drawPath(path)
         on = not self.effect.bypass
-        # 0.14.0-beta.5: a narrow module leaves out its number and draws the name a little smaller before cutting it short
-        narrow = r.width() < 124
-        room = QRectF(r.left() + 10, r.top() + 7, r.width() - (26 if narrow else 44), 16)
-        text = self.effect.name.upper()
-        fits = False
-        for size, spacing in ((10.5, 10), (10.0, 4), (10.0, 0)):  # 0.15.0-beta.6: never under 10 px (it went down to 8.5)
-            font = hud.hud_font(size, 600, spacing)
-            p.setFont(font)
-            if p.fontMetrics().horizontalAdvance(text) <= room.width():
-                fits = True
-                break
-        if not fits and not narrow:  # the name matters more than the module's number: it takes the number's room
-            narrow = True
-            room = QRectF(r.left() + 10, r.top() + 7, r.width() - 26, 16)
-        if p.fontMetrics().horizontalAdvance(text) > room.width():  # the short names audio people use
-            text = SHORT_NAMES.get(text, text)
+        hover = self.underMouse()
+        if not on:
+            p.setOpacity(0.42)
+        from . import looks
+
+        # (Clean's PANEL is a see-through white for its glass panels: the module takes Clean's solid panel colour instead)
+        glass = QColor(looks.CLEAN_PANEL if hud.CLEAN else hud.PANEL)
+        glass.setAlphaF((0.72 if hud.CLEAN else 0.55) if not hover else 0.9)
+        if hud.CLEAN:
+            path = QPainterPath()
+            path.addRoundedRect(r, 10, 10)
+        else:
+            path = hud.chamfer(r, 7)
+        p.fillPath(path, glass)
+        p.setPen(QPen(QColor(hud.accent() if (hover or self.hasFocus()) and not hud.CLEAN else hud.EDGE), 1))
+        p.drawPath(path)
+        if self.hasFocus() and hud.CLEAN:
+            p.setPen(QPen(QColor(hud.TEXT), 1, Qt.PenStyle.DotLine))
+            p.drawRoundedRect(r.adjusted(2, 2, -2, -2), 8, 8)
+        tint = QColor(self.tint if on else hud.DIM)
+        # the arc
+        d = 32.0
+        box = QRectF(r.center().x() - d / 2, r.top() + 6, d, d)
+        cap = Qt.PenCapStyle.RoundCap if hud.CLEAN else Qt.PenCapStyle.FlatCap
+        track = QColor(hud.TEXT)
+        track.setAlphaF(0.14)
+        p.setPen(QPen(track, 3.2, Qt.PenStyle.SolidLine, cap))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawArc(box, -135 * 16, -270 * 16)
+        if getattr(self, "muted", False):
+            p.setPen(QPen(QColor(hud.DIM), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawLine(QPointF(box.left() + 8, box.bottom() - 7), QPointF(box.right() - 8, box.top() + 7))
+        elif on and getattr(self, "work", 0.0) > 0.005:
+            if not hud.reduce() and not hud.CLEAN:
+                glow = QColor(tint)
+                glow.setAlphaF(0.25)
+                p.setPen(QPen(glow, 6, Qt.PenStyle.SolidLine, cap))
+                p.drawArc(box, -135 * 16, int(-270 * 16 * min(1.0, self.work)))
+            p.setPen(QPen(tint, 3.2, Qt.PenStyle.SolidLine, cap))
+            p.drawArc(box, -135 * 16, int(-270 * 16 * min(1.0, self.work)))
+        # the name
+        room = QRectF(r.left() + 6, box.bottom() + 3, r.width() - 12, 16)
+        if hud.CLEAN:
+            p.setFont(hud.text_font(12, 600))
+            name = self.effect.name
+            widest = CLEAN_LONGEST_NAME if name.upper() in CLEAN_PAIR else name
+            if p.fontMetrics().horizontalAdvance(widest) > room.width():
+                name = CLEAN_SHORT_NAMES.get(name.upper(), name)
+        else:
+            name = self.effect.name.upper()
+            for size, spacing in ((10.5, 10), (10.0, 4), (10.0, 0)):  # 0.15.0-beta.6: never under 10 px
+                p.setFont(hud.hud_font(size, 600, spacing))
+                if p.fontMetrics().horizontalAdvance(name) <= room.width():
+                    break
+            if p.fontMetrics().horizontalAdvance(name) > room.width():  # the short names audio people use
+                name = SHORT_NAMES.get(name, name)
         p.setPen(QColor(hud.TEXT if on else hud.DIM))
-        name = p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(room.width()))
-        p.drawText(room, int(Qt.AlignmentFlag.AlignVCenter), name)
-        if not narrow:
-            p.setFont(hud.mono_font(10, 500))
-            p.setPen(QColor(hud.DIM))
-            p.drawText(
-                QRectF(r.right() - 38, r.top() + 7, 24, 16),
-                int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight),
-                f"{self.index:02d}",
-            )
-        hud.square_light(p, QPointF(r.right() - 9, r.top() + 15), 5, hud.LIVE if on else hud.EDGE_HI, glow=on)
-        viz = QRectF(r.left() + 11, r.top() + 28, r.width() - 22, 30)
-        self._viz(p, viz, on)
-        p.setFont(hud.mono_font(10, 500))  # 0.15.0-beta.6: 10 px (it was 9), and the short form when the long one does not fit
+        name = p.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, int(room.width()))
+        p.drawText(room, int(Qt.AlignmentFlag.AlignCenter), name)
+        # the value
+        p.setFont(hud.text_font(11, 500) if hud.CLEAN else hud.mono_font(10, 500))
         p.setPen(QColor(hud.DIM))
-        text = self.value
-        if p.fontMetrics().horizontalAdvance(text) > r.width() - 16 and getattr(self, "short", ""):
+        text = "—" if getattr(self, "muted", False) else self.value
+        if p.fontMetrics().horizontalAdvance(text) > r.width() - 10 and getattr(self, "short", ""):
             text = self.short
-        value = p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(r.width() - 16))
-        p.drawText(QRectF(r.left() + 10, r.bottom() - 22, r.width() - 16, 16), int(Qt.AlignmentFlag.AlignVCenter), value)
+        text = p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(r.width() - 10))
+        p.drawText(QRectF(r.left() + 5, room.bottom() + 1, r.width() - 10, 15), int(Qt.AlignmentFlag.AlignCenter), text)
         p.end()
 
-    def _viz(self, p: QPainter, rect: QRectF, on: bool) -> None:
-        kind = self.effect.type
-        blue = QColor(hud.LISTEN if on else hud.EDGE_HI)
-        p.setPen(QPen(QColor("#141920"), 1))
-        for f in (0.25, 0.5, 0.75):
-            p.drawLine(
-                QPointF(rect.left(), rect.top() + rect.height() * f), QPointF(rect.right(), rect.top() + rect.height() * f)
+
+def effect_state(effect, param, level_db: float) -> tuple:
+    """0.15.0-beta.11: how hard an effect of the voice chain works with ``level_db`` coming into it: (work 0..1 for its arc, the
+    dB it takes off the voice, its value, a short value). Worked out from its settings, as the module's value line was."""
+    kind = effect.type
+    if effect.bypass:
+        return 0.0, 0.0, "Off", "Off"
+    if kind == "noise_gate":
+        threshold, depth = param("threshold_db", -40), param("depth_db", 24)
+        if level_db > threshold:
+            return 1.0, 0.0, "Open · talking", "Open"
+        return 0.0, depth, "Closed · hushed", "Closed"
+    if kind == "compressor":
+        threshold, ratio = param("threshold_db", -18), max(1.0, param("ratio", 3))
+        gr = max(0.0, (level_db - threshold) * (1 - 1 / ratio))
+        value = f"−{gr:.1f} dB"
+        return min(1.0, gr / 12.0), gr, f"GR {value}", value
+    if kind == "limiter":
+        ceiling = param("threshold_db", -2)
+        over = max(0.0, level_db - ceiling)
+        text = f"{ceiling:.1f}".replace("-", "−")
+        return min(1.0, over / 6.0), over, f"Ceiling {text} dB", f"{text} dB"
+    if kind == "eq":
+        low, mid, high = param("low_db", -2), param("mid_db", -4), param("high_db", 1)
+        low_t, high_t = f"{low:+.0f}".replace("-", "−"), f"{high:+.0f}".replace("-", "−")
+        return min(1.0, (abs(low) + abs(mid) + abs(high)) / 18.0), 0.0, f"Low {low_t} · High {high_t}", f"{low_t} / {high_t}"
+    return 0.4, 0.5, "On", "On"  # the reducers and anything else: working all the time
+
+
+class ChainMeter(QWidget):
+    """0.15.0-beta.11: the voice chain's IN and OUT meters: a bar in the microphone channel's colour (amber near the top, red
+    where it clips) and the level in dB under it. IN is before the effects, OUT after them: both measured."""
+
+    def __init__(self, word: str) -> None:
+        super().__init__()
+        self.word = word
+        self.frac = 0.0
+        self.db = -90.0
+        self.tint = hud.LIVE
+        self.setFixedSize(30, 86)
+        self.setToolTip(
+            "Your voice coming into the effects" if word == "IN" else "Your voice coming out of the effects (before the dials)"
+        )
+
+    def set_level(self, frac: float, db: float) -> None:
+        if (round(frac, 3), round(db)) != (round(self.frac, 3), round(self.db)):
+            self.frac, self.db = frac, db
+            self.update()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w = self.width()
+        p.setFont(hud.text_font(10.5, 600) if hud.CLEAN else hud.mono_font(10, 500))
+        p.setPen(QColor(hud.DIM))
+        p.drawText(QRectF(0, 0, w, 13), int(Qt.AlignmentFlag.AlignCenter), hud.case(self.word))
+        bar = QRectF(w / 2 - 4, 17, 8, 50)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(hud.SEG_OFF))
+        p.drawRoundedRect(bar, 4, 4)
+        if self.frac > 0.005:
+            fill = QRectF(
+                bar.left(), bar.bottom() - bar.height() * min(1.0, self.frac), bar.width(), bar.height() * min(1.0, self.frac)
             )
+            color = hud.MUTE if self.db > -0.5 else hud.WARN if self.db > -6.0 else self.tint
+            p.setBrush(QColor(color))
+            p.drawRoundedRect(fill, 4, 4)
+        p.setFont(hud.mono_font(10, 500))
+        p.setPen(QColor(hud.TEXT2))
+        text = "−∞" if self.db <= -89 else f"{self.db:.0f}".replace("-", "−")
+        p.drawText(QRectF(0, 70, w, 14), int(Qt.AlignmentFlag.AlignCenter), text)
+        p.end()
 
-        def x(db: float) -> float:
-            return rect.left() + (db + 70) / 70 * rect.width()
 
-        def y(db: float) -> float:
-            return rect.bottom() - (db + 70) / 70 * rect.height()
+CHAIN_FLOOR_DB = -48.0  # the bottom of the voice band and the meters (speech sits from about -30 to -6 dB)
+CHAIN_FALL_PER_SECOND = 1.2  # how fast the band and the meters fall (of their height), as the dials' rings do
 
-        path = QPainterPath()
-        guide = None
-        if kind == "noise_gate":
-            th, depth = self.param("threshold_db", -40), self.param("depth_db", 24)
-            path.moveTo(rect.left(), y(-70 - depth / 3))
-            path.lineTo(x(th), y(th - depth / 3))
-            path.lineTo(x(th), y(th))
-            path.lineTo(rect.right(), rect.top())
-            guide = (QPointF(x(th), rect.top()), QPointF(x(th), rect.bottom()), hud.WARN)
-        elif kind == "compressor":
-            th, ratio = self.param("threshold_db", -18), max(1.0, self.param("ratio", 3))
-            path.moveTo(rect.left(), rect.bottom())
-            path.lineTo(x(th), y(th))
-            path.lineTo(rect.right(), y(th + (0 - th) / ratio))
-            gr = max(0.0, (self.level - th) * (1 - 1 / ratio))
-            bar = QRectF(rect.right() - 6, rect.top(), 6, min(rect.height(), gr * 3))
-            p.fillRect(bar, QColor(hud.WARN))
-        elif kind == "limiter":
-            ceiling = self.param("threshold_db", -2)
-            path.moveTo(rect.left(), rect.bottom())
-            path.lineTo(x(ceiling), y(ceiling))
-            path.lineTo(rect.right(), y(ceiling))
-            guide = (QPointF(rect.left(), y(ceiling)), QPointF(rect.right(), y(ceiling)), hud.MUTE)
-        elif kind == "eq":
-            low, mid, high = self.param("low_db", -2), self.param("mid_db", -4), self.param("high_db", 1)
-            mid_y = rect.center().y()
-            for i in range(41):
-                t = i / 40
-                g = (
-                    low * pow(2.718, -((t - 0.12) ** 2) / 0.02)
-                    + mid * pow(2.718, -((t - 0.5) ** 2) / 0.03)
-                    + high * pow(2.718, -((t - 0.88) ** 2) / 0.02)
-                )
-                pt = QPointF(rect.left() + t * rect.width(), mid_y - g * rect.height() / 32)
-                path.moveTo(pt) if i == 0 else path.lineTo(pt)
-        else:
-            path.moveTo(rect.left(), rect.bottom())
-            path.lineTo(rect.right(), rect.top())
-        if guide is not None:
-            pen = QPen(QColor(guide[2]), 1, Qt.PenStyle.DashLine)
-            p.setPen(pen)
-            p.drawLine(guide[0], guide[1])
-        if on and not hud.reduce():
-            p.setPen(QPen(hud.qcolor(hud.LISTEN, 0.25), 4))
-            p.drawPath(path)
-        p.setPen(QPen(blue, 1.6))
+
+def chain_frac(db: float) -> float:
+    return max(0.0, min(1.0, (db - CHAIN_FLOOR_DB) / -CHAIN_FLOOR_DB))
+
+
+class ChainStage(QWidget):
+    """0.15.0-beta.11: the row of voice-chain modules with your voice drawn behind it as a band in the microphone channel's
+    colour: it starts at the IN meter, narrows under each effect that turns you down (the gate when it closes, the compressor,
+    the limiter) and ends at the OUT meter. The band's two ends are measured; the steps between are worked out from each
+    effect's settings, as its value is (and are then fitted to the measured end)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.row = QHBoxLayout(self)
+        self.row.setContentsMargins(0, 0, 0, 0)
+        self.row.setSpacing(6)
+        self.levels: list = []  # the band's height (0..1) at IN, after each module, and at OUT
+        self.tint = hud.LIVE
+        self.inn = None
+        self.out = None
+        self.modules: list = []
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        if (
+            not self.levels
+            or self.inn is None
+            or self.out is None
+            or not self.modules
+            or len(self.levels) != len(self.modules) + 2
+        ):
+            return
+        if max(self.levels) <= 0.005:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        xs = [self.inn.geometry().right() - 4]
+        xs += [m.geometry().center().x() for m in self.modules]
+        xs.append(self.out.geometry().left() + 4)
+        top_y = self.modules[0].geometry().top()
+        mid = top_y + self.modules[0].height() / 2
+        half_max = self.modules[0].height() / 2 * 0.62
+        tops = [QPointF(x, mid - max(0.8, v * half_max)) for x, v in zip(xs, self.levels)]
+        bottoms = [QPointF(x, mid + max(0.8, v * half_max)) for x, v in zip(xs, self.levels)]
+        path = QPainterPath(tops[0])
+        for a, b in zip(tops, tops[1:]):
+            dx = (b.x() - a.x()) / 2
+            path.cubicTo(QPointF(a.x() + dx, a.y()), QPointF(b.x() - dx, b.y()), b)
+        back = list(reversed(bottoms))
+        path.lineTo(back[0])
+        for a, b in zip(back, back[1:]):
+            dx = (b.x() - a.x()) / 2
+            path.cubicTo(QPointF(a.x() + dx, a.y()), QPointF(b.x() - dx, b.y()), b)
+        path.closeSubpath()
+        fill = QColor(self.tint)
+        fill.setAlphaF(0.26)
+        line = QColor(self.tint)
+        line.setAlphaF(0.7)
+        p.fillPath(path, fill)
+        p.setPen(QPen(line, 1))
         p.drawPath(path)
-        if kind == "noise_gate" and on:
-            dot = QPointF(
-                x(max(-70.0, min(0.0, self.level))),
-                rect.top() + 3 if self.level > self.param("threshold_db", -40) else rect.bottom() - 3,
-            )
-            hud.square_light(p, dot, 5, hud.LIVE)
+        p.end()
 
 
 class YouBand(QWidget):
@@ -1086,10 +1326,10 @@ class YouBand(QWidget):
         self.preset_line = _label("", font=hud.mono_font(10.5, 500), color=hud.DIM)
         top.addWidget(self.preset_line)
         chain.addLayout(top)
-        self.modules_row = QHBoxLayout()
-        self.modules_row.setSpacing(6)
+        self.stage = ChainStage()  # 0.15.0-beta.11: the modules with your voice drawn behind them
+        self.modules_row = self.stage.row
         chain.addStretch(1)  # 0.14.0-beta.5: the modules sit in the middle (an empty band above them looked unfinished)
-        chain.addLayout(self.modules_row)
+        chain.addWidget(self.stage)
         chain.addStretch(1)
         self.modules: list = []
         self._fit = 5  # how many effect modules fit (worked out from the panel's width)
@@ -1145,8 +1385,16 @@ class YouBand(QWidget):
         effects = list(strip.channel.effects) if strip is not None else []
         shown = self._shown_effects(effects)
         compact = bool(effects) and len(shown) < min(2, len(effects))
+        tint = getattr(strip.channel, "color", None) if strip is not None else None
+        tint = tint or hud.LIVE
+        self.stage.tint = tint
+        self.stage.inn = self.stage.out = None
+        self.stage.levels = []
+        self._band = []
         if not compact:  # (no IN and OUT around the summary: the room goes to the names)
-            self.modules_row.addWidget(_label("IN", font=hud.mono_font(10, 500), color=hud.DIM))
+            self.stage.inn = ChainMeter("IN")  # 0.15.0-beta.11: meters (they were the words IN and OUT)
+            self.stage.inn.tint = tint
+            self.modules_row.addWidget(self.stage.inn)
         if compact:
             # 0.14.0-beta.5: too narrow for even two modules (at 1000 wide the panel showed only "+7"): every effect as a small
             # labelled button in two columns instead
@@ -1157,14 +1405,14 @@ class YouBand(QWidget):
         else:
             effects_left = effects
             self._compact = False
-        for i, effect in enumerate(shown, 1):
-            if i > 1:
-                self.modules_row.addWidget(_label("›", color=hud.EDGE_HI))
+        for i, effect in enumerate(shown, 1):  # (0.15.0-beta.11: no "›" between them: the band shows the way)
             module = ChainModule(i, effect)
+            module.tint = tint
             module.clicked.connect(lambda _c=False: self.view.open_effects(self._mic_strip()))
             self.modules_row.addWidget(module, 1)
             module.update_live(getattr(self, "_last_db", -90.0))  # (0.15.0-beta.8: a rebuilt module shows its value at once)
             self.modules.append(module)
+        self.stage.modules = list(self.modules)
         if len(effects_left) > len(shown):
             more = hud.HudButton(f"+{len(effects) - len(shown)}", height=86)
             more.setFixedWidth(44)
@@ -1184,7 +1432,9 @@ class YouBand(QWidget):
         add.clicked.connect(lambda _c=False: self.view.open_effects(self._mic_strip()))
         self.modules_row.addWidget(add)
         if not compact:
-            self.modules_row.addWidget(_label("OUT", font=hud.mono_font(10, 500), color=hud.DIM))
+            self.stage.out = ChainMeter("OUT")
+            self.stage.out.tint = tint
+            self.modules_row.addWidget(self.stage.out)
 
     def _compact_chain(self, effects: list) -> QWidget:
         button = ChainSummary(effects)
@@ -1194,8 +1444,8 @@ class YouBand(QWidget):
     def _shown_effects(self, effects: list) -> list:
         """The effects that fit in the chain panel as modules (0.14.0-beta.2: worked out from its width; the rest go in "+N")."""
         width = self.chain_panel.width() if self.chain_panel.width() > 100 else 700
-        room = width - 36 - 40 - 36 - 12  # the margins, IN and OUT, the + button and the spacing
-        per = MODULE_W + ARROW_W  # a module and the arrow after it
+        room = width - 36 - 2 * (30 + 6) - 36 - 12  # the margins, the IN and OUT meters, the + button and the spacing
+        per = MODULE_W + 6  # a module and the spacing after it (0.15.0-beta.11: no arrow between modules)
         if len(effects) * per <= room:
             return effects
         return effects[: max(0, (room - 44) // per)]
@@ -1301,13 +1551,15 @@ class YouBand(QWidget):
         except Exception:  # noqa: BLE001 - the words are only a summary
             return ""
 
-    def push(self, mic_peak: float) -> None:
+    def push(self, mic_peak: float, levels: Optional[dict] = None) -> None:
         import math
         import time
 
         pos = hud.peak_to_pos(mic_peak)
         muted = self.window_.engine.mic_muted
         self.ring.push(0.0 if muted else pos)
+        if levels is not None:
+            self._push_chain(levels, muted)
         self._loudest = max(getattr(self, "_loudest", 0.0), mic_peak)
         now = time.monotonic()
         if now - getattr(self, "_said", 0.0) < 0.25:  # the words change four times a second: often enough to read
@@ -1319,8 +1571,57 @@ class YouBand(QWidget):
         if text != self.mic_line.text():
             self.mic_line.setText(text)
         self._last_db = db
+        if self.stage.inn is None:  # (the compact summary, or no levels given: the modules' values from the mic's level)
+            for module in self.modules:
+                module.update_live(db, muted)
+
+    CHAIN_FRAME = 1 / 20  # how often the voice band, the meters and the arcs move (20 a second)
+
+    def _push_chain(self, levels: dict, muted: bool) -> None:
+        """0.15.0-beta.11: the voice band, the IN and OUT meters and each module's arc. IN and OUT are measured (before and after
+        the effects); each step between is worked out from the effect's settings, then fitted to the measured OUT."""
+        import math
+        import time
+
+        self._chain_in = max(getattr(self, "_chain_in", 0.0), levels.get(f"in:{self._mic_id()}", 0.0))
+        self._chain_out = max(getattr(self, "_chain_out", 0.0), levels.get(f"fx:{self._mic_id()}", 0.0))
+        now = time.monotonic()
+        last = getattr(self, "_chain_at", 0.0)
+        if now - last < self.CHAIN_FRAME or self.stage.inn is None:
+            return
+        self._chain_at = now
+        peak_in, peak_out, self._chain_in, self._chain_out = self._chain_in, self._chain_out, 0.0, 0.0
+
+        def to_db(v: float) -> float:
+            return 20 * math.log10(v) if v > 1e-6 else -90.0
+
+        in_db, out_db = to_db(peak_in), to_db(peak_out)
+        stage_db = [in_db]
+        level = in_db
         for module in self.modules:
-            module.update_live(db)
+            module.update_live(level, muted)
+            level -= module.taken
+            stage_db.append(level)
+        if out_db > CHAIN_FLOOR_DB and level > CHAIN_FLOOR_DB and self.modules:
+            error = out_db - level  # fitted to the measured end, a share at each step
+            stage_db = [db + error * i / len(self.modules) for i, db in enumerate(stage_db)]
+        stage_db.append(out_db)
+        target = [0.0 if muted else chain_frac(db) for db in stage_db]
+        fall = CHAIN_FALL_PER_SECOND * min(0.25, now - last if last else self.CHAIN_FRAME)
+        shown = getattr(self, "_band", [])
+        if len(shown) != len(target) or hud.reduce() or muted:  # (muted: gone at once, as the mic's ring)
+            shown = target
+        else:
+            shown = [max(t, s - fall) for t, s in zip(target, shown)]
+        self._band = shown
+        self.stage.levels = shown
+        self.stage.inn.set_level(shown[0], -90.0 if muted else in_db)
+        self.stage.out.set_level(shown[-1], -90.0 if muted else out_db)
+        self.stage.update()
+
+    def _mic_id(self) -> str:
+        strip = self._mic_strip()
+        return strip.channel.id if strip is not None else ""
 
 
 # ---------------------------------------------------------------------------------------------------------------- the mix
@@ -1345,6 +1646,8 @@ class ChannelCard(hud.Panel):
         self.setAcceptDrops(True)
         self.dials: dict = {}
         self.mutes: dict = {}
+        self.mix_names: dict = {}
+        self.dial_boxes: dict = {}  # 0.15.0-beta.11: each dial with its name under it
         self.setAccessibleName(self.channel.label)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(16, 14, 16, 16)
@@ -1352,7 +1655,8 @@ class ChannelCard(hud.Panel):
         head = QHBoxLayout()
         head.setSpacing(10)
         letter = (self.channel.label[:1] or "?").upper()
-        head.addWidget(Monogram(letter, self._tint(), 38 if hud.CLEAN else 34))
+        self.monogram = Monogram(letter, self._tint(), 38 if hud.CLEAN else 34)
+        head.addWidget(self.monogram)
         names = QVBoxLayout()
         names.setSpacing(4)
         top = QHBoxLayout()
@@ -1399,10 +1703,13 @@ class ChannelCard(hud.Panel):
             column = QVBoxLayout()
             column.setSpacing(6)
             dial = Dial(mix.label, hud.mix_color(mix.id), size=size)
+            dial.caption_inside = False  # 0.15.0-beta.11: the mix's name is under the dial
             if mix.id == MONITOR:
                 dial.mute_color = CALM_MUTE
             dial.changed.connect(partial(self._on_level, mix.id))
-            column.addWidget(dial, 0, Qt.AlignmentFlag.AlignHCenter)
+            self.mix_names[mix.id] = self._mix_name(mix.label, mix.id)
+            self.dial_boxes[mix.id] = NamedDial(dial, self.mix_names[mix.id])
+            column.addWidget(self.dial_boxes[mix.id], 0, Qt.AlignmentFlag.AlignHCenter)
             mute = hud.HudButton("Mute", hud.mix_tone(mix.id), checkable=True, height=26)
             # 0.15.0-beta.10: the icon always with one or two mixes (its slash says "muted"); the button is then never
             # narrower than the icon and "MUTED" need. With three mixes the word alone fits.
@@ -1420,11 +1727,11 @@ class ChannelCard(hud.Panel):
             )  # (state read back: PySide gives a partial no argument)
             column.addWidget(mute, 0, Qt.AlignmentFlag.AlignHCenter)
             if mix.id == STREAM:
-                # 0.15.0-beta.10: shown in place of the dial and its mute on a channel that carries OBS's own sound
-                wide = max(size, 116) if len(mixes) <= 2 else size
-                self.obs_panel = ObsStreamPanel(view, wide, size + 6 + mute.sizeHint().height())
-                self.obs_panel.hide()
-                column.addWidget(self.obs_panel, 0, Qt.AlignmentFlag.AlignHCenter)
+                # 0.15.0-beta.10: on a channel that carries OBS's own sound, OBS's controls in place of the dial and its mute
+                # (beta.11: a dial that moves OBS's own faders; see ObsBroadcast)
+                self.obs_broadcast = ObsBroadcast(self, size, max(size, 116) if len(mixes) <= 2 else size)
+                for part in self.obs_broadcast.widgets:
+                    column.addWidget(part, 0, Qt.AlignmentFlag.AlignHCenter)
             if i == 1 and len(mixes) >= 2:
                 self.dial_row.addWidget(self.link, 0, Qt.AlignmentFlag.AlignVCenter)
             self.dial_row.addLayout(column)
@@ -1438,6 +1745,14 @@ class ChannelCard(hud.Panel):
 
     def _tint(self) -> str:
         return getattr(self.channel, "color", None) or hud.accent()
+
+    def _mix_name(self, label: str, mix_id: str) -> QLabel:
+        """0.15.0-beta.11: the mix's name under its dial, in the mix's colour (it was inside the ring, where "BROADCAST" ran
+        into the percent)."""
+        font = hud.text_font(12, 600) if hud.CLEAN else hud.hud_font(10, 600, 16)
+        name = _label(label.upper(), font=font, color=hud.mix_text(mix_id))
+        name.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        return name
 
     def _menu(self, button) -> None:
         self.strip._build_add_menu()
@@ -1478,7 +1793,24 @@ class ChannelCard(hud.Panel):
             self.strip._remove_app(key)
         self.view.after_change()
 
+    def refresh_face(self) -> None:
+        """0.15.0-beta.11: the tile shows the app's own icon when one app owns the channel, else the channel's kind."""
+        from . import ui_icons
+
+        apps = list(dict.fromkeys(self.channel.apps))
+        image, name = None, ""
+        if len(apps) == 1 and not self.channel.devices:
+            key = apps[0]
+            name = self.engine.app_label(key)
+            cache = self.view.app_images
+            if key not in cache:
+                cache[key] = ui_icons.app_image(self.engine.app_icon(key), name, key)
+            image = cache[key]
+        self.monogram.set_face(channel_kind(self.channel), image, name if image is not None else "")
+        self.monogram.setToolTip(f"{self.channel.label}: {name}" if image is not None else self.channel.label)
+
     def refresh_tags(self) -> None:
+        self.refresh_face()
         while self.tags_row.count():
             item = self.tags_row.takeAt(0)
             if item.widget():
@@ -1674,15 +2006,15 @@ class ChannelCard(hud.Panel):
         style = readouts.style_for(self.engine.mixer, self.channel)
         linked = bool(getattr(self.channel, "linked", False))
         own = self.channel.id in self.view.obs_own_ids
-        panel = getattr(self, "obs_panel", None)
-        if panel is not None:
-            if own != panel.isVisibleTo(self):
-                panel.setVisible(own)
-                self.dials[STREAM].setVisible(not own)
+        obs = getattr(self, "obs_broadcast", None)
+        if obs is not None:
+            if own != obs.box.isVisibleTo(self):
+                obs.show(own)
+                self.dial_boxes[STREAM].setVisible(not own)
                 self.mutes[STREAM].setVisible(not own)
-                self.link.setVisible(not own and len(self.dials) >= 2)  # (nothing to link: the panel is not a dial)
+                self.link.setVisible(not own and len(self.dials) >= 2)  # (Link is between Sluice's own two dials)
             if own:
-                panel.sync()
+                obs.sync()
         for mix_id, dial in self.dials.items():
             dial.set_db(self.channel.levels.get(mix_id, 0.0))
             muted = bool(self.channel.mutes.get(mix_id)) or (bool(self.channel.devices) and self.engine.mic_muted)
@@ -1709,6 +2041,9 @@ class ChannelCard(hud.Panel):
             level = levels.get(f"ch:{self.channel.id}:{mix_id}", 0.0)
             loudest = max(loudest, level)
             dial.push(level)
+        obs = getattr(self, "obs_broadcast", None)
+        if obs is not None and obs.box.isVisible():
+            obs.push(levels)
         now = time.monotonic()
         if loudest > 0.02:
             self._sound_at = now
@@ -2243,6 +2578,7 @@ class ConsoleView(_Floor):
         self.window_ = window
         self.setObjectName("console")
         self.cards: list = []
+        self.app_images: dict = {}  # 0.15.0-beta.11: an app's icon for the tiles, read once for each app
         self.master: Optional[MasterCard] = None
         self.add_card: Optional[AddCard] = None
         outer = QVBoxLayout(self)
@@ -2581,4 +2917,4 @@ class ConsoleView(_Floor):
         for strip in self.window_.strips:
             if strip.channel.devices:
                 mic = max([mic] + [levels.get(f"ch:{strip.channel.id}:{m.id}", 0.0) for m in self.window_.engine.mixer.mixes])
-        self.you.push(mic)
+        self.you.push(mic, levels)
