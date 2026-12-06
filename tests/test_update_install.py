@@ -572,7 +572,11 @@ def test_the_last_rebuild_is_remembered_for_the_bug_report(tmp_path):
 
     path = tmp_path / "engine-rebuild.json"
     update_install.remember_rebuild("the build failed (pip)", path, when=1000.0)
-    assert update_install.last_rebuild(path) == {"at": 1000.0, "result": "the build failed (pip)"}
+    assert update_install.last_rebuild(path) == {
+        "at": 1000.0,
+        "result": "the build failed (pip)",
+        "how": "built here",
+    }  # beta.14: the record also says how the engine was put in
     update_install.remember_rebuild("", path, when=2000.0)
     assert update_install.last_rebuild(path)["result"] == "ok"
     assert update_install.last_rebuild(tmp_path / "missing.json") is None

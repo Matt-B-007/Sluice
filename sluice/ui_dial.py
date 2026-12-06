@@ -78,6 +78,7 @@ class Dial(QWidget):
         # 0.15.0-beta.11: a channel card writes the mix's name under the dial ("BROADCAST" ran into the percent inside the
         # ring); the room it leaves goes to a larger percent and dB. Master and the desktop widgets keep it inside.
         self.caption_inside = True
+        self.key_focus = False  # 0.15.0-beta.14: focus came from the keyboard (the focus ring is drawn only then)
         self.placeholder = ""  # 0.15.0-beta.11: words shown in place of the level while the dial cannot be used ("SET IN OBS")
         self._base_key = None
         self.setFixedSize(size, size)
@@ -229,6 +230,10 @@ class Dial(QWidget):
             self.ask_level()
         else:
             super().keyPressEvent(event)
+            return
+        if not self.key_focus:  # (a key that moved the dial after a click: the ring shows from now on)
+            self.key_focus = True
+            self.update()
 
     def ask_level(self) -> None:
         """0.14.0-beta.2: type an exact level (the old cards had a number box)."""
@@ -253,6 +258,13 @@ class Dial(QWidget):
         menu.deleteLater()
 
     def focusInEvent(self, event) -> None:  # noqa: N802
+        # 0.15.0-beta.14: the dotted focus ring is for the keyboard (Tab, a shortcut). A click also gives the dial the
+        # keyboard, but the ring then looked like something the sound was doing ("a white circle around the dial").
+        self.key_focus = event.reason() in (
+            Qt.FocusReason.TabFocusReason,
+            Qt.FocusReason.BacktabFocusReason,
+            Qt.FocusReason.ShortcutFocusReason,
+        )
         self.update()
         super().focusInEvent(event)
 
@@ -479,7 +491,7 @@ class Dial(QWidget):
             p.drawText(unit_box, int(Qt.AlignmentFlag.AlignCenter), unit)
         if self.style_letter != "L":
             readouts.draw(p, readout_box, self.style_letter, self.state, self.color)
-        if self.hasFocus():
+        if self.hasFocus() and self.key_focus:
             p.setPen(QPen(QColor(hud.TEXT), 1, Qt.PenStyle.DotLine))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawEllipse(c, 60 * k - 1, 60 * k - 1)
@@ -651,7 +663,7 @@ def _paint_clean(self) -> None:
     if QFontMetricsF(small).horizontalAdvance(caption) <= room or not self.caption_optional:
         caption = QFontMetricsF(small).elidedText(caption, Qt.TextElideMode.ElideRight, room)
         p.drawText(QRectF(c.x() - 40 * k, c.y() + 35 * k, 80 * k, 14 * k), centre, caption)
-    if self.hasFocus():
+    if self.hasFocus() and self.key_focus:
         p.setPen(QPen(QColor(hud.TEXT), 1, Qt.PenStyle.DotLine))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawEllipse(c, 60 * k - 1, 60 * k - 1)

@@ -107,6 +107,12 @@ def install(
         problem = _pip(python, wheel, run)
         if not problem:
             log.info("installed the ready-built engine %s", wheel.name)
+            try:  # 0.15.0-beta.14: remembered for the bug report (it said only when the engine was last built here)
+                from . import update_install
+
+                update_install.remember_rebuild("ok", how="installed ready-built")
+            except Exception:  # (never a reason for the install to count as failed)
+                log.debug("could not note the engine install", exc_info=True)
             return ""
         log.warning("the ready-built engine did not install (%s); trying to build it", problem)
     base = root() if folder is None else folder

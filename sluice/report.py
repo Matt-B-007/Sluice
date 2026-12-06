@@ -848,7 +848,8 @@ def engine_summary(
         line = "Audio engine: Python (the Rust engine is not installed)"
     if rebuild:
         when = time.strftime("%Y-%m-%d %H:%M", time.localtime(rebuild["at"]))
-        line += f". Last rebuild: {when}, {'worked' if rebuild['result'] == 'ok' else rebuild['result']}"
+        how = rebuild.get("how") or "built here"  # 0.15.0-beta.14: an install from the release counts too
+        line += f". Engine last put in: {when} ({how}), {'worked' if rebuild['result'] == 'ok' else rebuild['result']}"
     return line + ".\n"
 
 

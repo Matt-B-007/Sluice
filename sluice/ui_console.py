@@ -863,6 +863,7 @@ class ObsBroadcast:
         self.name = card._mix_name("Broadcast", STREAM)
         self.box = NamedDial(self.dial, self.name)
         self.row = QWidget()
+        self.row.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         line = QHBoxLayout(self.row)
         line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(6)
@@ -1061,7 +1062,7 @@ class ChainModule(QPushButton):
             self.work = min(1.0, cut / max(1.0, self.param("reduction_db", 6)))
         if not hud.CLEAN:
             self.value, self.short = self.value.upper(), self.short.upper()
-        shown = (self.value, round(mic_db), round(self.work, 2), muted)
+        shown = (self.value, self.short, round(self.work * 50), muted)  # (0.15.0-beta.14: only what is drawn)
         if shown != getattr(self, "_shown", None):
             self._shown = shown
             self.update()
@@ -1407,6 +1408,7 @@ class YouBand(QWidget):
         self.stage.inn = self.stage.out = None
         self.stage.levels = []
         self._band = []
+        self._band_look = None
         if not compact:  # (no IN and OUT around the summary: the room goes to the names)
             self.stage.inn = ChainMeter("IN")  # 0.15.0-beta.11: meters (they were the words IN and OUT)
             self.stage.inn.tint = tint
@@ -1631,10 +1633,16 @@ class YouBand(QWidget):
         else:
             shown = [max(t, s - fall) for t, s in zip(target, shown)]
         self._band = shown
-        self.stage.levels = shown
         self.stage.inn.set_level(shown[0], -90.0 if muted else in_db)
         self.stage.out.set_level(shown[-1], -90.0 if muted else out_db)
-        self.stage.update()
+        # 0.15.0-beta.14: the band is drawn again only when it would look different (to a third of a pixel). It was drawn
+        # 20 times a second whatever happened, and the glass modules over it with it: about 170 repaints a second with a
+        # silent microphone, which doubled Sluice's CPU with the window open (a beta.13 report: 4.4% to 8.1%).
+        look = tuple(round(v * 150) for v in shown)
+        if look != getattr(self, "_band_look", None):
+            self._band_look = look
+            self.stage.levels = shown
+            self.stage.update()
 
     def _effect_activity(self, effect_id: str) -> float:
         instance = self.window_.engine.effect_instance(effect_id)
@@ -1831,14 +1839,47 @@ class ChannelCard(hud.Panel):
         self.monogram.set_face(channel_kind(self.channel), image, name if image is not None else "")
         self.monogram.setToolTip(f"{self.channel.label}: {name}" if image is not None else self.channel.label)
 
-    def refresh_tags(self) -> None:
+    def refresh_tags(self, force: bool = False) -> bool:
+        """The app and device tags on the card. 0.15.0-beta.14: they are made again only when they would differ (returns True
+        then). Before, every card threw its tags away and made them again each time any app anywhere started or stopped;
+        when OBS closed (seven streams going one after another) that was a burst of rebuilds on glass: the window
+        flickered and parts of it stayed black until it was scrolled."""
         self.refresh_face()
+        entries = self._tag_entries()
+        engine = self.engine
+        locks = tuple(
+            engine.routed_elsewhere(key) if kind == "app" and hasattr(engine, "routed_elsewhere") else ""
+            for kind, key, _n in entries[:2]
+        )
+        shown = (
+            tuple(entries),
+            locks,
+            bool(getattr(self.channel, "is_desktop", False)),
+            hud.CLEAN,
+            hud.LIVE,  # (the theme's colours; not the card's light now: push() changes the tags' lights where they are)
+            hud.SEG_OFF,
+        )
+        if shown == getattr(self, "_tags_shown", None) and not force:
+            self._refresh_fx_text()
+            self.refresh_badge()
+            return False
+        self._tags_shown = shown
+        self.setUpdatesEnabled(False)  # (one repaint for the whole change, not one for each tag taken off and put on)
+        try:
+            self._rebuild_tags(entries)
+        finally:
+            self.setUpdatesEnabled(True)
+        self.refresh_badge()
+        self._refresh_fx_text()
+        self.update()
+        return True
+
+    def _rebuild_tags(self, entries: list) -> None:
         while self.tags_row.count():
             item = self.tags_row.takeAt(0)
             if item.widget():
                 item.widget().hide()
                 item.widget().deleteLater()
-        entries = self._tag_entries()
         self.tags = [self._make_tag(entry) for entry in entries[:2]]
         for tag in self.tags:
             self.tags_row.addWidget(tag)
@@ -1859,7 +1900,8 @@ class ChannelCard(hud.Panel):
                 self.tags_row.addWidget(more)
                 self.more_button = more
             self.tags_row.addStretch(1)
-        self.refresh_badge()
+
+    def _refresh_fx_text(self) -> None:
         active = [e for e in self.channel.effects if not e.bypass]
         count = len(self.channel.effects)
         self.fx.setText(f"FX {len(active)}" if count else "FX")
@@ -2485,13 +2527,17 @@ class AddCard(hud.Panel):
         self.refresh()
 
     def refresh(self) -> None:
+        bar = getattr(self.window_, "apps_bar", None)
+        found = bar._outside()[:4] if bar is not None else []
+        shown = (tuple(tuple(f) for f in found), hud.CLEAN)
+        if shown == getattr(self, "_shown", None):  # 0.15.0-beta.14: made again only when the list differs
+            return
+        self._shown = shown
         while self.apps_box.count():
             item = self.apps_box.takeAt(0)
             if item.widget():
                 item.widget().hide()
                 item.widget().deleteLater()
-        bar = getattr(self.window_, "apps_bar", None)
-        found = bar._outside()[:4] if bar is not None else []
         if not found:
             self.apps_box.addWidget(_label("None right now.", font=hud.mono_font(10.5, 500), color=hud.DIM))
         for key, name, playing in found:
@@ -2923,12 +2969,42 @@ class ConsoleView(_Floor):
     def refresh_sources(self) -> None:
         before = self.obs_own_ids
         self._note_obs_own()
+        changed = False
         for card in self.cards:
-            card.refresh_tags()
+            changed = card.refresh_tags() or changed
             if self.obs_own_ids != before:  # (OBS started or stopped playing into a channel: its card follows at once)
                 card.sync()
+                changed = True
         if self.add_card is not None:
             self.add_card.refresh()
+        if changed:
+            self.repaint_soon()
+
+    def repaint_soon(self) -> None:
+        """0.15.0-beta.14: after cards changed what they show, the whole channel area is painted again once things have
+        settled (and once more a moment later), so no part of the glass is left showing what was there before."""
+        from PySide6.QtCore import QTimer
+
+        timers = getattr(self, "_repaint_timers", None)
+        if timers is None:
+            # The timers belong to this view, so they stop with it. (A bare QTimer.singleShot outlived a closed window
+            # and painted a view Qt had already deleted: a crash in the tests on Python 3.10.)
+            timers = []
+            for wait in (0, 180):
+                timer = QTimer(self)
+                timer.setSingleShot(True)
+                timer.setInterval(wait)
+                timer.timeout.connect(self._repaint_all)
+                timers.append(timer)
+            self._repaint_timers = timers
+        for timer in timers:
+            timer.start()
+
+    def _repaint_all(self) -> None:
+        area = getattr(self, "scroll", None)
+        if area is not None and area.viewport() is not None:
+            area.viewport().update()
+        self.update()
 
     def push(self, levels: dict) -> None:
         for card in self.cards:

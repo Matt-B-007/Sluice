@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.15.0-beta.14
+Fixes from the beta.13 reports. **Not in this version:** the Rust service (Sluice's inner workings moved out of Python).
+It was planned alongside these fixes and is not started; the fixes are released now so they can be tested, and the service
+is the next beta. This version runs on the same Python core as beta.13, and the audio engine is unchanged (0.16.0).
+
+**Fixed: the window flickered, and parts went black, when OBS closed**
+- OBS has several sound streams. As each one went, every channel card threw away its app tags and made them again, and
+  a name label jumped between one line's height and two. A card now makes its tags again only when what it shows has
+  changed (its apps, their locks, the look or the theme); the *Add channel* card likewise.
+- After a change, the whole channel area is painted again (at once, and once more a moment later).
+- Measured with a stand-in for OBS with seven streams: closing it made no other card rebuild (each was rebuilt seven
+  times before), and resize events fell from about 364 to 3.
+- **Not reproduced:** the black patches never showed on the development computer (it has no screen), so that part is
+  fixed by reasoning, not seen fixed. If parts still go black, please send a report.
+
+**Fixed: more CPU with the window open** (a report: 4.4% became 8 to 9%)
+- The voice chain's band and the modules over it were drawn 20 times a second whatever happened. They are now drawn only
+  when what they show changes. Measured with a silent microphone: from about 170 repaints a second to 3.
+
+**Fixed: a white circle around a dial**
+- The dotted ring is the keyboard's focus mark. It showed after a click too, and stayed while sound moved the dial, so
+  it looked like part of the meter. It now shows only when a dial is reached with Tab (or a shortcut), or once you use the
+  keys on it. In both looks.
+
+**The bug report**
+- "Last rebuild" is now **Engine last put in**, with how: *installed ready-built* or *built here*. (Before, a ready-built
+  engine left an old build's date there.)
+- Under Memory: how many Python objects and widgets are alive now, and how many after the first minute. If memory grows
+  and these do not, it is memory not yet given back, not a leak. In the tests here (the Effects window, the On Air
+  panel, metering, six reports, 3,000 OBS events) none of them grew; a long session's report will say more.
+
+**Tests**
+- New: `tests/test_015_beta14.py` (8 tests) for the above.
+- Found by the Python 3.10 run before release, and fixed: the new delayed repaint first used a bare timer that outlived a
+  closed window and crashed. Its timers now belong to the channel area and stop with it (one of the 8 tests).
+- Found by StowLock on the first beta.14 zip, and fixed: a card's light (lit while its channel makes sound) was part of
+  what was compared, so a card still made its tags again each time it lit or went dark. The Mic card did that during
+  `test_a_cards_tags_are_made_again_only_when_they_differ` on a real computer and the test failed; here the timing never
+  fell that way. The light is no longer compared (the tags change their light where they are), and the test now lights
+  every card and lets it go dark on purpose, so it no longer depends on timing. The test was not loosened: it checks more.
+- The widget count in the report counts the widgets Python holds; it does not ask Qt for a list of every widget.
+- Changed, and why: `test_report_files_and_lock` looked for the words "Last rebuild"; the line is now "Engine last put
+  in: … (built here)". `test_update_install` compared the whole saved record, which now has a `how` field. Neither is
+  looser: both check the new text and field.
+
 ## 0.15.0-beta.13
 Two new built-in effects, VST3 plugins retired, and a smaller install. **Not in this version:** moving Sluice's inner
 workings (settings, app routing, OBS, updates, reports, controllers) from Python into a Rust service was planned for it

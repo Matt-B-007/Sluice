@@ -119,7 +119,8 @@ def test_the_report_says_which_engine_and_how_the_last_rebuild_went():
 
     line = report.engine_summary("0.9.6", "0.10.1", True, "", {"at": 0.0, "result": "the build failed (pip not found)"})
     assert line.startswith("Audio engine: Rust 0.9.6 (this Sluice comes with 0.10.1")
-    assert "Last rebuild:" in line and "the build failed (pip not found)" in line
+    # (0.15.0-beta.14: the line reads "Engine last put in: when (how), result"; it read "Last rebuild: when, result")
+    assert "Engine last put in:" in line and "(built here)" in line and "the build failed (pip not found)" in line
     assert report.engine_summary("0.10.1", "0.10.1", False, "", None) == "Audio engine: Rust 0.10.1.\n"
     assert "worked" in report.engine_summary("0.10.1", "0.10.1", False, "", {"at": 0.0, "result": "ok"})
     assert "Python" in report.engine_summary("", "0.10.1", False, "ImportError: wrong CPU", None)

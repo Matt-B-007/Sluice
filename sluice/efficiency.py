@@ -208,6 +208,7 @@ class Tracker:
         self.audio_read_at = 0.0
         self.rss_baseline: Optional[float] = None
         self.rss_samples: list = []  # (seconds since start, MB)
+        self.things_baseline: Optional[tuple] = None  # 0.15.0-beta.14: (Python objects, widgets) after the first minute
         self.last_written = 0.0
         self.engine = None
 
@@ -233,6 +234,7 @@ class Tracker:
             self.audio_cpu_last = used
         if self.rss_baseline is None and now - self.started >= BASELINE_SECONDS:
             self.rss_baseline = _status("VmRSS")
+            self.things_baseline = things_alive()
         if self.rss_baseline is not None and (
             not self.rss_samples or now - self.started - self.rss_samples[-1][0] >= MEMORY_EVERY
         ):
@@ -268,6 +270,8 @@ class Tracker:
             "rss_peak_mb": _mb(_status("VmHWM")),
             "rss_baseline_mb": _mb(self.rss_baseline),
             "rss_over_time": [list(sample) for sample in self.rss_samples],
+            "things_baseline": list(self.things_baseline) if self.things_baseline else None,
+            "things_now": list(things_alive()),
             "startup": dict(STARTUP),
             "threads": _status("Threads"),
             "helper_cpu_seconds": round(max(0.0, _helper_cpu_seconds() - self.helper_cpu_start), 3),
@@ -499,6 +503,33 @@ def wait_line(wait) -> str:
     return text
 
 
+def things_alive() -> tuple:
+    """0.15.0-beta.14: (Python objects, widgets) alive now. When memory grows, these tell a leak (they grow with it) from
+    memory the system has not taken back yet or one-time caches (they stay as they were)."""
+    import gc
+    import sys
+
+    objects = gc.get_objects()
+    widgets = 0
+    module = sys.modules.get("PySide6.QtWidgets")  # (not imported here: the command-line report has no Qt)
+    if module is not None:
+        # The widgets Python holds, counted among its own objects. Not QApplication.allWidgets(): that makes a Python
+        # object for every widget Qt has, also ones Qt is about to delete, and it crashed a later test on Python 3.10.
+        base = module.QWidget
+        widgets = sum(1 for thing in objects if isinstance(thing, base))
+    return len(objects), widgets
+
+
+def things_line(data: dict) -> str:
+    base, now = data.get("things_baseline"), data.get("things_now")
+    if not base or not now:
+        return ""
+    return (
+        f"  alive now: {now[0]} Python objects and {now[1]} widgets (after the first minute: {base[0]} and {base[1]}); "
+        "a leak shows as these growing with the memory"
+    )
+
+
 def memory_over_time(samples: list, every: float = 3600.0) -> str:
     """0.12.4: the memory samples, one an hour (the first and the latest always), as "0:01 61 MB · 1:00 63 MB · …"."""
     shown, next_at = [], None
@@ -613,6 +644,8 @@ def format_section(data: Optional[dict], source: str = "") -> str:
         over = memory_over_time(data.get("rss_over_time") or [])
         if over:
             lines.append("  over time: " + over)
+        if things_line(data):
+            lines.append(things_line(data))
         if data.get("startup"):
             lines.append("")
             lines.append("Start-up (seconds after the process started, and the step's own share)")

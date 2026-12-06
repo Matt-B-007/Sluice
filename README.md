@@ -60,26 +60,26 @@ The On Air panel (the On Air button in the top bar, Ctrl+Shift+O, or a middle-cl
 ![On Air panel](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.15.0-beta.13
-- **A De-esser**: a new built-in effect that tames harsh "s" and "sh" sounds. Add it from the Effects window; it runs
-  after the EQ and before the Compressor, and its arc in the voice chain lights on each "s".
+## What's new in 0.15.0-beta.14
+Fixes from the beta.13 reports:
+
+- **The window no longer flickers when OBS closes.** Each of OBS's sound streams that went made every channel card throw
+  its app tags away and make them again. A card now changes only when its own apps do, and the channel area is painted
+  again afterwards. (The black patches did not show on the development computer, so please say if you still see them.)
+- **Less CPU with the window open**: the voice chain is drawn only when its levels change, not 20 times a second.
+- **No white circle on a dial after a click**: that ring is the keyboard's focus mark, and now shows only when you reach
+  a dial with Tab or use the keys on it.
+- **The bug report** says when the engine was last put in and how (ready-built, or built on your computer), and counts
+  what Sluice is holding, so that a memory leak can be told from memory not yet given back.
+- **Not in this version**: the move of Sluice's inner workings to a Rust service. It is the next beta.
+
+### In beta.13
+- **A De-esser**: a new built-in effect that tames harsh "s" and "sh" sounds.
 - **AI noise removal**: the Noise Reducer has a *Kind*: Standard, or **AI**, a small neural network that also follows
-  noise that changes (a keyboard, a dog, a fan speeding up). It adds 10 ms of delay.
-- **VST3 plugins are no longer loaded.** Sluice runs only its own effects, all in its audio engine. A plugin you had on a
-  channel is taken off, named once under *Needs a look*, and kept in the settings file.
+  noise that changes. It adds 10 ms of delay.
+- **VST3 plugins are no longer loaded.** A plugin you had on a channel is taken off, named once under *Needs a look*, and
+  kept in the settings file.
 - **Smaller install**: pedalboard is no longer needed to run Sluice.
-- **Not in this version**: the move of Sluice's inner workings to a Rust service, planned for it, is not done yet.
-
-### In beta.12
-The first step toward 1.0 (see [docs/ROAD-TO-1.0.md](docs/ROAD-TO-1.0.md)):
-
-- **An Arch package.** Sluice can be installed from the AUR like any other app (see *Install*); it updates with the rest of
-  your system.
-- **This page is shorter**: it says what Sluice is, how to install it and how to use it. Each version's changes are in
-  [CHANGELOG.md](CHANGELOG.md). New screenshots of both looks.
-- **Help test it**: [docs/TESTING.md](docs/TESTING.md) says what to try on your computer and how to send a report.
-  Reports from other distributions and desktops are what 1.0 needs most.
-- Small things: the voice chain's IN meter turns amber at −3 dB (it did at −6, an ordinary speaking level).
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 

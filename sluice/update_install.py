@@ -579,8 +579,9 @@ def rebuild_state_path() -> Optional[Path]:
         return None
 
 
-def remember_rebuild(result: str, path: Optional[Path] = None, when: Optional[float] = None) -> None:
-    """Keep the last rebuild attempt for the bug report: when, and "ok" or what went wrong."""
+def remember_rebuild(result: str, path: Optional[Path] = None, when: Optional[float] = None, how: str = "built here") -> None:
+    """Keep the last time the engine was put in for the bug report: when, "ok" or what went wrong, and how (0.15.0-beta.14:
+    "installed ready-built" as well as "built here")."""
     import time
 
     path = path or rebuild_state_path()
@@ -588,7 +589,7 @@ def remember_rebuild(result: str, path: Optional[Path] = None, when: Optional[fl
         return
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"at": time.time() if when is None else when, "result": result or "ok"}))
+        path.write_text(json.dumps({"at": time.time() if when is None else when, "result": result or "ok", "how": how}))
     except OSError:
         pass
 
