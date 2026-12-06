@@ -60,26 +60,21 @@ The On Air panel (the On Air button in the top bar, Ctrl+Shift+O, or a middle-cl
 ![On Air panel](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.15.0-beta.14
-Fixes from the beta.13 reports:
+## What's new in 0.15.0-beta.15
+- **Sluice's inner workings now run in Rust**, in a service inside Sluice (not a second program): reading and saving your
+  settings, the control socket, which app goes where and when to leave one alone, update checks and their signatures, the
+  bug report's clean-up, controllers (MIDI) and the OBS connection's messages. The window is the same.
+- **The control socket answers only you**: the system is asked who is calling, and anyone else is hung up on.
+- **Nothing to set up**: the update puts in the new audio engine (0.17.0) by itself. Until it is in, and on any computer
+  where it cannot be, Sluice runs exactly as in beta.14. Going back to beta.14 works as before.
+- **The bug report** says which parts run in the service, and puts this version's CPU, memory and start-up next to the
+  version before's (once each has had a session of a few minutes).
 
-- **The window no longer flickers when OBS closes.** Each of OBS's sound streams that went made every channel card throw
-  its app tags away and make them again. A card now changes only when its own apps do, and the channel area is painted
-  again afterwards. (The black patches did not show on the development computer, so please say if you still see them.)
-- **Less CPU with the window open**: the voice chain is drawn only when its levels change, not 20 times a second.
-- **No white circle on a dial after a click**: that ring is the keyboard's focus mark, and now shows only when you reach
-  a dial with Tab or use the keys on it.
-- **The bug report** says when the engine was last put in and how (ready-built, or built on your computer), and counts
-  what Sluice is holding, so that a memory leak can be told from memory not yet given back.
-- **Not in this version**: the move of Sluice's inner workings to a Rust service. It is the next beta.
-
-### In beta.13
-- **A De-esser**: a new built-in effect that tames harsh "s" and "sh" sounds.
-- **AI noise removal**: the Noise Reducer has a *Kind*: Standard, or **AI**, a small neural network that also follows
-  noise that changes. It adds 10 ms of delay.
-- **VST3 plugins are no longer loaded.** A plugin you had on a channel is taken off, named once under *Needs a look*, and
-  kept in the settings file.
-- **Smaller install**: pedalboard is no longer needed to run Sluice.
+### In beta.14
+- **The window no longer flickers when OBS closes**, and uses less CPU with the window open (the voice chain is drawn only
+  when its levels change).
+- **No white circle on a dial after a click**: the keyboard's focus mark shows only for the keyboard.
+- **The bug report** says when the engine was last put in and how, and counts what Sluice is holding.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 

@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
+from . import service
 from .model import MIN_DB
 
 log = logging.getLogger("sluice.midi")
@@ -48,8 +49,12 @@ class Parser:
     def __init__(self) -> None:
         self._status = 0
         self._data: list = []
+        rust = service.rust()
+        self._rust = rust.MidiParser() if rust is not None else None  # 0.15.0-beta.15: the service reads the bytes
 
     def feed(self, data: bytes) -> list:
+        if self._rust is not None:
+            return [MidiEvent(kind, channel, number, value) for kind, channel, number, value in self._rust.feed(bytes(data))]
         events = []
         for byte in data:
             if byte >= 0xF8:  # real-time (clock, active sensing): may appear anywhere, ignore
@@ -129,6 +134,8 @@ class Binding:
 
 def fader_to_db(value: int) -> float:
     """Audio taper for a 0-127 fader: top = 0 dB, about -12 dB at the middle, bottom = silence."""
+    if service.rust() is not None and isinstance(value, int) and abs(value) < 2**62:
+        return service.rust().midi_fader_to_db(int(value))
     if value <= 0:
         return MIN_DB
     return max(MIN_DB, 40.0 * math.log10(min(value, 127) / 127.0))
@@ -136,13 +143,19 @@ def fader_to_db(value: int) -> float:
 
 def encoder_delta(value: int) -> int:
     """Relative-encoder value to a signed click count. 1-63 are clockwise, 65-127 counter-clockwise (two's complement)."""
+    if service.rust() is not None and isinstance(value, int) and abs(value) < 2**62:
+        return service.rust().midi_encoder_delta(int(value))
     if value == 0 or value == 64:
         return 0
     return value if value < 64 else value - 128
 
 
 def request_for(binding: Binding, event: MidiEvent) -> Optional[dict]:
-    """The control request an event triggers, or None if it triggers nothing."""
+    """The control request an event triggers, or None if it triggers nothing. (0.15.0-beta.15: the service decides.)"""
+    rust = service.rust()
+    if rust is not None and isinstance(event.value, int) and abs(event.value) < 2**62:
+        found = rust.midi_request_for(service.dumps(binding.to_dict()), event.kind, int(event.value))
+        return json.loads(found) if found is not None else None
     request: dict = {"cmd": binding.action}
     if binding.channel:
         request["channel"] = binding.channel

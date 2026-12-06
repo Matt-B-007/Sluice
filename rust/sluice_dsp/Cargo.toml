@@ -1,6 +1,6 @@
 [package]
 name = "sluice_dsp"
-version = "0.16.0"
+version = "0.17.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Sluice's audio engine: its PipeWire connection, mixing graph and effects in Rust"
@@ -18,6 +18,16 @@ rustfft = "6.4"
 pipewire = "0.9"
 # 0.15.0-beta.13: the "AI" choice of the Noise Reducer (RNNoise in Rust; BSD-3-Clause). Only the library: no command-line tool.
 nnnoiseless = { version = "0.5", default-features = false }
+# 0.15.0-beta.15: the service (settings, the control socket, app routing, updates, reports, controllers, OBS)
+libc = "0.2"
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+base64 = "0.22"
+blake2 = "0.10"
+ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+sha1 = "0.10"
+regex = "1"
+fancy-regex = "0.14"
 
 [profile.release]
 opt-level = 3

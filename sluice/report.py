@@ -735,7 +735,20 @@ def hardware_summary() -> str:
 
 
 def anonymize(text: str) -> str:
-    """Replace details that identify a person or a machine with placeholders."""
+    """Replace details that identify a person or a machine with placeholders. (0.15.0-beta.15: the service does it, with the
+    same rules in the same order; this computer's home folder, user and machine names are found here.)"""
+    from . import service
+
+    if service.rust() is not None:
+        try:
+            user = os.environ.get("USER") or os.environ.get("LOGNAME") or Path.home().name
+        except Exception:  # no home folder or user name on this system: nothing to hide, so nothing to replace
+            user = ""
+        try:
+            home = str(Path.home())
+        except Exception:  # (the same: no home folder, nothing to replace)
+            home = ""
+        return service.rust().anonymize(text, home, user, platform.node())
     home = str(Path.home()).rstrip("/")
     if home and home != "/":
         text = text.replace(home, "~")
@@ -851,6 +864,19 @@ def engine_summary(
         how = rebuild.get("how") or "built here"  # 0.15.0-beta.14: an install from the release counts too
         line += f". Engine last put in: {when} ({how}), {'worked' if rebuild['result'] == 'ok' else rebuild['result']}"
     return line + ".\n"
+
+
+def before_after(efficiency_data) -> str:
+    """0.15.0-beta.15: this version next to the one before (on its own line under the Efficiency line), or ""."""
+    line = efficiency.before_after_line(efficiency_data)
+    return "\n" + line if line else ""
+
+
+def service_summary() -> str:
+    """0.15.0-beta.15: one line on Sluice's service: which inner workings run in Rust, or that Python does them (and why)."""
+    from . import service
+
+    return f"Service: {service.summary()}.\n"
 
 
 def look_summary() -> str:
@@ -1004,8 +1030,10 @@ def _build_report(log_lines: int, include_settings: bool, snapshot: Optional[dic
         + look_summary()
         + window_summary()
         + _safe(engine_summary)
+        + _safe(service_summary)
         + _safe(lambda: update_history(logs.log_path().read_text(encoding="utf-8", errors="replace")))
         + efficiency.summary_line(efficiency_data)
+        + _safe(lambda: before_after(efficiency_data))
     ]
     parts.append(_section("sluice", f"version {__version__}\nPython {platform.python_version()}\n{platform.platform()}"))
     if window_layout():

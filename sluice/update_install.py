@@ -177,6 +177,10 @@ def download(url: str, dest: Path, progress: Optional[Callable[[int, int], None]
 
 
 def sha256_of(path: Path) -> str:
+    from . import service
+
+    if service.rust() is not None:  # 0.15.0-beta.15: in the service (without holding up the window)
+        return service.rust().sha256_file(str(path))
     import hashlib
 
     digest = hashlib.sha256()
@@ -188,6 +192,10 @@ def sha256_of(path: Path) -> str:
 
 def parse_checksum(text: str, filename: str) -> str:
     """The hash from a ``sha256sum`` file (``<hash>  <name>``), or a bare hash. '' when it cannot be trusted."""
+    from . import service
+
+    if service.rust() is not None:  # 0.15.0-beta.15: in the service
+        return service.rust().parse_checksum(text, filename)
     for line in text.splitlines():
         parts = line.strip().split(None, 1)
         if not parts or not re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]):

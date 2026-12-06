@@ -10,6 +10,7 @@ mod pw_control;
 mod pw_io;
 mod reducers;
 mod room;
+mod service;
 mod stft;
 mod voice;
 
@@ -1378,6 +1379,7 @@ fn sluice_dsp(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(echo_energy, m)?)?;
     m.add_function(wrap_pyfunction!(accumulate, m)?)?;
     m.add_function(wrap_pyfunction!(finish_mix, m)?)?;
+    service::register(m)?; // 0.15.0-beta.15
     m.add("VERSION", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }

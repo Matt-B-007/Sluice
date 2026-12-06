@@ -604,7 +604,68 @@ class Mixer:
 
     @classmethod
     def from_dict(cls, data: object) -> "Mixer":
-        """Build a mixer from saved data. Anything malformed falls back to defaults."""
+        """Build a mixer from saved data. Anything malformed falls back to defaults. 0.15.0-beta.15: the service checks and
+        cleans the data (``service.settings_check``, the same rules as ``_from_dict_python``, which stays as the fallback)."""
+        from . import service
+
+        rust = service.rust()
+        if rust is not None and service.plain_json(data):
+            try:
+                checked = json.loads(rust.settings_check(service.dumps(data), settings_rules()))
+            except (ValueError, TypeError):
+                checked = None
+            if checked is not None:
+                return cls._from_checked(checked)
+        return cls._from_dict_python(data)
+
+    @classmethod
+    def _from_checked(cls, checked: dict) -> "Mixer":
+        """A mixer from what the service kept of saved settings."""
+        mixer = cls.default()
+        if not checked.get("ok"):
+            return mixer
+        for key, value in checked["set"].items():
+            setattr(mixer, key, value)
+        mixer.retired_effects = [(cid, dict(entry)) for cid, entry in checked["retired_effects"]]
+        mixer.dropped_plugins = [(label, name) for label, name in checked["dropped_plugins"]]
+        for patch in checked["mixes"]:
+            mix = mixer.mix(patch["id"])
+            for key in ("device", "gain_db", "mute", "limiter"):
+                if key in patch:
+                    setattr(mix, key, patch[key])
+        if checked["channels"] is None:
+            return mixer
+        channels = []
+        for item in checked["channels"]:
+            channel = Channel(
+                id=item["id"], label=item["label"], color=item["color"], linked=item["linked"], separate=item["separate"]
+            )
+            channel.devices = list(item["devices"])
+            channel.apps = list(item["apps"])
+            channel.levels = dict(item["levels"])
+            channel.mutes = dict(item["mutes"])
+            channel.effects = [
+                Effect(
+                    id=e["id"] or new_effect_id(),
+                    kind=e["kind"],
+                    name=e["name"],
+                    type=e["type"],
+                    path=e["path"],
+                    plugin_name=e["plugin_name"],
+                    bypass=e["bypass"],
+                    params=dict(e["params"]),
+                    state=e["state"],
+                )
+                for e in item["effects"]
+            ]
+            channels.append(channel)
+        mixer.channels = channels
+        mixer.ensure_desktop()
+        return mixer
+
+    @classmethod
+    def _from_dict_python(cls, data: object) -> "Mixer":
+        """The Python version of ``from_dict`` (until 0.15.0-beta.16: the fallback, and what the service is checked against)."""
         mixer = cls.default()
         if not isinstance(data, dict) or data.get("version") != CONFIG_VERSION:
             return mixer
@@ -794,8 +855,18 @@ class Mixer:
         """Write the settings. ``backups=True`` (only for the real settings file, never for an export) first keeps the
         file being replaced as one of the last few versions, so a change can be undone (see ``list_backups``)."""
         path = Path(path) if path else config_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
         text = json.dumps(self.to_dict(), indent=2)
+        from . import service
+
+        rust = service.rust()
+        if rust is not None:  # 0.15.0-beta.15: the service writes it (whole or not at all) and keeps the backups
+            warning = rust.settings_save(str(path), text, backups)
+            if warning:
+                import logging
+
+                logging.getLogger("sluice").warning("could not back up the old settings: %s", warning)
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
         if backups:
             try:
                 make_backup(path, text)
@@ -816,6 +887,46 @@ class Mixer:
             return cls.default()
 
 
+_RULES = None
+
+
+def settings_rules() -> str:
+    """0.15.0-beta.15: what the service needs to check settings: the allowed values, from here (one place says them)."""
+    global _RULES
+    if _RULES is None:
+        from .desktop_place import MAX_PLACES
+
+        _RULES = json.dumps(
+            {
+                "version": CONFIG_VERSION,
+                "buffer_choices": list(BUFFER_CHOICES),
+                "close_choices": list(CLOSE_CHOICES),
+                "level_units": list(LEVEL_UNITS),
+                "text_sizes": list(TEXT_SIZES),
+                "accent_keys": list(ACCENT_KEYS),
+                "readout_modes": list(READOUT_MODES),
+                "readout_letters": list(READOUT_LETTERS),
+                "looks": list(looks.LOOKS),
+                "default_look": looks.DEFAULT_LOOK,
+                "default_glass": float(looks.DEFAULT_GLASS),
+                "wallpapers": list(looks.WALLPAPER_KEYS),
+                "default_wallpaper": looks.DEFAULT_WALLPAPER,
+                "min_db": MIN_DB,
+                "max_db": MAX_DB,
+                "channel_colors": list(CHANNEL_COLORS),
+                "retired_colors": dict(RETIRED_COLORS),
+                "builtin_order": list(BUILTIN_ORDER),
+                "desktop": DESKTOP,
+                "monitor": MONITOR,
+                "mixes": [[m.id, m.kind] for m in Mixer.default().mixes],
+                "widget_kinds": list(WIDGET_KINDS),
+                "max_widgets": MAX_DESKTOP_WIDGETS,
+                "max_places": MAX_PLACES,
+            }
+        )
+    return _RULES
+
+
 BACKUPS_KEPT = 5
 BACKUP_EVERY_SECONDS = 15 * 60  # a new version at most this often, or autosaving would fill the list in a minute
 
@@ -826,6 +937,10 @@ def backup_dir(config: Path) -> Path:
 
 def list_backups(config: Path) -> list:
     """The saved earlier versions, newest first: [Path]. File names are timestamps, so sorting the names sorts the time."""
+    from . import service
+
+    if service.rust() is not None:
+        return [Path(p) for p in service.rust().settings_list_backups(str(config))]
     try:
         return sorted(backup_dir(config).glob("config-*.json"), reverse=True)
     except OSError:
@@ -837,6 +952,11 @@ def make_backup(config: Path, new_text: str, now: Optional[float] = None, keep: 
     backup was made recently. Then delete the oldest ones beyond ``keep``. Returns the new backup, if one was made."""
     config = Path(config)
     now = time.time() if now is None else now
+    from . import service
+
+    if service.rust() is not None:  # 0.15.0-beta.15: in the service
+        made = service.rust().settings_make_backup(str(config), new_text, now, keep)
+        return Path(made) if made else None
     if not config.is_file():
         return None
     old = config.read_text(encoding="utf-8")
@@ -866,6 +986,11 @@ def backup_before(config: Path, version: str, now: Optional[float] = None) -> Op
     """0.15.0: a copy of the settings as they were before a big update first changed them ("config-<time>-before-0.15.json"),
     made whatever the 15-minute rule says, once per version. It is listed in File › Restore earlier settings."""
     config = Path(config)
+    from . import service
+
+    if service.rust() is not None:  # 0.15.0-beta.15: in the service
+        made = service.rust().settings_backup_before(str(config), version, now)
+        return Path(made) if made else None
     if not config.is_file():
         return None
     folder = backup_dir(config)

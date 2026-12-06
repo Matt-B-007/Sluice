@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 import time
+import json
 import logging
 from functools import partial
 from pathlib import Path
@@ -30,7 +31,7 @@ from .backend import AudioSystem, Stream
 from .dsp import Graph
 from .effects import EffectInstance, runner_for
 from .linker import Linker
-from . import autoroute, captures, doubled, events, health, obs_ws, reconnect, room
+from . import autoroute, captures, doubled, events, health, obs_ws, reconnect, room, service
 from .model import (
     BUFFER_CHOICES,
     MONITOR,
@@ -99,7 +100,10 @@ REC_PENDING_SECONDS = 3.0  # 0.15.0-beta.3: a recording just pointed somewhere i
 
 
 def _connect(outs: list, ins: list) -> set:
-    """Link two port lists left-to-right. A mono side feeds (or is fed by) both channels."""
+    """Link two port lists left-to-right. A mono side feeds (or is fed by) both channels. (0.15.0-beta.15: in the service.)"""
+    rust = service.rust()
+    if rust is not None:
+        return set(rust.routing_connect(list(outs), list(ins)))
     if not outs or not ins:
         return set()
     if len(outs) == 1 and len(ins) >= 2:
@@ -570,7 +574,11 @@ class Engine:
 
     # ------------------------------------------------------------------- links
     def desired_links(self) -> tuple:
-        """(links that should exist, True if some port was not found yet)."""
+        """(links that should exist, True if some port was not found yet). 0.15.0-beta.15: the devices are resolved here
+        (with the warnings about loops); which ports to link, and whether one is missing, is the service's (as below)."""
+        rust = service.rust()
+        if rust is not None:
+            return self._desired_links_service(rust)
         snap = self.linker.snapshot()
         links: set = set()
         missing = False
@@ -627,6 +635,61 @@ class Engine:
                 else:
                     missing = True
         return links, missing
+
+    def _channel_sources(self, output_nodes: set) -> list:
+        """[(channel, the nodes playing into it)]: its own sink, then its devices (a monitor of one of Sluice's own outputs is
+        refused: it would loop)."""
+        out = []
+        for channel in self.mixer.channels:
+            sources = [channel.sink_name]
+            for device in channel.devices:
+                name = self.resolve_source(device)
+                if not name:
+                    continue
+                if name.endswith(".monitor"):
+                    name = name[: -len(".monitor")]
+                    if name in output_nodes:
+                        if name not in self._loop_warned:
+                            self._loop_warned.add(name)
+                            log.warning(
+                                "not using the monitor of %s on channel '%s': a mix plays into it, which would loop",
+                                name,
+                                channel.id,
+                            )
+                            self._error("A channel cannot take what your own output is playing: that would be a feedback loop.")
+                        continue
+                sources.append(name)
+            out.append((channel, sources))
+        return out
+
+    def _desired_links_service(self, rust) -> tuple:
+        snap = self.linker.snapshot()
+        output_nodes = {self.resolve_mix_sink(m) for m in self.mixer.mixes} - {None}
+        output_nodes |= {c.solo_sink_name for c in self.mixer.channels if c.separate}
+        outputs, inputs = {}, {}
+        channels = []
+        for channel, sources in self._channel_sources(output_nodes):
+            for node in sources:
+                outputs.setdefault(node, list(snap.outputs(node)))
+            channels.append({"sink": channel.sink_name, "sources": sources, "in_ports": list(in_port_names(channel.id))})
+        mixes = []
+        for mix in self.mixer.mixes:
+            node = self.resolve_mix_sink(mix)
+            source_mix = STREAM if (mix.kind == MONITOR and self.hear_broadcast) else mix.id
+            if node is not None:
+                inputs.setdefault(node, list(snap.inputs(node)))
+            mixes.append({"node": node, "out_ports": list(out_port_names(source_mix))})
+        feeds = [{"node": autoroute.FEED_SINK, "out_ports": list(out_port_names(autoroute.FEED)), "required": False}]
+        for channel in self.mixer.channels:
+            if channel.separate:
+                feeds.append(
+                    {"node": channel.solo_sink_name, "out_ports": list(out_port_names(f"solo_{channel.id}")), "required": True}
+                )
+        for feed in feeds:
+            inputs.setdefault(feed["node"], list(snap.inputs(feed["node"])))
+        plan = {"outputs": outputs, "inputs": inputs, "channels": channels, "mixes": mixes, "feeds": feeds}
+        links, missing = rust.routing_desired_links(json.dumps(plan))
+        return set(links), missing
 
     def apply_links(self) -> None:
         self._refreshes_since_link = 0
@@ -687,6 +750,14 @@ class Engine:
         if changed and self.graph is not None:
             self._push_feed_gains()  # OBS may have started playing into a channel: the feed leaves that one out
         self._describe_stream_changes(streams)
+        rust = service.rust()
+        if rust is not None:  # 0.15.0-beta.15: the service decides (the same rules as the Python below, the fallback)
+            self._apply_rules_service(rust, streams, now)
+            return changed
+        self._remember_unassigned(streams, now)
+        return self._apply_rules_python(streams, now, changed)
+
+    def _remember_unassigned(self, streams: list, now: float) -> None:
         for (
             stream
         ) in streams:  # 0.12.4: remembered for a while, so one that only plays now and then (alerts) can be put on a channel
@@ -696,6 +767,9 @@ class Engine:
             del self.recent_unassigned[key]
         for key in list(self.recent_unassigned)[:-UNASSIGNED_KEEP]:
             del self.recent_unassigned[key]
+
+    def _apply_rules_python(self, streams: list, now: float, changed: bool) -> bool:
+        """The Python version of the rules (until 0.15.0-beta.16: the fallback, and what the service is checked against)."""
         live_indexes = {s.index for s in streams}
         for index in [i for i in self._move_history if i not in live_indexes]:  # 0.12.4: forget streams that have ended
             del self._move_history[index]
@@ -741,6 +815,72 @@ class Engine:
                     continue
                 self._error(f"Could not move {stream.name}: {exc}")
         return changed
+
+    def routing_world(self) -> dict:
+        """0.15.0-beta.15: what the service needs to know to decide where each app goes."""
+        desktop = self.mixer.desktop
+        return {
+            "prefix": PREFIX,
+            "default_sink": self.default_sink or "",
+            "desktop_sink": desktop.sink_name if desktop is not None else None,
+            "virtual_sinks": [d.name for d in self.sinks if getattr(d, "virtual", False)],
+            "channels": [
+                {"sink": c.sink_name, "apps": [[app, sorted(self.catalog.expand(app))] for app in c.apps]}
+                for c in self.mixer.channels
+            ],
+        }
+
+    def routing_state(self) -> dict:
+        return {
+            "history": {str(i): list(times) for i, times in self._move_history.items()},
+            "sent_to": {str(i): target for i, target in self._sent_to.items()},
+            "backoff": [[i, sink, target, until] for (i, sink, target), until in self._move_backoff.items()],
+            "recent": [[key, name, seen] for key, (name, seen) in self.recent_unassigned.items()],
+        }
+
+    def _set_routing_state(self, state: dict) -> None:
+        self._move_history = {int(i): list(times) for i, times in state["history"].items()}
+        self._sent_to = {int(i): target for i, target in state["sent_to"].items()}
+        self._move_backoff = {(int(i), sink, target): until for i, sink, target, until in state["backoff"]}
+        self.recent_unassigned = {key: (name, seen) for key, name, seen in state["recent"]}
+
+    def _apply_rules_service(self, rust, streams: list, now: float) -> None:
+        """0.15.0-beta.15: the service decides which apps to move and which to leave (something keeps moving them back);
+        the moves are made here, through the audio system, and the service is told how each went."""
+        listed = [
+            {"index": s.index, "key": s.assign_key, "name": s.name, "sink": s.sink, "names": sorted(s.names)} for s in streams
+        ]
+        plan = json.loads(
+            rust.routing_plan(json.dumps(self.routing_world()), json.dumps(self.routing_state()), json.dumps(listed), now)
+        )
+        results = []
+        for action in plan["actions"]:
+            if action["do"] == "fight":
+                self._error(
+                    f"{action['name']} keeps being moved back by something else; Sluice will leave it alone for a minute."
+                )
+                continue
+            index, name, source, target = action["index"], action["name"], action["from"], action["target"]
+            try:
+                self.system.move_stream(index, target)
+                ok = True
+                log.info("moved %s (stream %d) from %s to %s", name, index, source, target)
+                if action["internal_from"]:
+                    self._notices.append(
+                        f"Sluice moved {name} off \u201c{self._sink_label(source)}\u201d, one of "
+                        f"Sluice's own outputs: playing there, it would skip your faders and mutes."
+                    )
+            except Exception as exc:
+                ok = False
+                if not self._stream_still_there(index):
+                    log.info("%s (stream %d) stopped before it could be moved", name, index)
+                else:
+                    self._error(f"Could not move {name}: {exc}")
+            results.append({**action, "ok": ok})
+        state = {k: plan[k] for k in ("history", "sent_to", "backoff", "recent")}
+        if results:
+            state = json.loads(rust.routing_record(json.dumps(state), json.dumps(results), now))
+        self._set_routing_state(state)
 
     def channel_for_stream(self, stream: Stream) -> Optional[Channel]:
         return self.mixer.channel_for_stream(stream, self.catalog.expand)

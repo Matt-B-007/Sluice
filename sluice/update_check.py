@@ -21,6 +21,17 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Callable, Optional
 
+try:
+    from . import service
+except ImportError:  # (tools/check-version.py loads this file on its own, outside the package: Python's versions are used)
+    service = None
+
+
+def _rust():
+    """The service, when this file is part of Sluice and the service is installed; else None (Python does it)."""
+    return service.rust() if service is not None else None
+
+
 RELEASE_URL = "https://api.github.com/repos/Matt-B-007/Sluice/releases?per_page=20"  # (enough to find a stable one behind betas)
 MAX_BYTES = 1024 * 1024
 MAX_NOTES = 4000
@@ -40,7 +51,9 @@ class UpdateResult:
 
 
 def parse_version(text: str) -> tuple:
-    """'v0.3.10-beta' -> (0, 3, 10). Anything unreadable gives (), which is never newer."""
+    """'v0.3.10-beta' -> (0, 3, 10). Anything unreadable gives (), which is never newer. (0.15.0-beta.15: in the service.)"""
+    if _rust() is not None and str(text).isascii():
+        return tuple(_rust().parse_version(str(text)))
     match = re.match(r"^\s*v?(\d+(?:\.\d+)*)", str(text))
     return tuple(int(part) for part in match.group(1).split(".")) if match else ()
 
@@ -50,12 +63,16 @@ _PRE = {"alpha": 0, "a": 0, "beta": 1, "b": 1, "pre": 1, "rc": 2}
 
 def is_prerelease(text: str) -> bool:
     """'0.13.0-beta.1' and '0.13.0rc1' are pre-releases; '0.13.0' is not."""
+    if _rust() is not None and str(text).isascii():
+        return _rust().is_prerelease(str(text))
     return bool(re.match(r"^\s*v?\d+(?:\.\d+)*\s*[-.]?\s*(alpha|beta|pre|rc|a|b)", str(text), re.IGNORECASE))
 
 
 def version_key(text: str) -> tuple:
     """A key that sorts versions as people mean them (0.12.2): 0.13.0-beta.1 < 0.13.0-beta.2 < 0.13.0-rc.1 < 0.13.0 < 0.13.1.
     Before 0.12.2, "-beta" was dropped, so 0.13.0-beta.1 and 0.13.0 counted as the same version."""
+    if _rust() is not None and str(text).isascii():
+        return tuple(_rust().version_key(str(text)))
     numbers = parse_version(text)
     if not numbers:
         return ()
@@ -80,7 +97,13 @@ def pick_release(releases: list, channel: str = "stable") -> Optional[dict]:
     0.12.2 were all ticked as pre-releases, and the Release workflow now ticks exactly the test versions.
 
     0.12.3: a release without its zip and checksum is skipped (a release made by hand, or one whose build failed), so it is never
-    offered as an update that cannot be installed. (A list without asset details at all, as in older tests, is taken as is.)"""
+    offered as an update that cannot be installed. (A list without asset details at all, as in older tests, is taken as is.)
+    0.15.0-beta.15: in the service (the list as GitHub sends it)."""
+    if _rust() is not None and isinstance(releases, list) and service.plain_json(releases):
+        tags = [i.get("tag_name") for i in releases if isinstance(i, dict)]
+        if all(isinstance(t, str) and t.isascii() for t in tags if t):
+            at = _rust().pick_release(service.dumps(releases), channel)
+            return releases[at] if at is not None else None
     best, best_key = None, ()
     for item in releases:
         if not isinstance(item, dict) or item.get("draft") or not item.get("tag_name"):
@@ -98,6 +121,8 @@ def pick_release(releases: list, channel: str = "stable") -> Optional[dict]:
 
 def find_assets(data: dict) -> tuple:
     """The (zip, checksum) download addresses of a release: ``sluice-<tag>.zip`` and ``sluice-<tag>.zip.sha256``."""
+    if _rust() is not None and service.plain_json(data):
+        return tuple(_rust().find_assets(service.dumps(data)))
     found = {}
     for asset in data.get("assets") or []:
         if isinstance(asset, dict) and isinstance(asset.get("name"), str):
@@ -114,6 +139,8 @@ def find_signature(data: dict, checksum_url: str) -> str:
     """0.13.1: the address of ``<checksum file>.minisig`` in the same release, or ''."""
     if not checksum_url:
         return ""
+    if _rust() is not None and service.plain_json(data):
+        return _rust().find_signature(service.dumps(data), checksum_url)
     wanted = checksum_url.rsplit("/", 1)[-1] + ".minisig"
     for asset in data.get("assets") or []:
         if isinstance(asset, dict) and asset.get("name") == wanted:

@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -324,7 +325,7 @@ def test_the_engines_number_is_the_same_everywhere():
     cargo = (ROOT / "rust" / "sluice_dsp" / "Cargo.toml").read_text(encoding="utf-8")
     wheel = (ROOT / "rust" / "sluice_dsp" / "pyproject.toml").read_text(encoding="utf-8")
     assert f'version = "{engine_install.ENGINE_VERSION}"' in cargo and f'version = "{engine_install.ENGINE_VERSION}"' in wheel
-    assert spectral.RUST_EXPECTED == engine_install.ENGINE_VERSION == "0.16.0"
+    assert spectral.RUST_EXPECTED == engine_install.ENGINE_VERSION == "0.17.0"  # (0.15.0-beta.15: the service is in it)
     assert "nnnoiseless" in cargo and "default-features = false" in cargo
     if spectral.BACKEND == "rust":
         assert spectral.RUST_VERSION == engine_install.ENGINE_VERSION and not spectral.rust_is_older()
@@ -460,7 +461,9 @@ def test_a_connection_from_another_user_is_hung_up_on(qapp, tmp_path, monkeypatc
     assert server.listening
     assert os.stat(path).st_mode & 0o077 == 0  # the file itself: nothing for other users
     try:
-        monkeypatch.setattr(control_socket, "peer_uid", lambda fd: os.getuid() + 1)
+        # (0.15.0-beta.15: the check is in the service, which a Python stand-in for peer_uid cannot reach; both versions
+        # take the other user's id through pretend_peer_uid instead)
+        server.pretend_peer_uid(os.getuid() + 1)
         client = QLocalSocket()
         client.connectToServer(path)
         assert client.waitForConnected(1000)
@@ -470,11 +473,17 @@ def test_a_connection_from_another_user_is_hung_up_on(qapp, tmp_path, monkeypatc
                 break
             client.waitForDisconnected(20)
         assert client.state() == QLocalSocket.LocalSocketState.UnconnectedState and not server._buffers
-        monkeypatch.setattr(control_socket, "peer_uid", lambda fd: os.getuid())
+        server.pretend_peer_uid(None)  # (asked of the system again: it says you)
         mine = QLocalSocket()
         mine.connectToServer(path)
         assert mine.waitForConnected(1000)
-        _settle(qapp, 10)
+        # (0.15.0-beta.15: the service accepts on its own thread, so the test waits for it, up to 3 s, instead of assuming
+        # that ten turns of the window's loop are enough; on a busy computer they were not)
+        for _ in range(150):
+            _settle(qapp, 1)
+            if server._buffers:
+                break
+            time.sleep(0.02)
         assert len(server._buffers) == 1
         mine.abort()
     finally:

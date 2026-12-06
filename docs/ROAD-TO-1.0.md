@@ -31,8 +31,9 @@ Wave XLR Pro. A report (`sluice --report`) from each of these, with nothing seri
 - [x] VST3 plugins no longer loaded; every effect runs in the Rust engine; pedalboard only for the tests (0.15.0-beta.13)
 - [x] A de-esser and AI noise removal built in (0.15.0-beta.13)
 - [x] The beta.13 reports fixed: flicker when OBS closes, CPU with the window open, the focus ring (0.15.0-beta.14)
-- [ ] Sluice's inner workings (settings, app routing, OBS, updates, reports, controllers) moved from Python into a Rust
-  service, with the current window on top and the current tests run against it
+- [x] Sluice's inner workings (settings, app routing, OBS, updates, reports, controllers) moved from Python into a Rust
+  service, with the current window on top and the current tests run against it (0.15.0-beta.15; the Python versions stay
+  as the fallback until the new window)
 - [ ] A new Qt Quick window (Kirigami for Settings) in both looks, with Blender-rendered materials and a new logo; Python
   retired
 

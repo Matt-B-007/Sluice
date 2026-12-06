@@ -148,7 +148,12 @@ def read_settings(home: Optional[Path] = None) -> ServerSettings:
 
 
 def auth_string(password: str, salt: str, challenge: str) -> str:
-    """The answer OBS asks for: base64(sha256(base64(sha256(password + salt)) + challenge))."""
+    """The answer OBS asks for: base64(sha256(base64(sha256(password + salt)) + challenge)). (0.15.0-beta.15: in the service;
+    the password is passed through and kept nowhere.)"""
+    from . import service
+
+    if service.rust() is not None:
+        return service.rust().obs_auth_string(password, salt, challenge)
     secret = base64.b64encode(hashlib.sha256((password + salt).encode("utf-8")).digest()).decode("ascii")
     return base64.b64encode(hashlib.sha256((secret + challenge).encode("utf-8")).digest()).decode("ascii")
 
@@ -165,6 +170,10 @@ def new_key() -> str:
 
 def accept_key(key: str) -> str:
     """What the server must answer to this key in Sec-WebSocket-Accept."""
+    from . import service
+
+    if service.rust() is not None and key.isascii():
+        return service.rust().obs_accept_key(key)
     return base64.b64encode(hashlib.sha1((key + WS_GUID).encode("ascii")).digest()).decode("ascii")
 
 
@@ -177,6 +186,10 @@ def handshake(host: str, port: int, key: str) -> bytes:
 
 def check_handshake(reply: bytes, key: str) -> Optional[str]:
     """None when the server's answer upgrades the connection for this key, else what is wrong with it."""
+    from . import service
+
+    if service.rust() is not None and key.isascii():
+        return service.rust().obs_check_handshake(bytes(reply), key)
     text = reply.decode("latin-1")
     lines = text.split("\r\n")
     parts = lines[0].split(" ", 2)
@@ -197,6 +210,10 @@ def encode_frame(opcode: int, payload: bytes, mask: Optional[bytes] = None) -> b
     (``mask=b""``)."""
     if mask is None:
         mask = os.urandom(4)
+    from . import service
+
+    if service.rust() is not None and len(mask) in (0, 4):  # 0.15.0-beta.15: in the service
+        return service.rust().obs_encode_frame(opcode & 0xFF, bytes(payload), bytes(mask))
     head = bytearray([0x80 | (opcode & 0x0F)])
     masked = 0x80 if mask else 0
     size = len(payload)
@@ -219,12 +236,19 @@ class FrameReader:
     are put together; control frames (ping, pong, close) come out as they are."""
 
     def __init__(self) -> None:
+        from . import service
+
         self._buffer = bytearray()
         self._parts: list = []
         self._kind = 0
         self.error = ""
+        self._rust = service.rust().ObsFrameReader() if service.rust() is not None else None  # 0.15.0-beta.15
 
     def feed(self, data: bytes) -> list:
+        if self._rust is not None:
+            out = self._rust.feed(bytes(data))
+            self.error = self._rust.error
+            return out
         self._buffer += data
         out = []
         while not self.error:

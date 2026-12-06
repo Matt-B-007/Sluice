@@ -1,5 +1,79 @@
 # Changelog
 
+## 0.15.0-beta.15
+Sluice's inner workings move into a Rust service. The window is the same; what it asks and shows is decided underneath
+it. The service lives in the audio engine's library (sluice_dsp, now 0.17.0) and runs inside Sluice's own process: there is
+no second program to start, stop, update or go back from. Where it waits for something (the control socket), it has
+threads of its own.
+
+**What runs in the service**
+- **Settings**: reading the settings file and checking every value in it (the same rules, the same results), writing it
+  whole or not at all, and the backups (the last five versions, at most one every 15 minutes, and one before a big update).
+- **The control socket** (`sluice ctl`, Stream Deck buttons): listening, reading each request and checking it, hanging up
+  on anything too large or not JSON, and the programs watching the meters. **Only your own user**: the socket's file is
+  yours alone (0600, in your private runtime folder), and for every connection the system is asked who is at the other end;
+  anyone else is hung up on before a byte is read (and the log says so).
+- **App routing**: which channel each playing app belongs to, where its sound should go, when to move it, when to leave it
+  alone (another program's output such as Discord's screen share, or something that keeps moving it back), the apps heard
+  outside every channel, and which ports to link.
+- **Updates**: reading version names, choosing the newest release your channel takes, finding its files, the SHA-256 of
+  the download and **the minisign signature**, accepted from either of Sluice's two keys and only from them. (The
+  `cryptography` package is no longer needed for that.)
+- **The bug report's clean-up**: your user name, computer name, home folder, serial numbers, addresses, Steam account ids
+  and anything that looks like a password or token are replaced, with the same rules in the same order.
+- **Controllers**: MIDI bytes read into events, and what a fader, an encoder or a button does under its binding.
+- **OBS**: the WebSocket handshake, the frames and the sign-in answer. The password is passed through and kept nowhere.
+
+**What stays in Python for now**: the window itself (it is replaced in beta.16), and the plain errands around the
+service: fetching a download, reading a MIDI device's file, gathering the report's sections, the OBS connection's socket.
+The Python versions of everything above stay as the fallback until beta.16: Sluice runs on them with an engine older
+than 0.17.0 (the minutes after the update, until the new engine is in), without the engine, or with `SLUICE_NO_RUST=1`.
+
+**Proven equal**
+- Every test (now 1,307) runs twice in the checks: against the service, and against the Python fallback.
+- New: `tests/test_015_beta15.py` compares the two directly on made-up inputs: 1,500 settings files with wrong and odd
+  values (the comparison was checked to catch a changed rule), 400 steps of apps starting, stopping, being moved back and
+  failing to move, 3,000 version names, 600 release lists, signatures good and bad, the bug report you sent on December 6
+  (already cleaned) plus 200 mixed-up texts for five different user and computer names, 300 MIDI byte streams and 2,000
+  bindings, and 200 WebSocket frames.
+- Going back: beta.14's and beta.13's own code, with engine 0.17.0 still installed (going back keeps it), read what this
+  version saves and run their audio; what they save, this version reads.
+
+**Before and after** (measured here, offscreen with the demo layout, beta.14 and beta.15 taking turns; your computer will
+differ, and the bug report now shows yours):
+- Start-up to the window shown: 0.585 s and 0.59 s (median of ten each).
+- CPU with the window open: 2.49% and 2.60% of one core (median of four 30-second runs): the same within the noise.
+- Memory with the window: 142.0 MB and 142.7 MB.
+- The parts themselves were already small. Through the service, a signature check takes 0.08 ms (Python: 0.19), the
+  SHA-256 of 64 MB 48 ms (53), cleaning a 31 KB report 10 ms (7), one pass of the app rules 0.07 ms (0.02) and reading the
+  settings 0.3 ms (0.1): asking the service costs a little for the tiny ones. None of it is noticeable: the rules run
+  twice a second, the rest once in a while.
+
+**The bug report**
+- A **Service** line under the engine line: which parts run in the service, or why Python does them.
+- **Before and after**: this version's CPU, memory and start-up next to the version before's, from each one's last
+  session of two minutes or more. (Sessions of beta.14 and before did not note their version; the first comparison calls
+  it "the version before".)
+
+**Updating, installing, going back**
+- beta.14's updater installs beta.15 as any update; beta.15 then puts in engine 0.17.0 from the release (ready-built), or
+  builds it where none fits the computer. Until then the service is not there, and Sluice runs on Python as in beta.14.
+- The release workflow is **not changed**: it builds the engine from the source as before, and the new libraries come
+  with it (Cargo.lock pins them). The Arch package and the installer change only their version.
+- New Rust libraries, all GPL-compatible: serde_json, ed25519-dalek, curve25519-dalek, blake2, sha2, sha1, base64, regex,
+  fancy-regex, libc. Their licenses are in docs/THIRD-PARTY.md.
+
+**Tests changed, and why**
+- `test_015_beta13.py::test_the_engines_number_is_the_same_everywhere` named 0.16.0; the engine is 0.17.0 now. It still
+  checks that every file says the same number.
+- `test_015_beta13.py::test_a_connection_from_another_user_is_hung_up_on` stood in for another user by replacing a
+  Python function, which the service never calls. Both versions now take the other user's id through `pretend_peer_uid`;
+  the test checks the same things (hung up on, nothing kept, your own connection accepted). It also waits (up to 3 s) for
+  your connection to be accepted, which the service does on its own thread, instead of assuming ten turns of the window's
+  loop are enough: on a busy computer they were not (found by running these tests with the processor kept busy).
+- `test_window_sizing.py::test_control_watch_streams_and_cleans_up` likewise waits (up to 3 s) for a watcher that left to
+  be cleaned up, instead of assuming twenty turns of the loop. It checks the same: nothing keeps running after it leaves.
+
 ## 0.15.0-beta.14
 Fixes from the beta.13 reports. **Not in this version:** the Rust service (Sluice's inner workings moved out of Python).
 It was planned alongside these fixes and is not started; the fixes are released now so they can be tested, and the service

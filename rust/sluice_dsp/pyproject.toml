@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "sluice-dsp"
-version = "0.16.0"
+version = "0.17.0"
 requires-python = ">=3.10"
 license = { text = "GPL-3.0-or-later" }
 description = "Sluice's audio engine in Rust (PipeWire connection, mixing, effects)"

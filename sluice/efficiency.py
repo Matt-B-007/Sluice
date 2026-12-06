@@ -51,6 +51,80 @@ def snapshot_path() -> Path:
     return logs.state_dir() / SNAPSHOT_NAME
 
 
+# 0.15.0-beta.15: each version's last session in a few numbers, so the report can put this version next to the one before
+HISTORY_NAME = "efficiency-history.json"
+HISTORY_KEPT = 8
+COMPARE_MIN_SECONDS = 120.0  # a session shorter than this says too little to compare
+
+
+def history_path() -> Path:
+    return logs.state_dir() / HISTORY_NAME
+
+
+def compact(data: dict, version: str) -> dict:
+    """The numbers worth comparing between versions: CPU (overall and with the window open), memory and start-up."""
+    cpu = cpu_percent(data)
+    startup = data.get("startup") or {}
+    return {
+        "version": version,
+        "taken": data.get("taken"),
+        "seconds": data.get("seconds"),
+        "cpu": None if cpu.get("all") is None else round(cpu["all"], 2),
+        "cpu_open": None if cpu.get("open") is None else round(cpu["open"], 2),
+        "rss_mb": data.get("rss_mb"),
+        "rss_peak_mb": data.get("rss_peak_mb"),
+        "shown": startup.get("window shown"),
+    }
+
+
+def read_history(path: Optional[Path] = None) -> list:
+    try:
+        items = json.loads((path or history_path()).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [i for i in items if isinstance(i, dict) and isinstance(i.get("version"), str)] if isinstance(items, list) else []
+
+
+def remember(entry: dict, path: Optional[Path] = None) -> None:
+    """Keep ``entry`` as its version's latest session (one entry per version, the newest last, the last few versions)."""
+    path = path or history_path()
+    items = [i for i in read_history(path) if i.get("version") != entry["version"]] + [entry]
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(items[-HISTORY_KEPT:]), encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        pass  # (a comparison in a report is not worth bothering anyone about)
+
+
+def before_after_line(current: Optional[dict], history: Optional[list] = None, version: str = "") -> str:
+    """ "Before and after: 0.15.0-beta.14 ... -> 0.15.0-beta.15 ..." for the report, or "" when there is nothing to compare."""
+    from . import __version__
+
+    version = version or __version__
+    history = read_history() if history is None else history
+    earlier = [i for i in history if i.get("version") != version and (i.get("seconds") or 0) >= COMPARE_MIN_SECONDS]
+    if not earlier or not current:
+        return ""
+    before, after = earlier[-1], compact(current, version)
+
+    def numbers(item: dict) -> str:
+        parts = []
+        if item.get("cpu") is not None:
+            parts.append(f"CPU {item['cpu']:.1f}%")
+        if item.get("cpu_open") is not None:
+            parts.append(f"{item['cpu_open']:.1f}% with the window open")
+        if item.get("rss_mb") is not None:
+            parts.append(f"RAM {item['rss_mb']:.0f} MB")
+        if item.get("shown") is not None:
+            parts.append(f"window shown {item['shown']:.2f} s after start")
+        minutes = (item.get("seconds") or 0) / 60
+        return ", ".join(parts) + f" (over {minutes:.0f} min)"
+
+    return f"Before and after: {before['version']}: {numbers(before)} -> {version}: {numbers(after)}."
+
+
 def _cpu_seconds() -> float:
     """CPU time used by this whole process (every thread, the Rust audio thread too) and by the helper programs it has run and
     waited for (``pw-link``), since it started: the cost of Sluice as a whole, not just of its own Python and Rust."""
@@ -309,6 +383,20 @@ class Tracker:
             return  # not a real session (a test, or the marker is gone): leave the saved snapshot of the real one alone
         data = self.snapshot(now=now)
         data["pid"] = os.getpid()
+        from . import __version__
+
+        data["version"] = __version__
+        if not getattr(self, "_history_started", False):
+            # 0.15.0-beta.15: the session before this one (the last of the version before, after an update) is kept for the
+            # report's "Before and after" before its snapshot is replaced. (Snapshots from before beta.15 have no version.)
+            self._history_started = True
+            try:
+                old = json.loads(snapshot_path().read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                old = None
+            if isinstance(old, dict) and old.get("version") != __version__ and old.get("pid") != os.getpid():
+                remember(compact(old, old.get("version") or "the version before"))
+        remember(compact(data, __version__))
         try:
             path = snapshot_path()
             path.parent.mkdir(parents=True, exist_ok=True)

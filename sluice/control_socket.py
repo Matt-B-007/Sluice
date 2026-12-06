@@ -68,6 +68,10 @@ def peer_uid(descriptor: int):
 
     if descriptor is None or descriptor < 0 or not hasattr(socket, "SO_PEERCRED"):
         return None
+    from . import service
+
+    if service.rust() is not None:  # 0.15.0-beta.15: the service asks the system
+        return service.rust().peer_uid(int(descriptor))
     try:
         probe = socket.fromfd(int(descriptor), socket.AF_UNIX, socket.SOCK_STREAM)  # (a copy: closing it leaves the socket)
         try:
@@ -256,9 +260,24 @@ class ControlApi:
 
 # ------------------------------------------------------------------------------------ the server
 class ControlServer:
-    """Accepts connections on a local socket. Needs a running Qt application; works in the GUI thread."""
+    """Accepts connections on a local socket. Needs a running Qt application; works in the GUI thread.
+
+    0.15.0-beta.15: with the service, the socket is the service's (``ServiceControlServer``: its own threads listen, read
+    and check who is calling); this Qt version stays as the fallback."""
+
+    def __new__(cls, api: ControlApi, path: str):
+        from . import service
+
+        if cls is ControlServer and path and service.rust() is not None:
+            return ServiceControlServer(api, path)
+        return super().__new__(cls)
+
+    def pretend_peer_uid(self, uid) -> None:
+        """For the tests: treat new connections as coming from this user id (None: ask the system, as always)."""
+        self._pretend_uid = uid
 
     def __init__(self, api: ControlApi, path: str) -> None:
+        self._pretend_uid = None
         from PySide6.QtNetwork import QLocalServer
 
         self.api = api
@@ -285,7 +304,7 @@ class ControlServer:
             connection = self.server.nextPendingConnection()
             # 0.15.0-beta.13: only your own programs. The socket's file already lets only you open it; this also asks the
             # system who is at the other end, and hangs up on anyone else (a connection handed over by another user, say).
-            uid = peer_uid(connection.socketDescriptor())
+            uid = self._pretend_uid if self._pretend_uid is not None else peer_uid(connection.socketDescriptor())
             if uid is not None and uid != os.getuid():
                 log.warning("control socket: refused a connection from user id %s", uid)
                 connection.abort()
@@ -381,6 +400,100 @@ class ControlServer:
                 os.unlink(self.path)
         except OSError:
             pass
+
+
+class ServiceControlServer:
+    """0.15.0-beta.15: the control socket in the service. Its threads accept connections, hang up on any other user
+    (asking the system who is calling), read each request and check it is JSON; this side answers them (``ControlApi``) and
+    sends the meters to programs watching them. It learns of new requests through a pipe it watches, so nothing polls."""
+
+    def __init__(self, api: ControlApi, path: str) -> None:
+        from PySide6.QtCore import QSocketNotifier
+
+        from . import service
+
+        self.api = api
+        self.path = path
+        self._watch_timer = None
+        self._listener = None
+        self._notifier = None
+        try:
+            self._listener = service.rust().ControlListener(path)
+        except OSError as exc:
+            self.listening = False
+            log.warning("could not open the control socket %s: %s", path, exc)
+            return
+        self.listening = True
+        self._notifier = QSocketNotifier(self._listener.notify_fd(), QSocketNotifier.Type.Read)
+        self._notifier.activated.connect(self._events)
+        log.info("control socket: %s", path)
+
+    # (what the Qt version kept itself, read from the service: the open connections and the watchers)
+    @property
+    def _buffers(self) -> dict:
+        return {cid: None for cid in self._listener.open_ids()} if self._listener is not None else {}
+
+    @property
+    def _watchers(self) -> list:
+        return list(self._listener.watcher_ids()) if self._listener is not None else []
+
+    def pretend_peer_uid(self, uid) -> None:
+        """For the tests: treat new connections as coming from this user id (None: ask the system, as always)."""
+        self._listener.pretend_peer_uid(uid)
+
+    def _events(self, *_args) -> None:
+        if self._listener is None:
+            return
+        for kind, cid, text in self._listener.take():
+            if kind == "request":
+                try:
+                    request = json.loads(text)
+                except ValueError:  # (the service checked it already)
+                    self._listener.reply(cid, json.dumps({"ok": False, "error": "that is not valid JSON"}))
+                    continue
+                log.debug("control request: %s", request)
+                self._listener.reply(cid, json.dumps(self.api.handle(request)))
+            elif kind == "refused":
+                log.warning("control socket: refused a connection from user id %s", cid)
+            elif kind in ("watch", "unwatch"):
+                self._sync_watch_timer()
+
+    def _sync_watch_timer(self) -> None:
+        from PySide6.QtCore import QTimer
+
+        watching = bool(self._watchers)
+        if watching and self._watch_timer is None:
+            self._watch_timer = QTimer()
+            self._watch_timer.timeout.connect(self._push_meters)
+            self._watch_timer.start(WATCH_MS)
+        elif not watching and self._watch_timer is not None:
+            self._watch_timer.stop()
+            self._watch_timer.deleteLater()
+            self._watch_timer = None
+
+    def _push_meters(self) -> None:
+        if self._listener is None:
+            return
+        line = json.dumps({"meters": self.api.meters(), "mic_muted": self.api.engine.mic_muted})
+        if self._listener.push_watch(line) == 0:
+            self._sync_watch_timer()
+
+    def close(self) -> None:
+        if self._notifier is not None:
+            self._notifier.setEnabled(False)
+            try:
+                self._notifier.activated.disconnect()
+            except (RuntimeError, TypeError):
+                pass
+            self._notifier.deleteLater()
+            self._notifier = None
+        if self._watch_timer is not None:
+            self._watch_timer.stop()
+            self._watch_timer.deleteLater()
+            self._watch_timer = None
+        if self._listener is not None:
+            self._listener.close()  # (hangs up on every connection and removes the socket's file)
+            self._listener = None
 
 
 # ------------------------------------------------------------------------------------ the client

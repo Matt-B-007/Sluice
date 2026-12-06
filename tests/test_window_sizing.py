@@ -366,8 +366,15 @@ def test_control_watch_streams_and_cleans_up(qapp, tmp_path):
     while thread.is_alive():
         QCoreApplication.processEvents()
         thread.join(0.005)
-    for _ in range(20):
+    # (0.15.0-beta.15: with the service, a watcher leaving is noticed on the service's thread; the test waits for that, up
+    # to 3 s, instead of assuming that twenty turns of the window's loop are enough: on a busy computer they were not)
+    import time as _time
+
+    for _ in range(150):
         QCoreApplication.processEvents()
+        if not server._watchers and server._watch_timer is None:
+            break
+        _time.sleep(0.02)
     try:
         assert not err and got[0].get("watching") is True
         assert sum("meters" in m for m in got) == 4

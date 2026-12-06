@@ -16,6 +16,8 @@ import binascii
 import hashlib
 from dataclasses import dataclass
 
+from . import service
+
 # 0.13.1-beta.1 published signatures but still took an unsigned release; from 0.13.1-beta.2 an update must carry a good
 # signature from one of the two keys: one without is "not available yet", and one with a wrong signature is refused.
 REQUIRE_SIGNATURE = True
@@ -63,6 +65,8 @@ def keys() -> list:
 
 
 def available() -> bool:
+    if service.rust() is not None:  # 0.15.0-beta.15: the service checks signatures (no cryptography package needed)
+        return True
     import importlib.util
 
     try:
@@ -73,7 +77,18 @@ def available() -> bool:
 
 def verify(data: bytes, signature_file: str, trusted: list = None) -> str:
     """Check ``data`` against the text of a ``.minisig`` file. Returns which key signed it ("primary" or "backup") and raises
-    SignatureError when it is not a good signature from one of ``trusted`` (default: Sluice's two keys)."""
+    SignatureError when it is not a good signature from one of ``trusted`` (default: Sluice's two keys).
+    0.15.0-beta.15: the service checks it (the same steps, the same messages; the Python below is the fallback)."""
+    rust = service.rust()
+    if rust is not None:
+        if trusted is None:  # Sluice's two keys, as listed above (the one place that says which keys are trusted)
+            keys_given = [(name, bytes(k.key_id), bytes(k.key)) for name, k in zip(PUBLIC_KEYS, keys())]
+        else:
+            keys_given = [(f"key {k.shown_id}", bytes(k.key_id), bytes(k.key)) for k in trusted]
+        try:
+            return rust.minisign_verify(bytes(data), signature_file, keys_given)
+        except ValueError as exc:
+            raise SignatureError(str(exc)) from None
     try:
         from cryptography.exceptions import InvalidSignature
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
