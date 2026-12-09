@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Installs Sluice for your user, nothing system-wide: the program goes in ~/.local/share/sluice/program (with its own
-# virtual environment), the `sluice` command in ~/.local/bin, and Sluice in the applications menu. Nothing it needs
-# stays in the folder you downloaded, and at the end it offers to delete that folder.
+# Installs Sluice for your user, nothing system-wide: the program goes in ~/.local/share/sluice/program, the `sluice`
+# command in ~/.local/bin, and Sluice in the applications menu. Nothing it needs stays in the folder you downloaded, and
+# at the end it offers to delete that folder. Sluice is two Rust programs (0.15.0-beta.17: no Python): a release carries
+# them ready-made; from the source code (a git clone) they are built here, which needs Rust and Qt 6's development files.
 # It can also install the system packages Sluice needs, but only if you say yes, and it never removes any.
 #
 #   ./install.sh                  check, offer the system packages, install, check again
@@ -45,23 +46,11 @@ if [ "$(id -u)" = 0 ] && [ -z "${SLUICE_ALLOW_ROOT:-}" ]; then
     exit 1
 fi
 
-py="${PYTHON:-python3}"
-if ! command -v "$py" >/dev/null 2>&1; then
-    say "Python 3 was not found. Install it first (for example: sudo apt install python3 python3-venv)." >&2
-    exit 1
-fi
-if ! "$py" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)'; then
-    say "Sluice needs Python 3.10 or newer; this is $("$py" -V 2>&1). Install a newer Python, or run:" >&2
-    say "  PYTHON=python3.12 ./install.sh" >&2
-    exit 1
-fi
-
 osr="${SLUICE_OS_RELEASE:-/etc/os-release}"
-distro() { PYTHONPATH="$here" "$py" -m sluice.distro --os-release "$osr" "$@"; }
+distro() { sh "$here/bin/sluice-distro" --os-release "$osr" "$@"; }
 
 step "Your system"
 say "Distribution family: $(distro name)"
-say "Python: $("$py" -V 2>&1)"
 if command -v pactl >/dev/null 2>&1 && pactl info 2>/dev/null | grep -qi pipewire; then
     say "Sound server: PipeWire (good)"
 else
@@ -74,7 +63,7 @@ if [ "$system" = 1 ]; then
     case "$(distro family)" in
         unknown)
             say "This distribution is not one I know the package names for. Sluice needs: PipeWire (with pipewire-pulse"
-            say "and WirePlumber) and python venv support."
+            say "and WirePlumber) and Qt 6's Qt Quick."
             say "See the README, section 'Other distributions'." ;;
         *)
             say "Sluice needs these system packages. This is the command that installs whatever is missing:"
@@ -106,25 +95,28 @@ target_real="$(cd "$target" 2>/dev/null && pwd || echo "$target")"
 if [ "$target_real" != "$here" ]; then
     step "Copying Sluice to $target"
     if [ "$dry" = 1 ]; then
-        say "   (dry run) copy the program files from $here to $target (not .venv, .git, caches or build folders)"
+        say "   (dry run) copy the program files from $here to $target (not .git, caches or build folders)"
     else
         mkdir -p "$target" || { say "Could not create $target." >&2; exit 1; }
-        # replace the program files a copy there has (so modules an older version had do not linger); keep its .venv
-        # (reused, faster) and the Rust build cache
+        # replace the program files a copy there has (so files an older version had do not linger); keep the Rust build
+        # caches (a source install builds faster the second time)
         for entry in "$here"/* "$here"/.[!.]*; do
             [ -e "$entry" ] || continue
             name="$(basename "$entry")"
             case "$name" in .venv|.git|.update|.previous|.pytest_cache|*.egg-info|__pycache__) continue ;; esac
-            if [ "$name" = rust ] && [ -d "$target/rust/sluice_dsp/target" ]; then
-                find "$target/rust" -mindepth 1 -maxdepth 1 ! -name sluice_dsp -exec rm -rf {} +
-                find "$target/rust/sluice_dsp" -mindepth 1 -maxdepth 1 ! -name target -exec rm -rf {} +
+            if [ "$name" = rust ] && [ -d "$target/rust" ]; then
+                for crate in "$target"/rust/*; do
+                    [ -d "$crate" ] || continue
+                    find "$crate" -mindepth 1 -maxdepth 1 ! -name target -exec rm -rf {} +
+                done
             else
                 rm -rf "${target:?}/$name"
             fi
         done
         rm -rf "$target/.update" "$target/.previous"
         tar -C "$here" --exclude=./.venv --exclude=./.git --exclude=./.update --exclude=./.previous \
-            --exclude=./rust/sluice_dsp/target --exclude=__pycache__ --exclude=.pytest_cache --exclude='*.egg-info' \
+            --exclude=./rust/sluice_dsp/target --exclude=./rust/sluice_app/target --exclude=./rust/sluice_cli/target \
+            --exclude=__pycache__ --exclude=.pytest_cache --exclude='*.egg-info' \
             -cf - . | tar -C "$target" -xf - || { say "Could not copy Sluice to $target." >&2; exit 1; }
         say "Copied."
     fi
@@ -132,33 +124,23 @@ if [ "$target_real" != "$here" ]; then
     if [ "$dry" = 1 ]; then cd /; else cd "$here" || exit 1; fi
 fi
 
-step "Installing Sluice (virtual environment in $here/.venv)"
-run "$py" -m venv .venv || { say "Could not create the virtual environment. On Debian/Ubuntu install python3-venv." >&2; exit 1; }
-run .venv/bin/python -m pip install --upgrade pip >/dev/null
-if [ "$dry" = 1 ]; then
-    say "   (dry run) pip install -e ."
+step "Sluice's programs"
+# 0.15.0-beta.17: the window (bin/sluice-window) and the command line (bin/sluice-cli). A release carries them ready-made;
+# a source checkout builds them here (Rust, clang, and PipeWire's and Qt 6's development files).
+if [ -x bin/sluice-window ] && [ -x bin/sluice-cli ]; then
+    say "This copy carries them ready-made."
+elif [ "$dry" = 1 ]; then
+    say "   (dry run) build bin/sluice-window and bin/sluice-cli with cargo (this copy has no ready-made programs)"
 else
-    # the long package download and build chatter is kept in a file and only shown when something fails
-    pip_log="$(mktemp)"
-    if .venv/bin/python -m pip install --quiet --disable-pip-version-check -e . >"$pip_log" 2>&1; then
-        rm -f "$pip_log"
-        say "Sluice and its Python packages are installed."
-    else
-        cat "$pip_log" >&2
-        say "pip could not install Sluice. Read the error above (also saved in $pip_log)." >&2
+    say "This copy has no ready-made programs (it is the source code), so they are built now. That needs:"
+    say "    $(distro command rust clang pwdev qtdev)"
+    if ! command -v cargo >/dev/null 2>&1; then
+        say "Rust (cargo) is not installed. Install the packages above, then run ./install.sh again." >&2
         exit 1
     fi
-fi
-
-step "Audio engine"
-# 0.15.0: the engine is Sluice's own connection to PipeWire, so it is needed. The release carries it ready-built (engine/);
-# building it from the source (cargo, clang and PipeWire's development files) is only the fallback for another CPU.
-if [ "$dry" = 1 ]; then
-    say "   (dry run) .venv/bin/python -m sluice.engine_install --force"
-else
-    if command -v rustup >/dev/null 2>&1 && [ -z "${RUSTUP_TOOLCHAIN:-}" ] && [ -f rust/sluice_dsp/rust-toolchain.toml ]; then
-        # 0.12.5: build with the Rust you already have, not the exact version the checks pin (that would download it first)
-        pinned_rust="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust/sluice_dsp/rust-toolchain.toml)"
+    if command -v rustup >/dev/null 2>&1 && [ -z "${RUSTUP_TOOLCHAIN:-}" ] && [ -f rust/sluice_app/rust-toolchain.toml ]; then
+        # build with the Rust you already have, not the exact version the checks pin (that would download it first)
+        pinned_rust="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust/sluice_app/rust-toolchain.toml)"
         if [ -n "$pinned_rust" ] && ! rustup toolchain list 2>/dev/null | grep -q "^$pinned_rust"; then
             default_rust="$(rustup default 2>/dev/null | awk '{print $1}')"
             if [ -n "$default_rust" ]; then
@@ -166,34 +148,51 @@ else
             fi
         fi
     fi
-    if .venv/bin/python -m sluice.engine_install --force; then
-        :
-    else
-        say "Sluice cannot run without its audio engine. Read the line above, fix that and run ./install.sh again." >&2
-        exit 1
-    fi
+    command -v qmake6 >/dev/null 2>&1 || [ -n "${QMAKE:-}" ] || { [ -x /usr/lib/qt6/bin/qmake ] && export QMAKE=/usr/lib/qt6/bin/qmake; }
+    build_log="$(mktemp)"
+    for crate in sluice_app sluice_cli; do
+        say "Building $crate (a few minutes the first time)..."
+        if ! (cd "rust/$crate" && cargo build --release --quiet) >"$build_log" 2>&1; then
+            cat "$build_log" >&2
+            say "The build failed. Install the packages above, then run ./install.sh again (details: $build_log)." >&2
+            exit 1
+        fi
+    done
+    rm -f "$build_log"
+    mkdir -p bin
+    for which in window cli; do
+        program="sluice-$which"
+        cp "$(bash tools/window-path.sh release "$which")" "bin/$program" || { say "Could not copy $program to bin/." >&2; exit 1; }
+        strip "bin/$program" 2>/dev/null || true
+        chmod 755 "bin/$program"
+    done
+    say "Built."
+fi
+
+step "The window"
+if [ "$dry" = 1 ]; then
+    say "   (dry run) bin/sluice-window --can-start"
+elif bin/sluice-window --can-start >/dev/null 2>&1; then
+    say "The window can start here."
+else
+    say "The window cannot start yet: Qt 6's Qt Quick is missing. Install it, then start Sluice:"
+    say "    $(distro command qtquick)"
 fi
 
 step "Checking"
 if [ "$dry" = 1 ]; then
-    say "   (dry run) .venv/bin/sluice --version; .venv/bin/sluice --diagnose"
+    say "   (dry run) bin/sluice --version; bin/sluice --diagnose"
 else
-    .venv/bin/sluice --version
-    .venv/bin/sluice --diagnose || say "Something above needs attention. Each line says what to install or start."
-    extras="$(.venv/bin/python -m sluice.setup_check optional 2>/dev/null || true)"
-    if [ -n "$extras" ]; then
-        say ""
-        say "Optional extras Sluice can use (it works without them; Settings > Setup check lists them too):"
-        say "$extras"
-    fi
+    bin/sluice --version
+    bin/sluice --diagnose || say "Something above needs attention. Each line says what to install or start."
 fi
 
 step "The sluice command"
 command_file="$bin_dir/sluice"
 command="sluice"
 if [ -e "$command_file" ] && ! grep -q "Written by Sluice's install.sh" "$command_file" 2>/dev/null; then
-    say "$command_file exists and is not Sluice's, so it was left alone. Start Sluice with: $here/.venv/bin/sluice"
-    command="$here/.venv/bin/sluice"
+    say "$command_file exists and is not Sluice's, so it was left alone. Start Sluice with: $here/bin/sluice"
+    command="$here/bin/sluice"
 elif [ "$dry" = 1 ]; then
     say "   (dry run) write $command_file"
 else
@@ -201,7 +200,7 @@ else
     {
         printf '#!/bin/sh\n'
         printf "# Written by Sluice's install.sh: starts Sluice from where it is installed. (Uninstalling removes it.)\n"
-        printf 'exec %s "$@"\n' "'$here/.venv/bin/sluice'"
+        printf 'exec %s "$@"\n' "'$here/bin/sluice'"
     } > "$command_file"
     chmod 755 "$command_file"
     say "Written: $command_file"
@@ -213,7 +212,13 @@ fi
 
 if [ "$desktop" = 1 ]; then
     step "Applications menu"
-    run .venv/bin/sluice --install-desktop
+    run bin/sluice --install-desktop
+fi
+
+# 0.15.0-beta.17: Python is gone; a copy installed before has a virtual environment nothing uses any more
+if [ -d "$here/.venv" ]; then
+    run rm -rf "$here/.venv" "$here/sluice.egg-info"
+    say "Removed the old Python environment ($here/.venv): Sluice no longer uses Python."
 fi
 
 step "Done"
@@ -225,7 +230,7 @@ say "Something wrong?              $command --report"
 
 # 0.13.1 (House Standard): start Sluice at the end, unless asked not to, or there is no desktop to show it on, or it already runs
 if [ "$launch" = 1 ] && [ "$dry" = 0 ] && { [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${DISPLAY:-}" ]; } \
-        && ! pgrep -u "$(id -u)" -f -- "-m sluice" >/dev/null 2>&1; then
+        && ! pgrep -u "$(id -u)" -x sluice-window >/dev/null 2>&1; then
     say ""
     say "Starting Sluice... (next time, from the applications menu or with: $command)"
     if command -v setsid >/dev/null 2>&1; then
@@ -241,7 +246,7 @@ if [ "$download" != "$here" ] && [ -z "${SLUICE_FROM_GET:-}" ]; then  # (get.sh 
     safe=1
     [ -e "$download/.git" ] && safe=0
     case "$download" in "$HOME"|"/"|"$data_home"*) safe=0 ;; esac
-    for f in pyproject.toml install.sh sluice/__init__.py; do [ -e "$download/$f" ] || safe=0; done
+    for f in install.sh sluice/__init__.py bin/sluice; do [ -e "$download/$f" ] || safe=0; done
     if [ "$safe" = 1 ]; then
         say ""
         if [ "$dry" = 1 ]; then

@@ -34,8 +34,19 @@ Wave XLR Pro. A report (`sluice --report`) from each of these, with nothing seri
 - [x] Sluice's inner workings (settings, app routing, OBS, updates, reports, controllers) moved from Python into a Rust
   service, with the current window on top and the current tests run against it (0.15.0-beta.15; the Python versions stay
   as the fallback until the new window)
-- [ ] A new Qt Quick window (Kirigami for Settings) in both looks, with Blender-rendered materials and a new logo; Python
-  retired
+- [x] The new look in both looks: Blender-rendered depth for the dials, silver touches, rendered Clean backgrounds, the
+  voice chain's IN/OUT bar, and a new logo (0.15.0-beta.16)
+- [x] A new Qt Quick window, hosted by Rust (Kirigami for Settings where installed), in both looks, with the engine,
+  tray, widgets, control socket, MIDI, OBS, report and updates; Python out of the window (0.15.0-beta.16)
+- [x] Rust only (0.15.0-beta.17): the helper commands in a Rust command-line program (bin/sluice-cli), the Python window
+  and its fallback dropped, install.sh and the AUR package without Python, the tests written again for the Rust programs
+  and the scripts (a few lines of Python stay as a bridge for copies installed before; they go in a later version)
+- [x] What the Python window had, in the Rust one: the buffer, smoothness, accent colours, your own background, export,
+  import and restore, Measure my room (noise and echo), Check my voice level, Set up your apps with OBS and voice apps
+  setting themselves up, Skip this version, and the rest of the menus (0.15.0-beta.17)
+- [x] The Console look's sixteen dial readout styles in the Rust window (beta.17)
+- [ ] The bridge removed (the version after most copies have updated past 0.15.0-beta.17)
+- [ ] Kirigami's Settings confirmed on KDE by a tester
 
 ### Decided
 - [ ] The license for 1.0 (today: GPL-3.0-or-later; versions already released stay under it)
@@ -46,8 +57,8 @@ Wave XLR Pro. A report (`sluice --report`) from each of these, with nothing seri
 - [x] Updates are signed (minisign, two keys) and checked before they are installed
 - [x] Going back a version, in one click
 - [x] No native crash in 10 or more sessions in a row on the development computer (beta.10 report: 11)
-- [x] The test suite runs on Python 3.10 to 3.14, with and without the Rust engine, and does not depend on timing
-  (checked with garbage collection very often and switched off: 0.15.0-beta.11)
+- [x] The tests do not depend on timing (the Python suite was checked with garbage collection very often and switched off,
+  0.15.0-beta.11; since 0.15.0-beta.17 the tests are Rust and shell, and the drawing budget is measured in CPU time)
 
 ### Readable
 - [x] The README says what Sluice is, how to install it and how to use it; the history is in the changelog

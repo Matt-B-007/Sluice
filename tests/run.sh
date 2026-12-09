@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Sluice's script tests: every test_* function in tests/test-*.sh, each in its own shell with its own pretend home folder.
+# The command-line program is built first (cargo); the window is used where it is built (scripts/check.sh builds it).
+#   bash tests/run.sh                 all of them
+#   bash tests/run.sh install         only tests/test-install.sh
+# At the end each failed test is named again: "FAILED: <file>::<test> - <why>".
+set -uo pipefail
+cd "$(dirname "$0")/.."
+# shellcheck source=tests/lib.sh
+. tests/lib.sh
+(cd rust/sluice_cli && cargo build --quiet) || { echo "FAILED: the command-line program does not build"; exit 1; }
+
+passed=0
+failures=()
+files=(tests/test-*.sh)
+if [ $# -gt 0 ]; then
+    files=()
+    for name in "$@"; do files+=("tests/test-$name.sh"); done
+fi
+for file in "${files[@]}"; do
+    tests="$(bash -c ". tests/lib.sh; . '$file'; declare -F | awk '{print \$3}' | grep '^test_'")"
+    for test in $tests; do
+        out="$(mktemp)"
+        # (not inside an "if": there, bash would switch off set -e within the test)
+        (
+            set -e
+            . tests/lib.sh
+            # shellcheck source=/dev/null  # (the test file is chosen at run time; each is checked on its own)
+            . "$file"
+            fresh_home
+            trap 'rm -rf "$HOME"' EXIT
+            cd "$HOME"
+            "$test"
+        ) >"$out" 2>&1
+        code=$?
+        if [ "$code" = 0 ]; then
+            passed=$((passed + 1))
+            printf '.'
+        else
+            printf 'F'
+            failures+=("$file::$test - $(tail -n 3 "$out" | tr '\n' ' ' | cut -c1-300)")
+        fi
+        rm -f "$out"
+    done
+done
+echo
+if [ "${#failures[@]}" -gt 0 ]; then
+    echo "${#failures[@]} failed, $passed passed"
+    echo "Tests that failed:"
+    printf 'FAILED: %s\n' "${failures[@]}"
+    if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+        printf '::error::Test failed: %s\n' "${failures[@]}"
+    fi
+    exit 1
+fi
+echo "$passed passed"

@@ -7,7 +7,10 @@
 #   bash scripts/check.sh                       all sections, in this order: shell, python, rust, tests
 #   bash scripts/check.sh shell python          only those sections
 #   TAG=v1.2.3 bash scripts/check.sh release    the release workflow's extra check: the tag matches the version files
-#   bash scripts/check.sh pipewire              0.15.0: Sluice against a private PipeWire it starts (CI; never a desktop's)
+#   bash scripts/check.sh pipewire              Sluice against a private PipeWire it starts (CI; never a desktop's)
+#
+# 0.15.0-beta.17: Sluice is Rust only. "python" checks what is left of Python (the bridge in sluice/ and the developer tools
+# in tools/), "rust" the three crates (the engine, the window, the command line), "tests" the script tests (tests/run.sh).
 #
 # First it looks for every tool the chosen sections need, and lists each missing one with the command that installs it.
 # Exit codes: 0 every check passed · 1 a check failed · 3 only tools are missing (nothing was checked).
@@ -52,12 +55,12 @@ has_module() {
     "$PY" -c "import $1" >/dev/null 2>&1
 }
 
+has_qt_dev() {
+    command -v qmake6 >/dev/null 2>&1 || [ -n "${QMAKE:-}" ]
+}
+
 find_tools() {
-    local section have_python=true libs
-    if ! command -v "$PY" >/dev/null 2>&1; then
-        need "$PY (Python 3)" python
-        have_python=false
-    fi
+    local section
     for section in "$@"; do
         case "$section" in
             shell)
@@ -65,38 +68,29 @@ find_tools() {
                     need "shellcheck $SHELLCHECK_VERSION (or: pip install shellcheck-py==$SHELLCHECK_PY)" shellcheck
                 fi
                 ;;
-            python)
-                if [ "$have_python" = true ] && ! has_module pyflakes; then
+            python | release)
+                if ! command -v "$PY" >/dev/null 2>&1; then
+                    need "$PY (Python 3, for the developer tools)" python
+                elif [ "$section" = python ] && ! has_module pyflakes; then
                     need "pyflakes for $PY (or: pip install pyflakes)" python-pyflakes
                 fi
-                if ! command -v ruff >/dev/null 2>&1; then
+                if [ "$section" = python ] && ! command -v ruff >/dev/null 2>&1; then
                     need "ruff, the Python formatter (or: pip install ruff==$RUFF_VERSION)" ruff
                 fi
+                if [ "$section" = release ] && ! command -v git >/dev/null 2>&1; then need "git" git; fi
                 ;;
-            rust)
+            rust | tests)
                 if ! command -v cargo >/dev/null 2>&1; then
                     need "Rust $RUST_VERSION with rustfmt and clippy (rustup installs the pinned version by itself)" rustup
                 elif ! (cd "$RUST_DIR" && cargo fmt --version >/dev/null 2>&1 && cargo clippy --version >/dev/null 2>&1); then
                     need "rustfmt and clippy (with rustup: rustup component add rustfmt clippy)" rustup
                 fi
-                ;;
-            tests)
-                if [ "$have_python" = true ]; then
-                    if ! has_module pytest; then need "pytest for $PY (or: pip install -e \".[dev]\")" python-pytest; fi
-                    if ! has_module numpy; then need "numpy for $PY" python-numpy; fi
-                    if ! has_module cryptography; then need "cryptography for $PY (checks signed updates)" python-cryptography; fi
-                    if ! has_module PySide6; then need "PySide6 for $PY" pyside6; fi
-                    if ! "$PY" tools/check-qt-libs.py >/dev/null 2>&1; then
-                        libs="$("$PY" tools/check-qt-libs.py | sed -n 's/.*cannot load \(.*\), which.*/\1/p')"
-                        need "Qt's system libraries ($libs)" "libglvnd libxkbcommon fontconfig"
-                    fi
+                if ! pkg-config --exists libpipewire-0.3 2>/dev/null; then
+                    need "PipeWire's development files (the engine links to PipeWire)" pipewire
                 fi
                 ;;
-            release)
-                if ! command -v git >/dev/null 2>&1; then need "git" git; fi
-                ;;
             pipewire)
-                for tool in pipewire wireplumber pipewire-pulse pactl dbus-daemon; do
+                for tool in pipewire wireplumber pipewire-pulse pactl pw-cli dbus-daemon; do
                     if ! command -v "$tool" >/dev/null 2>&1; then need "$tool" "pipewire wireplumber pipewire-pulse libpulse dbus"; fi
                 done
                 ;;
@@ -146,7 +140,7 @@ check_shell() {
     step "Shell scripts: bash -n or sh -n, then shellcheck at default severity"
     local installed script first dialect
     installed="$(shellcheck --version | sed -n 's/^version: //p')"
-    for script in install.sh uninstall.sh get.sh scripts/*.sh tools/*.sh; do
+    for script in install.sh uninstall.sh get.sh bin/sluice bin/sluice-distro scripts/*.sh tools/*.sh tests/*.sh; do
         [ -f "$script" ] || continue
         first="$(head -n 1 "$script")"
         case "$first" in
@@ -162,54 +156,85 @@ check_shell() {
 
 # ------------------------------------------------------------------------------------------------------------ python
 check_python() {
-    step "Python: pyflakes (any finding fails), then ruff format --check"
-    "$PY" -m pyflakes sluice tests tools
-    # 0.13.1: one layout for all Python (pyproject.toml [tool.ruff]); "ruff format" fixes what this finds
-    pinned ruff "$(ruff --version | sed -n 's/^ruff //p')" "$RUFF_VERSION" ruff format --check sluice tests tools
+    step "Python (the bridge and the developer tools): pyflakes (any finding fails), then ruff format --check"
+    "$PY" -m pyflakes sluice tools
+    # one layout for all Python (pyproject.toml [tool.ruff]); "ruff format" fixes what this finds
+    pinned ruff "$(ruff --version | sed -n 's/^ruff //p')" "$RUFF_VERSION" ruff format --check sluice tools
     step "The version files and the changelogs agree"
     "$PY" tools/check-version.py
 }
 
 # ------------------------------------------------------------------------------------------------------------ rust
-check_rust() {
-    step "Rust engine: cargo fmt --check, then cargo clippy -D warnings"
+# rust_crate DIR: cargo fmt --check, cargo clippy -D warnings, cargo test, with the pinned Rust
+rust_crate() {
     local installed
-    cd "$RUST_DIR"
+    cd "$1"
     installed="$(cargo --version | awk '{print $2}')"  # with rustup: the version in rust-toolchain.toml
     pinned Rust "$installed" "$RUST_VERSION" cargo fmt --check
     pinned Rust "$installed" "$RUST_VERSION" cargo clippy --all-targets --quiet -- -D warnings
+    pinned Rust "$installed" "$RUST_VERSION" cargo test --quiet
     cd - >/dev/null
+}
+
+check_rust() {
+    step "The engine (rust/sluice_dsp): cargo fmt --check, cargo clippy -D warnings, cargo test"
+    rust_crate rust/sluice_dsp
+    step "The command line (rust/sluice_cli): cargo fmt --check, cargo clippy -D warnings, cargo test"
+    rust_crate rust/sluice_cli
+    (cd rust/sluice_cli && cargo build --quiet)
+    # the window (Qt Quick) needs the system's Qt 6 development files (qmake6); without them this part is skipped and says so
+    step "The window (rust/sluice_app): cargo fmt --check, cargo clippy -D warnings, cargo test"
+    if has_qt_dev; then
+        rust_crate rust/sluice_app
+        (cd rust/sluice_app && cargo build --quiet)
+        step "The window: every part drawn in every look, with no QML error (on the Qt it was built with)"
+        # (where Cargo put it: CARGO_TARGET_DIR can move the build folder)
+        bash tools/test-window.sh "$(bash tools/window-path.sh)"
+        # the same against a newer Qt where one is at hand: PySide6 carries its own (a release's window is built against
+        # the oldest Qt Sluice supports and must run on the newest). A developer's extra; GitHub installs PySide6 for it.
+        newer_qt="$("$PY" -c 'import PySide6, os; print(os.path.join(os.path.dirname(PySide6.__file__), "Qt", "lib"))' 2>/dev/null || true)"
+        if [ -n "$newer_qt" ] && [ -f "$newer_qt/libQt6Quick.so.6" ]; then
+            step "The window: the same on the Qt that PySide6 carries (a newer one)"
+            SLUICE_QT_LIBS="$newer_qt" bash tools/test-window.sh "$(bash tools/window-path.sh)"
+        else
+            echo "SKIPPED: the window on a newer Qt (no PySide6 with Qt Quick for $PY: pip install PySide6)"
+        fi
+    elif [ "$on_ci" = true ]; then
+        echo "::error::Qt 6's development files (qmake6) are missing on the test machine"
+        exit 1
+    else
+        echo "SKIPPED: the window (qmake6, from Qt 6's development files, is not installed)"
+    fi
 }
 
 # ------------------------------------------------------------------------------------------------------------ tests
 check_tests() {
-    step "Qt's system libraries can be loaded"
-    "$PY" tools/check-qt-libs.py
-    if has_module sluice_dsp; then
-        step "Tests with the Rust engine"
-        "$PY" -c "import sluice.spectral as s; assert s.BACKEND == 'rust', s.RUST_ERROR; import sluice_dsp; print('Rust engine', sluice_dsp.VERSION)"
-        QT_QPA_PLATFORM=offscreen "$PY" -m pytest -q
-        step "Tests with the Rust engine switched off (Python and Rust must agree)"
-        SLUICE_NO_RUST=1 QT_QPA_PLATFORM=offscreen "$PY" -m pytest -q
-    else
-        if [ "${SLUICE_EXPECT_RUST:-}" = "1" ]; then
-            echo "::error::The Rust engine was expected (SLUICE_EXPECT_RUST=1) but sluice_dsp cannot be imported"
-            exit 1
-        fi
-        step "Tests (Python engine; the Rust engine is not installed for $PY)"
-        QT_QPA_PLATFORM=offscreen "$PY" -m pytest -q
+    step "Script tests: the installer, the uninstaller, the menu entry, the command, the bridge, get.sh (tests/run.sh)"
+    if ! has_qt_dev && [ ! -x "$(bash tools/window-path.sh)" ]; then
+        echo "NOTE: the window is not built here, so the tests use a stand-in for it (they do not draw)"
     fi
+    bash tests/run.sh
 }
 
 # ------------------------------------------------------------------------------------------------------------ pipewire
 check_pipewire() {
-    step "Sluice against a real PipeWire and WirePlumber (a private one, started for this; tests/test_real_pipewire.py)"
-    (
-        started="$(bash tools/start-test-pipewire.sh)"
-        eval "$started"
-        trap 'xargs kill <"$XDG_RUNTIME_DIR/pids" 2>/dev/null; rm -rf "$XDG_RUNTIME_DIR"' EXIT
-        SLUICE_REAL_PIPEWIRE=1 QT_QPA_PLATFORM=offscreen "$PY" -m pytest -q tests/test_real_pipewire.py
-    )
+    local window cli
+    (cd rust/sluice_cli && cargo build --quiet)
+    cli="$(bash tools/window-path.sh debug cli)"
+    step "The command line against a real PipeWire (a private one): the clean-up and the checks (tools/test-cli-pipewire.sh)"
+    bash tools/test-cli-pipewire.sh "$cli"
+    # the window against a real PipeWire too (devices, defaults, links, an app moved, sound through it at the right
+    # level, sluice ctl, WirePlumber restarting, everything given back); it starts its own PipeWire
+    window="$(bash tools/window-path.sh)"
+    if [ -x "$window" ]; then
+        step "The window against a real PipeWire and WirePlumber (a private one; tools/test-window-pipewire.sh)"
+        bash tools/test-window-pipewire.sh "$window"
+    elif [ "$on_ci" = true ]; then
+        echo "::error::the window is not built (bash scripts/check.sh rust builds it)"
+        exit 1
+    else
+        echo "SKIPPED: the window against a real PipeWire (not built: bash scripts/check.sh rust builds it)"
+    fi
 }
 
 # ------------------------------------------------------------------------------------------------------------ release

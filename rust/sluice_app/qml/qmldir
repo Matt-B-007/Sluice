@@ -1,0 +1,3 @@
+# The folder's own list, so the files here see Theme as the one shared object (without it, the folder import made
+# a new, empty Theme for each file). Every other type comes from "import Sluice".
+singleton Theme 1.0 Theme.qml

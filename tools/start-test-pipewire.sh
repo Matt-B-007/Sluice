@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# 0.15.0: start a private PipeWire, WirePlumber and pipewire-pulse for tests/test_real_pipewire.py (CI, a test machine),
+# 0.15.0: start a private PipeWire, WirePlumber and pipewire-pulse for the tests against a real PipeWire (CI, a test machine),
 # with a pretend pair of headphones and a pretend microphone. Prints the environment to use, for example:
-#   eval "$(bash tools/start-test-pipewire.sh)" && SLUICE_REAL_PIPEWIRE=1 python -m pytest -q tests/test_real_pipewire.py
+#   eval "$(bash tools/start-test-pipewire.sh)" && bash tools/test-cli-pipewire.sh
 # It never touches a running desktop's sound: everything lives in its own runtime folder. To stop it again:
 #   xargs kill <"$XDG_RUNTIME_DIR/pids"
 set -euo pipefail

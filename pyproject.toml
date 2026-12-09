@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sluice"
-version = "0.15.0-beta.15"
+version = "0.15.0-beta.17"
 description = "An open-source virtual audio mixer for PipeWire on Linux: channels, per-output mixes and effects"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -17,40 +17,22 @@ classifiers = [
     "Operating System :: POSIX :: Linux",
     "Topic :: Multimedia :: Sound/Audio :: Mixers",
 ]
-dependencies = [
-    # PySide6 6.12.0 has a reference-counting bug on Python 3.10 and 3.11 (each call that returns nothing drops a reference to
-    # None, and Python eventually aborts). It is fine on 3.12 and newer, and 6.11 is fine everywhere.
-    "PySide6-Essentials>=6.5,<6.12; python_version < '3.12'",
-    "PySide6-Essentials>=6.5; python_version >= '3.12'",
-    "numpy>=1.24",
-    "cryptography>=3.1",  # 0.13.1: checks the minisign signature on updates (Ed25519)
-]
+# 0.15.0-beta.17: Sluice is a Rust program. This file stays only for the bridge (sluice/__main__.py) that copies
+# installed before 0.15.0-beta.17 start through, and for the version: it needs nothing.
+dependencies = []
 
 [project.urls]
 Homepage = "https://github.com/Matt-B-007/Sluice"
 Issues = "https://github.com/Matt-B-007/Sluice/issues"
 
-[project.optional-dependencies]
-# pedalboard (0.15.0-beta.13: only here): the tests compare Sluice's Rust effects with it. Sluice itself does not need it.
-dev = ["pytest>=7", "pyflakes", "pedalboard>=0.9"]
-
 [project.scripts]
 sluice = "sluice.__main__:run"
 
 [tool.setuptools]
-packages = ["sluice", "sluice.data", "sluice.data.png", "sluice.data.fonts"]
+packages = ["sluice"]
 
-[tool.setuptools.package-data]
-sluice = ["data/*.svg", "data/png/*.png", "data/*.md", "data/fonts/*.ttf", "data/fonts/*.txt", "data/icons/*.svg", "data/icons/LICENSE", "data/icons/README.md"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-# 0.12.4: the tests always use the Sluice in this folder, also when it is not installed (StowLock runs pytest without the
-# "pip install -e" step) and when another copy is installed for the same Python.
-pythonpath = ["."]
-
-# 0.13.1: the Python formatter. "ruff format" lays every file out the same way; scripts/check.sh fails on a file it would change.
-# The version is pinned in scripts/tool-versions. The line length matches how the code was already written.
+# 0.13.1: the Python formatter, for the bridge and the developer tools (tools/*.py). scripts/check.sh fails on a file it would
+# change. The version is pinned in scripts/tool-versions.
 [tool.ruff]
 line-length = 130
 target-version = "py310"

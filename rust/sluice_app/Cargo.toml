@@ -1,0 +1,35 @@
+[package]
+name = "sluice_app"
+version = "0.16.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Sluice's window: Qt Quick, hosted by Rust (0.15.0-beta.16)"
+publish = false
+
+[[bin]]
+name = "sluice-window"
+path = "src/main.rs"
+
+[dependencies]
+cxx = "=1.0.205"
+cxx-qt = "=0.8.1"
+cxx-qt-lib = { version = "=0.8.1", features = ["qt_gui", "qt_qml"] }
+libc = "0.2"
+base64 = "0.22"
+# updates: the release list and files from GitHub over https (rustls), and the release zip
+ureq = "=2.12.1"
+zip = { version = "=2.4.2", default-features = false, features = ["deflate"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+# the audio engine and the service, without their Python classes
+sluice_dsp = { path = "../sluice_dsp", default-features = false }
+
+[build-dependencies]
+cxx-qt-build = { version = "=0.8.1", features = ["link_qt_object_files"] }
+
+[profile.dev]
+debug = "line-tables-only"  # (enough for a backtrace; the full debug info took gigabytes)
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

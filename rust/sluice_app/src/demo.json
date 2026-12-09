@@ -1,0 +1,309 @@
+{
+ "version": 2,
+ "vst3_folders": [],
+ "retired_effects": [],
+ "hints_seen": [
+  "firstrun"
+ ],
+ "app_names": {},
+ "obs_connect": true,
+ "obs_sources_seen": [],
+ "buffer_frames": 512,
+ "close_action": "quit",
+ "auto_update": false,
+ "check_daily": true,
+ "tray_click_v2": "window",
+ "minimize_to_tray": false,
+ "obs_desktop_auto": true,
+ "voice_mic_auto": true,
+ "mic_auto_skip": [],
+ "panel_pinned": false,
+ "panel_places": {},
+ "update_notify": true,
+ "notified_version": "",
+ "last_update_check": 0.0,
+ "skipped_version": "",
+ "update_channel": "stable",
+ "level_units": "both",
+ "text_size": "",
+ "reduce_effects": false,
+ "accent": "plasma",
+ "readout_mode": "auto",
+ "readout_all": "G",
+ "readout_each": {},
+ "console_focus": "both",
+ "smoothness": "smooth",
+ "look": "console",
+ "glass": 0.0,
+ "wallpaper": "aurora",
+ "wallpaper_picture": "",
+ "desktop_widgets": [],
+ "hidden_widgets": [],
+ "channels": [
+  {
+   "id": "mic",
+   "label": "Mic",
+   "color": "#2dd4bf",
+   "devices": [
+    ""
+   ],
+   "apps": [],
+   "levels": {
+    "monitor": 0.0,
+    "stream": 0.0
+   },
+   "mutes": {
+    "monitor": true,
+    "stream": false
+   },
+   "linked": false,
+   "separate_output": true,
+   "effects": [
+    {
+     "id": "6ff5b0c1",
+     "kind": "builtin",
+     "name": "High-pass",
+     "type": "highpass",
+     "path": "",
+     "plugin_name": "",
+     "bypass": false,
+     "params": {
+      "cutoff_frequency_hz": 80.0
+     },
+     "state": ""
+    },
+    {
+     "id": "c01d3df6",
+     "kind": "builtin",
+     "name": "Echo Reducer",
+     "type": "echo_reducer",
+     "path": "",
+     "plugin_name": "",
+     "bypass": false,
+     "params": {
+      "reverb_time": 0.6,
+      "reduction_db": 9.0
+     },
+     "state": ""
+    },
+    {
+     "id": "49696dc4",
+     "kind": "builtin",
+     "name": "Noise Reducer",
+     "type": "noise_reducer",
+     "path": "",
+     "plugin_name": "",
+     "bypass": false,
+     "params": {
+      "reduction_db": 12.0
+     },
+     "state": ""
+    },
+    {
+     "id": "a099182b",
+     "kind": "builtin",
+     "name": "Noise Gate",
+     "type": "noise_gate",
+     "path": "",
+     "plugin_name": "",
+     "bypass": false,
+     "params": {},
+     "state": ""
+    },
+    {
+     "id": "0c26c2ef",
+     "kind": "builtin",
+     "name": "3-Band EQ",
+     "type": "eq",
+     "path": "",
+     "plugin_name": "",
+     "bypass": false,
+     "params": {
+      "low_hz": 120.0,
+      "low_db": -1.0,
+      "mid_hz": 250.0,
+      "mid_db": -2.0,
+      "mid_q": 1.0,
+      "high_hz": 4000.0,
+      "high_db": 2.0
+     },
+     "state": ""
+    },
+    {
+     "id": "24fb9622",
+     "kind": "builtin",
+     "name": "Compressor",
+     "type": "compressor",
+     "path": "",
+     "plugin_name": "",
+     "bypass": false,
+     "params": {
+      "threshold_db": -28.0,
+      "ratio": 2.5,
+      "attack_ms": 15.0,
+      "release_ms": 120.0,
+      "makeup_db": 3.0
+     },
+     "state": ""
+    },
+    {
+     "id": "e620bf33",
+     "kind": "builtin",
+     "name": "Limiter",
+     "type": "limiter",
+     "path": "",
+     "plugin_name": "",
+     "bypass": false,
+     "params": {
+      "threshold_db": -2.0,
+      "release_ms": 60.0
+     },
+     "state": ""
+    }
+   ]
+  },
+  {
+   "id": "desktop",
+   "label": "Desktop",
+   "color": "#8aa0b8",
+   "devices": [],
+   "apps": [],
+   "levels": {
+    "monitor": 0.0,
+    "stream": 0.0
+   },
+   "mutes": {
+    "monitor": false,
+    "stream": true
+   },
+   "linked": false,
+   "separate_output": false,
+   "effects": []
+  },
+  {
+   "id": "browser",
+   "label": "Browser",
+   "color": "#ff9f43",
+   "devices": [],
+   "apps": [],
+   "levels": {
+    "monitor": 0.0,
+    "stream": 0.0
+   },
+   "mutes": {
+    "monitor": false,
+    "stream": false
+   },
+   "linked": true,
+   "separate_output": true,
+   "effects": []
+  },
+  {
+   "id": "game",
+   "label": "Game",
+   "color": "#b78cff",
+   "devices": [],
+   "apps": [
+    "gamelauncher"
+   ],
+   "levels": {
+    "monitor": -3.0,
+    "stream": -3.0
+   },
+   "mutes": {
+    "monitor": false,
+    "stream": false
+   },
+   "linked": true,
+   "separate_output": true,
+   "effects": [
+    {
+     "id": "36846ecc",
+     "kind": "builtin",
+     "name": "Compressor",
+     "type": "compressor",
+     "path": "",
+     "plugin_name": "",
+     "bypass": false,
+     "params": {},
+     "state": ""
+    }
+   ]
+  },
+  {
+   "id": "chat",
+   "label": "Chat",
+   "color": "#a3e635",
+   "devices": [],
+   "apps": [
+    "discord"
+   ],
+   "levels": {
+    "monitor": 0.0,
+    "stream": 0.0
+   },
+   "mutes": {
+    "monitor": false,
+    "stream": true
+   },
+   "linked": true,
+   "separate_output": true,
+   "effects": []
+  },
+  {
+   "id": "music",
+   "label": "Music",
+   "color": "#f5c542",
+   "devices": [],
+   "apps": [
+    "spotify",
+    "vlc"
+   ],
+   "levels": {
+    "monitor": -8.0,
+    "stream": -18.0
+   },
+   "mutes": {
+    "monitor": false,
+    "stream": false
+   },
+   "linked": false,
+   "separate_output": true,
+   "effects": []
+  },
+  {
+   "id": "system",
+   "label": "System",
+   "color": "#e879f9",
+   "devices": [],
+   "apps": [],
+   "levels": {
+    "monitor": 0.0,
+    "stream": 0.0
+   },
+   "mutes": {
+    "monitor": false,
+    "stream": false
+   },
+   "linked": true,
+   "separate_output": true,
+   "effects": []
+  }
+ ],
+ "mixes": [
+  {
+   "id": "monitor",
+   "device": "",
+   "gain_db": 0.0,
+   "mute": false,
+   "limiter": true
+  },
+  {
+   "id": "stream",
+   "device": null,
+   "gain_db": 0.0,
+   "mute": false,
+   "limiter": true
+  }
+ ]
+}

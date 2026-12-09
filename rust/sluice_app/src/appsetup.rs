@@ -1,0 +1,638 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! 0.15.0-beta.17: what Help › Set up your apps shows (app_setup.py in the Python window): a card per app (Discord, OBS,
+//! games, browsers and music, calls), each with numbered steps in the app's own words and live checks that tick themselves,
+//! and the things that need a look at the top. It only reads what the engine already knows: what plays, what records,
+//! and what the settings say.
+//!
+//! A check is {"ok": true | false | null, "text", "button": [label, token] | null, "avoid"}: true is a tick, false needs a
+//! look, null is "not yet" (the app is not open). The window acts on a button's token: "assign:<channel>:<app>",
+//! "pick:<app>", "mic:<app>", "copy:<name>", "obsconnect:on", "obssources:".
+
+use std::collections::BTreeSet;
+
+use serde_json::{json, Value};
+
+use crate::engine::{Live, Recording, FEED_SINK, RECORDERS, VOICE_APPS};
+
+const DISCORD: [&str; 7] = [
+    "discord",
+    "webrtc voiceengine",
+    "vesktop",
+    "webcord",
+    "armcord",
+    "legcord",
+    "com.discordapp.discord",
+];
+const NOT_CALLS: [&str; 20] = [
+    "chrome",
+    "google-chrome",
+    "google chrome",
+    "google chrome input",
+    "chromium",
+    "chromium input",
+    "chromium-browser",
+    "firefox",
+    "firefox-esr",
+    "brave",
+    "brave-browser",
+    "microsoft-edge",
+    "msedge",
+    "vivaldi",
+    "vivaldi-bin",
+    "opera",
+    "librewolf",
+    "zen",
+    "steam",
+    "steamwebhelper",
+];
+
+fn calls() -> Vec<&'static str> {
+    VOICE_APPS
+        .iter()
+        .copied()
+        .filter(|a| !DISCORD.contains(a) && !NOT_CALLS.contains(a))
+        .collect()
+}
+
+/// "Discord" for Discord's microphone stream ("WEBRTC VoiceEngine"), "OBS" for OBS's names; otherwise as it is.
+pub fn friendly(app: &str) -> String {
+    match app.trim().to_lowercase().as_str() {
+        "webrtc voiceengine" => "Discord".into(),
+        "obs" | "obs-studio" | "com.obsproject.studio" => "OBS".into(),
+        _ => app.to_string(),
+    }
+}
+
+fn check(ok: Option<bool>, text: impl Into<String>, button: Option<(&str, String)>) -> Value {
+    json!({"ok": ok, "text": text.into(), "button": button.map(|(l, t)| json!([l, t])), "avoid": false})
+}
+
+fn in_group(names: &BTreeSet<String>, group: &[&str]) -> bool {
+    group.iter().any(|g| names.contains(*g))
+}
+
+/// The settings' channels: (id, label, apps, devices, separate, solo sink name).
+struct Ch {
+    id: String,
+    label: String,
+    apps: Vec<String>,
+    devices: Vec<String>,
+}
+
+fn channels(settings: &Value) -> Vec<Ch> {
+    settings["channels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|c| {
+            let list = |k: &str| {
+                c[k].as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(|s| s.to_lowercase())
+                    .collect::<Vec<_>>()
+            };
+            Ch {
+                id: c["id"].as_str().unwrap_or("").to_string(),
+                label: c["label"].as_str().unwrap_or("").to_string(),
+                apps: list("apps"),
+                devices: c["devices"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
+/// The channel an app plays on (its key in a channel's apps), or None (Desktop).
+fn channel_of<'a>(chs: &'a [Ch], key: &str) -> Option<&'a Ch> {
+    let key = key.to_lowercase();
+    chs.iter()
+        .find(|c| c.id != "desktop" && c.apps.contains(&key))
+}
+
+fn status(checks: &[Value], running: bool, idle: &str) -> Value {
+    if let Some(bad) = checks.iter().find(|c| c["ok"] == false) {
+        return json!({"ok": false, "text": bad["text"]});
+    }
+    if !running {
+        return json!({"ok": null, "text": idle});
+    }
+    let good: Vec<&str> = checks
+        .iter()
+        .filter(|c| c["ok"] == true)
+        .filter_map(|c| c["text"].as_str())
+        .take(2)
+        .collect();
+    json!({"ok": true, "text": if good.is_empty() { idle.to_string() } else { good.join(" · ") }})
+}
+
+/// What the page shows: {"problems": [...], "cards": [...]}. `mic_target`: Sluice: Mic's node; `raw_mics`: the real
+/// microphones Sluice's microphone channels use; `obs`: the OBS connection's state (JSON, or null).
+pub fn state(
+    settings: &Value,
+    live: &Live,
+    mic_target: &str,
+    raw_mics: &BTreeSet<String>,
+    obs: &Value,
+) -> Value {
+    let chs = channels(settings);
+    let mut problems: Vec<Value> = vec![];
+    let recs: Vec<&Recording> = live
+        .recordings
+        .iter()
+        .filter(|r| !r.source.is_empty())
+        .collect();
+    let cards = vec![
+        voice_card(
+            &chs,
+            "discord",
+            "Discord",
+            "chat",
+            &DISCORD,
+            live,
+            &recs,
+            mic_target,
+            raw_mics,
+            &mut problems,
+        ),
+        obs_card(settings, &recs, live, mic_target, obs),
+        apps_card(&chs, live),
+        voice_card(
+            &chs,
+            "calls",
+            "Zoom, Teams and other calls",
+            "camera",
+            &calls(),
+            live,
+            &recs,
+            mic_target,
+            raw_mics,
+            &mut problems,
+        ),
+    ];
+    json!({"problems": problems, "cards": cards})
+}
+
+#[allow(clippy::too_many_arguments)]
+fn voice_card(
+    chs: &[Ch],
+    key: &str,
+    title: &str,
+    icon: &str,
+    group: &[&str],
+    live: &Live,
+    recs: &[&Recording],
+    mic_target: &str,
+    raw: &BTreeSet<String>,
+    problems: &mut Vec<Value>,
+) -> Value {
+    let mine: Vec<&(String, String)> = live
+        .apps
+        .iter()
+        .filter(|(k, n)| {
+            group.contains(&k.to_lowercase().as_str()) || group.contains(&n.to_lowercase().as_str())
+        })
+        .collect();
+    let heard: Vec<&&Recording> = recs.iter().filter(|r| in_group(&r.names, group)).collect();
+    let mut names: BTreeSet<String> = mine.iter().map(|(_, n)| friendly(n)).collect();
+    names.extend(heard.iter().map(|r| friendly(&r.app)));
+    let running = !mine.is_empty() || !heard.is_empty();
+    let chat = chs.iter().find(|c| c.id == "chat").or_else(|| {
+        chs.iter()
+            .find(|c| c.id != "desktop" && c.devices.is_empty())
+    });
+    let mut checks = vec![];
+    if mine.is_empty() {
+        checks.push(check(
+            None,
+            "Sound goes to a channel (checked when it plays)",
+            None,
+        ));
+    }
+    for (k, n) in &mine {
+        let name = friendly(n);
+        match channel_of(chs, k) {
+            Some(c) => checks.push(check(
+                Some(true),
+                format!("{name}'s sound goes to {}", c.label),
+                None,
+            )),
+            None => checks.push(check(
+                Some(false),
+                format!("{name}'s sound goes to Desktop (no channel of its own)"),
+                chat.map(|c| ("Put on channel", format!("assign:{}:{k}", c.id))),
+            )),
+        }
+    }
+    if heard.is_empty() {
+        checks.push(check(None, "Hears Sluice: Mic (checked in a call)", None));
+    }
+    for r in &heard {
+        let name = friendly(&r.app);
+        if r.source == mic_target {
+            checks.push(check(Some(true), format!("{name} hears Sluice: Mic"), None));
+        } else if raw.contains(&r.source) {
+            let token = format!("mic:{}", r.names.iter().next().cloned().unwrap_or_default());
+            checks.push(check(
+                Some(false),
+                format!("{name} hears your microphone directly"),
+                Some(("Use Sluice: Mic", token.clone())),
+            ));
+            problems.push(json!({"title": format!("{name} hears your microphone directly"),
+                "detail": "Your effects and Sluice's mute do not reach it.", "button": ["Use Sluice: Mic", token]}));
+        } else {
+            checks.push(check(
+                Some(true),
+                format!("{name} hears {}", r.source),
+                None,
+            ));
+        }
+    }
+    let steps: Vec<[&str; 2]> = if key == "discord" {
+        vec![
+            [
+                "Open Discord's settings",
+                "The gear by your name › Voice & Video",
+            ],
+            [
+                "Set both devices to Default",
+                "Input Device: Default · Output Device: Default",
+            ],
+            [
+                "That's all",
+                "Sluice puts Discord's sound on Chat and gives it Sluice: Mic",
+            ],
+        ]
+    } else {
+        vec![
+            [
+                "Open the app's audio settings",
+                "Zoom: Settings › Audio · Teams: Settings › Devices · Slack: Preferences › Audio",
+            ],
+            [
+                "Set the speaker and microphone to Default",
+                "Or to Sluice: Desktop and Sluice: Mic if Default is not there",
+            ],
+            [
+                "Put the app on a channel once",
+                "On the Chat card: … › Apps… › the app",
+            ],
+        ]
+    };
+    let idle = if names.is_empty() {
+        "Not open now".to_string()
+    } else {
+        format!(
+            "{} is open",
+            names.into_iter().collect::<Vec<_>>().join(", ")
+        )
+    };
+    json!({"key": key, "title": title, "icon": icon, "status": status(&checks, running, &idle), "running": running,
+           "steps": steps, "checks": checks, "switch": "voice_mic_auto", "sections": []})
+}
+
+fn obs_card(
+    settings: &Value,
+    recs: &[&Recording],
+    live: &Live,
+    mic_target: &str,
+    obs: &Value,
+) -> Value {
+    let obs_recs: Vec<&&Recording> = recs.iter().filter(|r| r.is_recorder()).collect();
+    let nodes: BTreeSet<&str> = obs_recs.iter().map(|r| r.source.as_str()).collect();
+    let running = !obs_recs.is_empty()
+        || live.apps.iter().any(|(k, n)| {
+            RECORDERS.contains(&k.to_lowercase().as_str())
+                || RECORDERS.contains(&n.to_lowercase().as_str())
+        });
+    // the channels with their own device in Broadcast (what OBS with a source per channel records)
+    let parsed = crate::engine::Settings::from_json(settings);
+    let stream = parsed.mix(crate::engine::STREAM).cloned();
+    let wanted: Vec<(String, String)> = parsed
+        .channels
+        .iter()
+        .filter(|c| c.separate && stream.as_ref().is_none_or(|m| c.route_gain(m) > 0.0))
+        .map(|c| (format!("{}_mic", c.solo_sink_name()), c.solo_description()))
+        .collect();
+    let per = nodes
+        .iter()
+        .any(|n| *n != mic_target && wanted.iter().any(|(w, _)| w == n));
+    let auto = settings["obs_desktop_auto"].as_bool() != Some(false);
+    let one_checks = vec![
+        check(
+            if nodes.contains(FEED_SINK) {
+                Some(true)
+            } else if !auto {
+                Some(false)
+            } else {
+                None
+            },
+            "Desktop Audio gets all your channels except your mic",
+            None,
+        ),
+        check(
+            if nodes.contains(mic_target) {
+                Some(true)
+            } else {
+                None
+            },
+            "Mic/Aux is Sluice: Mic",
+            None,
+        ),
+    ];
+    let mut per_checks: Vec<Value> = wanted
+        .iter()
+        .map(|(node, name)| {
+            if nodes.contains(node.as_str()) {
+                check(Some(true), name.clone(), None)
+            } else {
+                check(
+                    None,
+                    name.clone(),
+                    Some(("Copy name", format!("copy:{name}"))),
+                )
+            }
+        })
+        .collect();
+    let mut avoid = check(
+        if nodes.contains("sluice_stream_mic") {
+            Some(false)
+        } else {
+            None
+        },
+        "Don't add Sluice: Broadcast or Sluice: OBS",
+        None,
+    );
+    avoid["avoid"] = json!(true);
+    per_checks.push(avoid);
+    let one_steps = vec![
+        [
+            "Open OBS's audio settings",
+            "File › Settings › Audio › Global Audio Devices",
+        ],
+        [
+            "Set Desktop Audio and Mic/Auxiliary Audio to Default",
+            "Sluice is the default, so that is all",
+        ],
+        [
+            "Set the levels in Sluice",
+            "The Broadcast dial on each channel's card",
+        ],
+    ];
+    let per_steps = vec![
+        ["Turn off OBS's own audio", "File › Settings › Audio › Global Audio Devices: Desktop Audio and Mic/Auxiliary Audio to Disabled"],
+        ["Add a source for each channel", "Sources › + › Audio Input Capture (PipeWire) › name it › pick its device below"],
+        ["Using more than one scene?", "In each other scene: + › Audio Input Capture › Add Existing"],
+        ["Separate recording tracks (optional)", "Edit › Advanced Audio Properties › Tracks"],
+    ];
+    let status = if obs_recs.is_empty() {
+        json!({"ok": null, "text": if running { "OBS is open, not recording from Sluice yet" } else { "Not open now" }})
+    } else if nodes.contains(FEED_SINK) {
+        json!({"ok": true, "text": format!("Records all your channels{}", if nodes.contains(mic_target) { " and Sluice: Mic" } else { "" })})
+    } else if per {
+        let got: Vec<String> = wanted
+            .iter()
+            .filter(|(n, _)| nodes.contains(n.as_str()))
+            .map(|(_, name)| name.replace("Sluice: ", "").replace(" for OBS", ""))
+            .collect();
+        json!({"ok": true, "text": format!("Records {}", got.join(", "))})
+    } else {
+        status(&one_checks, true, "Records from Sluice")
+    };
+    // connecting to OBS's own remote control (its WebSocket server)
+    let connected = obs["connected"].as_bool().unwrap_or(false);
+    let detail = obs["detail"]
+        .as_str()
+        .or_else(|| obs["status"].as_str())
+        .unwrap_or("Not connected to OBS");
+    let mut connect_checks = vec![];
+    let mut connect_steps: Vec<[&str; 2]> = vec![];
+    if connected {
+        connect_checks.push(check(Some(true), detail, None));
+        let n = obs["sources"].as_array().map(|s| s.len()).unwrap_or(0);
+        connect_checks.push(if n > 0 {
+            check(
+                Some(true),
+                format!(
+                    "{n} sound source{} in OBS itself: their faders are in Sluice too",
+                    if n == 1 { "" } else { "s" }
+                ),
+                Some(("OBS sources", "obssources:".into())),
+            )
+        } else {
+            check(
+                None,
+                "No sound sources in OBS itself yet (a media or browser source appears here)",
+                None,
+            )
+        });
+    } else {
+        connect_checks.push(check(None, detail, None));
+        connect_steps = vec![
+            [
+                "In OBS, open Tools › WebSocket Server Settings",
+                "OBS 28 or newer has it built in",
+            ],
+            [
+                "Turn on Enable WebSocket server, then OK",
+                "Leave authentication on: Sluice reads the password from OBS's own settings",
+            ],
+            [
+                "That's all",
+                "Sluice connects by itself within a few seconds, each time OBS is open",
+            ],
+        ];
+    }
+    let plays = live
+        .apps
+        .iter()
+        .any(|(k, _)| RECORDERS.contains(&k.to_lowercase().as_str()));
+    let hear_checks = vec![if plays {
+        check(Some(true), "OBS plays its sound through Sluice", None)
+    } else {
+        check(
+            None,
+            "OBS plays its sound through Sluice (checked while a source plays)",
+            None,
+        )
+    }];
+    let hear_steps = vec![
+        ["Open the source's audio settings in OBS", "Edit › Advanced Audio Properties"],
+        ["Set its Audio Monitoring to Monitor and Output", "Your stream gets it and OBS plays it for you. (Monitor Only: you hear it, your stream does not)"],
+        ["Leave OBS's Monitoring Device on Default", "File › Settings › Audio › Advanced › Monitoring Device"],
+        ["Set how loud you hear it in Sluice", "The Listen dial on the OBS channel's card"],
+    ];
+    let (steps, checks, mode) = if per {
+        (per_steps, per_checks, "per")
+    } else {
+        (one_steps, one_checks, "one")
+    };
+    json!({"key": "obs", "title": "OBS", "icon": "broadcast", "status": status, "running": running, "mode": mode,
+           "steps": steps, "checks": checks, "switch": "obs_desktop_auto",
+           "sections": [
+               {"title": "Connect to OBS", "intro": "Sluice can talk to OBS through OBS's own remote control. It then shows OBS's sound sources with their faders, sets a new one so that you hear it, and knows when you are live.",
+                "steps": connect_steps, "checks": connect_checks},
+               {"title": "Hear OBS's music and sounds", "intro": "Music or sounds you add as a source in OBS (a start page, alerts, a video) go to your stream inside OBS. To hear them yourself:",
+                "steps": hear_steps, "checks": hear_checks}]})
+}
+
+fn apps_card(chs: &[Ch], live: &Live) -> Value {
+    let mut checks = vec![];
+    for (k, n) in &live.apps {
+        let names: BTreeSet<String> = [k.to_lowercase(), n.to_lowercase()].into_iter().collect();
+        if in_group(&names, &VOICE_APPS)
+            || in_group(&names, &RECORDERS)
+            || in_group(&names, &DISCORD)
+        {
+            continue; // (Discord, calls and OBS have their own cards)
+        }
+        let name = friendly(n);
+        match channel_of(chs, k) {
+            Some(c) => checks.push(check(Some(true), format!("{name} is on {}", c.label), None)),
+            None => checks.push(check(
+                None,
+                format!("{name} is on Desktop (no channel of its own)"),
+                Some(("Choose a channel", format!("pick:{k}"))),
+            )),
+        }
+    }
+    let running = !checks.is_empty();
+    let good = checks.iter().filter(|c| c["ok"] == true).count();
+    let status = if good > 0 {
+        json!({"ok": true, "text": format!("{good} playing on their channels")})
+    } else {
+        json!({"ok": null, "text": "Nothing to set"})
+    };
+    json!({"key": "apps", "title": "Games, browsers and music", "icon": "gamepad", "status": status, "running": running,
+           "steps": [
+               ["Leave the app's sound on Default", "Most games and browsers have no setting at all: nothing to do"],
+               ["Put the app on a channel once", "On a channel's card: … › Apps… › the app"],
+               ["That's all", "Sluice remembers it and moves it there every time it plays"]],
+           "checks": checks, "switch": "", "sections": []})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rec(app: &str, source: &str) -> Recording {
+        Recording {
+            index: 1,
+            app: app.into(),
+            names: [app.to_lowercase()].into_iter().collect(),
+            source: source.into(),
+        }
+    }
+
+    fn settings() -> Value {
+        json!({"channels": [
+            {"id": "desktop", "label": "Desktop", "apps": []},
+            {"id": "mic", "label": "Mic", "devices": [""], "separate_output": true, "apps": []},
+            {"id": "chat", "label": "Chat", "apps": ["discord"], "separate_output": true},
+            {"id": "music", "label": "Music", "apps": ["spotify"]}]})
+    }
+
+    #[test]
+    fn discord_on_its_channel_and_hearing_sluice_mic_is_all_ticks() {
+        let live = Live {
+            apps: vec![("discord".into(), "Discord".into())],
+            recordings: vec![rec("WEBRTC VoiceEngine", "sluice_solo_mic_mic")],
+            ..Live::default()
+        };
+        let s = state(
+            &settings(),
+            &live,
+            "sluice_solo_mic_mic",
+            &BTreeSet::new(),
+            &Value::Null,
+        );
+        let discord = &s["cards"][0];
+        assert_eq!(discord["status"]["ok"], true, "{discord}");
+        assert!(discord["checks"]
+            .to_string()
+            .contains("Discord hears Sluice: Mic"));
+        assert!(s["problems"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_call_app_on_the_raw_microphone_is_a_problem_with_a_button() {
+        let live = Live {
+            recordings: vec![rec("zoom", "alsa_input.usb-mic")],
+            ..Live::default()
+        };
+        let raw: BTreeSet<String> = ["alsa_input.usb-mic".to_string()].into_iter().collect();
+        let s = state(
+            &settings(),
+            &live,
+            "sluice_solo_mic_mic",
+            &raw,
+            &Value::Null,
+        );
+        let calls = &s["cards"][3];
+        assert_eq!(calls["status"]["ok"], false);
+        assert_eq!(
+            s["problems"][0]["title"],
+            "zoom hears your microphone directly"
+        );
+        assert_eq!(s["problems"][0]["button"][1], "mic:zoom");
+    }
+
+    #[test]
+    fn obs_recording_the_feed_records_everything_and_an_app_on_desktop_can_be_given_a_channel() {
+        let live = Live {
+            apps: vec![
+                ("firefox".into(), "Firefox".into()),
+                ("spotify".into(), "Spotify".into()),
+                ("vlc".into(), "VLC".into()),
+            ],
+            recordings: vec![rec("obs", FEED_SINK), rec("obs", "sluice_solo_mic_mic")],
+            ..Live::default()
+        };
+        let s = state(
+            &settings(),
+            &live,
+            "sluice_solo_mic_mic",
+            &BTreeSet::new(),
+            &Value::Null,
+        );
+        assert_eq!(
+            s["cards"][1]["status"]["text"],
+            "Records all your channels and Sluice: Mic"
+        );
+        let apps = s["cards"][2]["checks"].to_string();
+        assert!(
+            apps.contains("Spotify is on Music")
+                && apps.contains("VLC is on Desktop")
+                && apps.contains("pick:vlc")
+        );
+        assert!(
+            !apps.contains("Firefox"),
+            "browsers are calls' and Discord's business: {apps}"
+        );
+    }
+
+    #[test]
+    fn obs_with_a_source_per_channel_names_them_and_offers_to_copy_the_rest() {
+        let live = Live {
+            recordings: vec![rec("obs", "sluice_solo_chat_mic")],
+            ..Live::default()
+        };
+        let s = state(
+            &settings(),
+            &live,
+            "sluice_solo_mic_mic",
+            &BTreeSet::new(),
+            &Value::Null,
+        );
+        let obs = &s["cards"][1];
+        assert_eq!(obs["mode"], "per");
+        assert_eq!(obs["status"]["text"], "Records Chat");
+        assert!(obs["checks"].to_string().contains("copy:Sluice: Mic"));
+    }
+}

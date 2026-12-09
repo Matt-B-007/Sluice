@@ -45,7 +45,7 @@ git push -u origin main
 GitHub does not accept your password for `git push`. Either install the GitHub CLI and sign in once
 (`sudo pacman -S github-cli`, then `gh auth login`), or use an SSH key and the address `git@github.com:Matt-B-007/Sluice.git`.
 
-Open the repository's **Actions** tab: the *CI* workflow runs the tests on Python 3.10 to 3.14. Wait for a green tick before
+Open the repository's **Actions** tab: the *CI* workflow builds and tests Sluice's Rust programs and runs the script tests. Wait for a green tick before
 the next step. If it is red, open it and send me the log (`gh run view <run id> --log-failed | tail -60`, using the run id
 from `gh run list --limit 3`).
 
@@ -85,8 +85,8 @@ Elgato Wave XLR; please report anything else with `sluice --report`.*
    notes, the window people see after updating, and what *Settings > Check for updates* shows, so write it for users: what they
    can do now and what changed for them. Then copy it into the package: `cp CHANGELOG.md sluice/data/CHANGELOG.md`.
 3. Update the "What's new in ..." section at the top of `README.md` to the new version.
-4. Run `pytest`: it fails if the changelog copy differs, if the newest changelog section is not this version, or if the
-   README's "What's new" heading is for another version.
+4. Run `bash scripts/check.sh`: it fails if the changelog copy differs, if the newest changelog section is not this
+   version, or if the README's "What's new" heading is for another version.
 5. Commit, push, wait for the green tick, then tag (the safe way to do this is below).
 
 The release is then titled "Sluice 0.10.3 (beta)" (tag `v0.10.3`) with its `.sha256` file; people who turned on
@@ -122,7 +122,8 @@ While the version starts with `0.`, every release is marked as a pre-release. Wh
 ## 8. The Arch package (AUR)
 
 The package's recipe is in this repository, in `packaging/aur/PKGBUILD`. It builds Sluice and its audio engine from a
-published release's zip, with Arch's own Python, Qt and Rust, and installs the applications-menu entry and the icon.
+published release's zip, with Arch's own Qt and Rust (0.15.0-beta.17: Sluice's two Rust programs, no Python), and installs
+the applications-menu entry and the icons.
 A copy installed this way does not update itself: Sluice tells the person to update with their AUR helper.
 
 **Once, to set it up** (on your Arch or CachyOS computer):

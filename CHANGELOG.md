@@ -1,5 +1,206 @@
 # Changelog
 
+## 0.15.0-beta.17
+**Rust only.** Sluice is now two Rust programs and nothing else: the window (bin/sluice-window, Qt Quick) and a new
+command-line program (bin/sluice-cli) for everything besides the window. The Python window, its helpers, its tests and
+the Python audio engine package are gone, and installing Sluice needs no Python.
+
+**The command line, in Rust** (bin/sluice-cli; it links no Qt, so it works even where the window cannot start)
+- `sluice --diagnose` (and `--self-test`): PipeWire, WirePlumber and pipewire-pulse running, whether the window can
+  start (and the command that installs Qt Quick when it cannot), sound cards with an unused microphone input, the
+  applications-menu entry, and KDE's optional extras. `--self-test --quick` checks that this copy is whole.
+- `sluice --report [FILE]`: the bug report, cleaned of your name, your computer's name and anything like a password.
+- `sluice --cleanup`: Sluice's devices left behind (by a crash, or by an older Sluice) are taken out, and your default
+  devices, the buffer and WirePlumber's memory go back as Sluice found them. Only when Sluice is not running.
+- `sluice --install-desktop`, `--uninstall-desktop`, `--autostart window|minimized|off`.
+- `sluice --uninstall` (with `--keep-settings`, `--clear-caches`, `--remove-git-folder`, `--yes`, `--dry-run`): the same
+  list first, the same rules (a git clone stays unless you say so, another program's `sluice` command is never touched),
+  and the same check that nothing is left.
+- `sluice --update`, `sluice --rollback`, `sluice ctl ...` (the Stream Deck buttons), `sluice --help`, `sluice --version`.
+- `bin/sluice` sends each command to the window or to the command line. When the window cannot start (Qt Quick is
+  missing), it says what to install for your distribution, in the terminal and as a desktop notification.
+
+**The window**
+- New in Help: *Check my setup* (the setup check), *Start Sluice when I log in* (no, with its window, minimized), *Add
+  Sluice to the applications menu*, and *Uninstall Sluice* (the list first; Sluice closes, then removes itself and checks
+  that nothing is left).
+- `--minimized` (to the tray when you keep Sluice there, otherwise to the taskbar), `--reset` (fresh settings; the old
+  ones are kept as config.json.bak), `--debug` (every detail in the log).
+- A menu entry or login entry written by an older Sluice is brought up to date when Sluice starts.
+- **Everything the Python window had, in the Rust window** (they were left out of beta.16's window):
+  - Settings › Audio › **Buffer** (256 to 2048 frames; it changes at once, and yours goes back when Sluice quits);
+    Settings › Appearance › **Smoothness**, the **accent colour** (the Console look), **Show levels as** (percent, dB or
+    both), and **your own picture** behind the glass.
+  - Settings › **Your settings**: **Export**, **Import** (used at once; your previous ones are kept as
+    config.before-import.json) and **Restore earlier settings**. The window keeps the last five versions again (one every
+    15 minutes at most) and a copy before each new version.
+  - **Measure my room** (on the Noise Gate: the threshold just above your room's noise, and the Noise Reducer starts from
+    that noise), **Measure my room's echo** (on the Echo Reducer: clap once), and **Check my voice level** (on the Noise
+    Gate and the Compressor: how much to raise or lower the microphone, added with the Gain effect if you want). The same
+    rules and words as before; the recording is made from the microphone itself, before Sluice's effects.
+  - Help › **Set up your apps**: a card for Discord, OBS, games, browsers and music, and calls, with steps and checks that
+    tick themselves, and what needs a look at the top (an app on Desktop with a button to give it a channel, a call app
+    hearing your microphone directly with a button to give it Sluice: Mic, OBS's sources by name with Copy buttons).
+  - **Apps that set themselves up**, as before: OBS recording Desktop Audio gets everything but your mic (the feed), and a
+    voice app that picked your microphone by name hears Sluice: Mic. Both can be switched off on that page.
+  - **Skip this version** (Settings › Updates): the daily check passes over it; Check for updates still shows it.
+  - Help: **Hear my stream** (Ctrl+H), **Refresh devices and apps**, **I heard a glitch** (Ctrl+Shift+G), Desktop
+    widgets › **Show or hide** and **Close all**, Window › **Full screen** (F11), **Reset window size** and **Hide to
+    tray**, **Open folder** (settings, logs), **Reset all settings to the defaults** (yours kept as
+    config.before-reset.json), **Keyboard shortcuts** (F1), **About Sluice**, **Join the Discord**.
+  - Settings in Kirigami's style (KDE) now have the update buttons too (Check, Download, Restart, Go back), as the other
+    Settings do.
+  - **Dial readout** (Settings › Appearance, the Console look): the sixteen live displays under each dial's number,
+    from pulse bars to code rain, on every dial, each channel its own, or chosen by the channel's kind, with the
+    choices you saved before. They follow Smoothness and hold still with Reduce effects.
+  - Tests: the bridge test (only the bridge is left of Python) now sorts the file names itself. It listed them in the
+    order the shell gave, which follows the computer's language: with en_US, `engine.py` came before `__init__.py` and
+    the test failed though the files were right. What it checks is unchanged.
+  - Tests: the window's drawing test has a new part (`readouts`) that draws all sixteen styles; settings tests check the
+    readout choices.
+
+**Copies installed before 0.15.0-beta.17** update as before: a few lines of Python are left in sluice/ only so that
+their Python updater can try out this version and start it; they hand straight over to the Rust program and bring the
+menu entry up to date. `install.sh` removes the old Python environment (.venv). The bridge goes in a later version.
+
+**Installing**
+- `install.sh`: no Python and no virtual environment. A release carries both programs ready-made; a source checkout (a
+  git clone) builds them, and says which packages that needs (Rust, clang, PipeWire's and Qt 6's development files).
+- `get.sh` (the one-command installer) needs no Python either: sha256sum, and unzip (or bsdtar).
+- `uninstall.sh` runs the installed copy's uninstaller, so run from a download it removes the installed Sluice, not the
+  download.
+- The Arch package depends on PipeWire and Qt 6 only (no Python, PySide6 or numpy) and builds the two programs.
+- The distribution's package names are in bin/sluice-distro (shell), which the installer and both programs use.
+
+**Under the window**
+- The audio engine (rust/sluice_dsp) is a plain Rust library: its Python module, the wheel and maturin are gone.
+- `sluice --cleanup` takes devices an older Sluice made with pactl out by unloading their module (destroying such a node
+  from outside made pipewire-pulse fail, found by the new test against a real PipeWire).
+
+**Checks**
+- New tests for what came back: the measurements on made-up rooms, echoes and voices, reading pw-record's files, the
+  routing rules for OBS and voice apps, reading what apps record, the app-setup page's cards, the settings files'
+  checks and the backup names, the settings' allowed values. Against a real PipeWire: Measure my room records a microphone
+  and finds its noise, and OBS's Desktop Audio and a call app are set up as they start recording.
+- The tests are Rust and shell now: each crate's own tests (the engine's effects on real signals, the window's engine,
+  edits, control socket, MIDI, OBS, report and updater, the command line's menu entry and setup check), the window drawn
+  in every look, and the script tests (tests/run.sh): the installer, the uninstaller, the menu entry and start script,
+  the `sluice` command, get.sh with no Python on the PATH, the bridge with the old updater's own try-out, and the release
+  rules. Against a real, private PipeWire: the window (as before) and the command line (the checks and the clean-up).
+- scripts/check.sh: "python" checks only the bridge and the developer tools (tools/*.py); "rust" checks the three crates;
+  "tests" runs the script tests. The Python test suite went with the code it tested (about 1,300 tests); the tests that
+  mattered for what is left were written again, for the Rust programs and the scripts.
+- tools/make-logo.py draws the tray's pictures itself (they were drawn by the Python window's code); the files it makes
+  are the same.
+
+## 0.15.0-beta.16
+**A new window, in Rust.** Sluice's window is now a Rust program drawn with Qt Quick (bin/sluice-window): no Python in
+the window, the engine or the service. It has the new look in both looks, reads and writes the same settings, and runs
+the audio engine itself. The Python window stays for this one beta as the fallback (`sluice --old-window`), and still
+answers the helper commands the new one does not have yet (`--report`, `--diagnose`, `--cleanup`, `--install-desktop`).
+The beta.15 reports are fixed too, and the Python window has the new look as well.
+
+**The new window**
+- **The engine, in the window's own program**: Sluice's devices ("Sluice: Desktop", "Sluice: Broadcast", "Sluice: Mic",
+  each channel's own), the default output and microphone (yours come back when Sluice quits, or after a crash), the
+  buffer, every link, every app moved to its channel with the service's rules, each channel's effects (a knob is heard at
+  once; the Echo and Noise Reducers side by side are one pass, as before), the faders and mutes, and the meters. It takes
+  the defaults again when WirePlumber restarts, and connects again when PipeWire comes back.
+- **A silent link is mended**: against a fresh PipeWire, about one start in four left some of the links PipeWire had just
+  made carrying no sound (found by a new test that plays a tone through an app and measures what reaches the
+  headphones). The window notices a port that gets no sound though it is linked, and makes its links again within a
+  second. (The Python window may have the same trouble: its tests never measured the sound.)
+- **Everything the window does**: dials (drag, the wheel, the arrow keys), mutes, links, the voice chain with its IN/OUT
+  bar, the Effects window (every setting, add, remove, move, the voice chain), channels added, renamed, given a colour,
+  inputs and apps, or removed, the headphones' device, Broadcast's master, the Show switch, On Air, the first-run tour,
+  What's new, Settings, Text size and Reduce effects, Ctrl+M (mute your microphone), Ctrl+, (Settings), Ctrl+Q.
+- **Around the window**: the tray icon (lit while you talk, red when muted, grey without audio; a click shows or hides
+  Sluice; closing the window keeps Sluice in the tray if you chose that), desktop widgets (your microphone, a channel's
+  dial, a mix), `sluice ctl` and Stream Deck buttons (the control socket, still yours only), the menu's global keys
+  (Meta+Shift+M, Meta+Shift+O), MIDI controllers (your controls.json as it is, with a Learn button), OBS (found from OBS's
+  own settings; its password is still never kept), the bug report (shown in full before it is saved, cleaned the same
+  way), and updates.
+- **Updates, as before and fail-closed**: the release's checksum file must be signed by one of Sluice's two keys and the
+  zip must match it, or nothing is installed; the update goes in when Sluice starts next, and "Go back" (or
+  `sluice --rollback`) puts the old version back. The AUR package is updated by your package manager.
+- **Settings**: Kirigami's where KDE's libraries are installed, Qt's own controls everywhere else (the same choices).
+  The Kirigami version could not be tried on the machine this was built on (it has only the Qt 5 Kirigami): a tester on
+  KDE, please say whether Settings opened in KDE's style.
+- **What it needs**: Qt 6's Qt Quick (`qt6-declarative` on Arch; the installer says the packages on other distributions).
+  Without it, `sluice` starts the Python window as before. The window in the release zip is built against Qt 6.4 and
+  glibc 2.39, so it runs on Arch, Fedora 40+, Ubuntu 24.04+ and Debian 13; it was also run on Qt 6.12. The AUR package
+  builds it from the source.
+- **Its log** is the same file as before (~/.local/state/sluice/sluice.log).
+
+**Under the window**
+- The audio engine (sluice_dsp, still 0.17.0) builds as a plain Rust library too ("python" is now a feature, on for the
+  wheel): its PipeWire node and control connection have a Rust side the window uses and a Python side that is the same as
+  before. The node also counts the blocks each port got no sound in (what mends a silent link).
+
+**The beta.15 reports**
+- **The new audio engine is put in after an in-app update again.** After updating from inside Sluice, the restart is the
+  same program, and it still carried the marker that said "an engine was already tried" from the update before; so the
+  new engine was never put in, and Sluice ran on its Python fallback. The marker now names the engine it tried, and is
+  cleared once the engine loads. (If you are on beta.15 now: really quit Sluice and start it from the applications menu,
+  or just update; beta.16 puts the engine in.)
+- **The bug report says which kind of widget grew** since the first minute (a beta.15 report had the widgets go from 749
+  to 1,783 in 52 minutes, which could not be reproduced here). The counts are class names only ("ChannelCard +8").
+
+**The new look**
+- **Dials with depth** (rendered in Blender as light and shade, so they take every theme's colours). Console: the dial
+  sits in a deeper well with a lit lip, its ring on a raised bezel, and the dial's colour glows in the well, brighter with
+  the sound. Clean: the glass dips under the dial, and the arc lies in a soft channel with a faint glow.
+- **Silver**, as hardware: Console's needle is polished silver with a bead at its tip, and the bezel has a brushed silver
+  lip. Clean's set point is a silver bead, the arc's channel has a silver rim, and round buttons have a hairline silver
+  edge. Both rims are open at the bottom, where the dial's name is. The colours keep their meanings.
+- **Clean's backgrounds** (Aurora, Midnight, Graphite) are rendered: soft light on dark satin, sharper than before. Your
+  own picture works as before; one that cannot be read shows Aurora.
+- **The voice chain**: the teal band behind the modules and the IN and OUT meters at the sides are gone. Each module sits
+  in a rendered seat (Console) or on a raised frosted tile (Clean), with silver (Console: a lip around the small arc;
+  Clean: a bead where the arc has got to). Under the modules, one bar: IN fills from the left, OUT from the right, and
+  they meet in the middle only at full scale, turning amber and then red as they get there; a silver mark is the middle,
+  and the levels are at the ends ("IN −16", "−13 OUT"). Only the bar is drawn again as your voice moves, not the modules.
+- **A new logo**: Sluice's dial ring, Listen blue turning into Broadcast orange and open at the bottom, with a slim silver
+  S lying on its side. The rendered version is the app icon at large sizes (the window, the task switcher, About); a flat
+  version is the tray and the small sizes, with a bolder S at 32 and 16 px. The tray's states are as before: talking
+  closes the ring in bright green, muted fades it with a red ring and badge, disconnected is grey. The AUR package
+  installs the PNGs as well as the SVG.
+
+**Checks**
+- New: the window's own tests (cargo test: the engine's names and gains, the effects, the edits, the control socket's
+  commands, MIDI bindings, the updater's unpacking, swap and going back, OBS's settings and a sign-in to a pretend OBS, the
+  report's clean-up); tools/test-window.sh draws every part of the window in every look and fails on any QML error,
+  on the Qt it was built with and on the newer Qt PySide6 carries; tools/test-window-pipewire.sh runs the window against a
+  real, private PipeWire (devices, defaults, buffer, links, an app moved, its sound measured at the headphones, sluice ctl,
+  WirePlumber restarting, everything given back). scripts/check.sh runs all of these (the window's parts are skipped,
+  and say so, where Qt 6's development files are not installed).
+
+**Fixed before release**
+- The window's drawing test looked for the window only in rust/sluice_app/target, so where Cargo builds somewhere else
+  (CARGO_TARGET_DIR, or a Cargo setting) every part failed with "no picture" and no reason. The checks now ask Cargo
+  where it built the window (tools/window-path.sh); a missing window program is said plainly, once; and a part with no
+  picture now shows how the window ended and the last of what it printed.
+- tools/make-release.sh leaves out the window's build folder (rust/sluice_app/target), as it does the engine's.
+- scripts/check.sh repeats each failed test by name at the very end of a test run ("FAILED: <test> - <why>", and as a
+  GitHub error), so the name is there when only the last lines of a long run are shown.
+
+**Tests changed** (each because the design it checked was changed on purpose)
+- tests/test_drawing_budget.py: the meter-drawing budget is timed in the CPU time Sluice's own thread used, not on the
+  clock. With the checks' other job building the Rust window at the same time, the clock also counted the time other
+  programs had the CPU, and a look using 3% of its budget failed as too slow. The budget (1.5 ms) and the work measured are
+  unchanged, and 2 ms of extra drawing work is still caught.
+- tests/test_launcher.py: the menu's launch script now runs bin/sluice when the Rust window is built beside it. The
+  tests of the Python launcher pretend the window is not built (they were failing only because it was, in the checkout),
+  the command-line test expects bin/sluice or Python to match what is there, and a new test checks the Rust case
+  (runnable window: bin/sluice; missing or not runnable: Python).
+- `test_crash_trail_and_menus.py`: the logo checks looked for the old colours (a blue S, green arcs, an S from Inter
+  Bold); they look for the new logo's colours and silver S. The checks for no square, transparent corners, every PNG size
+  and the icon's width are unchanged.
+- `test_015_beta11.py`: it checked that the IN and OUT meters were shown beside the modules; it checks that they are
+  hidden and that the bar has its room inside the panel.
+- `test_efficiency.py`: the snapshot check took "MicRing" (a class name in the new widget counts) for the channel named
+  "Mic"; the counts are checked to be class names, the rest as before.
+
 ## 0.15.0-beta.15
 Sluice's inner workings move into a Rust service. The window is the same; what it asks and shows is decided underneath
 it. The service lives in the audio engine's library (sluice_dsp, now 0.17.0) and runs inside Sluice's own process: there is

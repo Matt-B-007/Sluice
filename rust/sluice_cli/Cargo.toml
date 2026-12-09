@@ -1,0 +1,29 @@
+[package]
+name = "sluice_cli"
+version = "0.17.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Sluice's command line (0.15.0-beta.17): everything but the window, with no Qt, so it works where the window cannot start"
+publish = false
+
+[[bin]]
+name = "sluice-cli"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+base64 = "0.22"
+# updates: the release list and files from GitHub over https (rustls), and the release zip (the same as the window's)
+ureq = "=2.12.1"
+zip = { version = "=2.4.2", default-features = false, features = ["deflate"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+# the audio engine and the service, without their Python classes
+sluice_dsp = { path = "../sluice_dsp", default-features = false }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

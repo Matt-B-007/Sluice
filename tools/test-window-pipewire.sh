@@ -1,0 +1,182 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# 0.15.0-beta.16: Sluice's Rust window against a real, private PipeWire and WirePlumber (never a desktop's sound): it makes
+# its devices, takes the default output and microphone, links its node to the pretend headphones and microphone, moves an
+# app to its channel, carries sound, and gives everything back when it quits.
+#   bash tools/test-window-pipewire.sh [path/to/sluice-window]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+window="${1:-$(bash tools/window-path.sh)}"
+if [ ! -x "$window" ]; then
+    echo "FAILED: there is no window program at $window (build it first: cd rust/sluice_app && cargo build)"
+    exit 1
+fi
+started="$(bash tools/start-test-pipewire.sh)"
+eval "$started"
+# (the window's settings and its record of what it changed live in the private folder too)
+export XDG_CONFIG_HOME="$XDG_RUNTIME_DIR/config" XDG_STATE_HOME="$XDG_RUNTIME_DIR/state"
+trap 'xargs kill <"$XDG_RUNTIME_DIR/pids" 2>/dev/null || true; rm -rf "$XDG_RUNTIME_DIR"' EXIT
+mkdir -p "$XDG_CONFIG_HOME/sluice"
+python3 - "$XDG_CONFIG_HOME/sluice/config.json" <<'PY'
+import json, sys
+demo = json.load(open("rust/sluice_app/src/demo.json"))
+for c in demo["channels"]:
+    if c["id"] == "mic":
+        c["devices"] = [""]
+        c["separate_output"] = True
+    if c["id"] == "music":
+        c["apps"] = ["pw-play"]
+demo["buffer_frames"] = 512
+json.dump(demo, open(sys.argv[1], "w"))
+PY
+fail() {
+    echo "FAILED: $*" >&2
+    tail -n 30 "$XDG_RUNTIME_DIR/window.log" >&2 || true
+    exit 1
+}
+defaults() { pw-metadata -n default 0 2>/dev/null || true; }
+before_sink="$(defaults | sed -n 's/.*default.configured.audio.sink.*"name":"\([^"]*\)".*/\1/p')"
+SLUICE_DEBUG_LEVELS=1 SLUICE_QUIT_AFTER=32 QT_QPA_PLATFORM=offscreen "$window" >"$XDG_RUNTIME_DIR/window.log" 2>&1 &
+pid=$!
+ok=false
+for _ in $(seq 1 60); do
+    if pactl list short sinks 2>/dev/null | grep -q sluice_desktop && defaults | grep -q '"name":"sluice_desktop"'; then
+        ok=true
+        break
+    fi
+    sleep 0.2
+done
+"$ok" || fail "Sluice: Desktop was not made the default output"
+pactl list short sources | grep -q sluice_stream_mic || fail "Sluice: Broadcast is missing"
+pactl list short sources | grep -q sluice_solo_mic_mic || fail "Sluice: Mic is missing"
+defaults | grep -q '"name":"sluice_solo_mic_mic"' || fail "Sluice: Mic was not made the default microphone"
+pw-metadata -n settings 0 clock.force-quantum 2>/dev/null | grep -q "'512'" || fail "the buffer was not set to 512"
+# the links: the node to the headphones, the microphone into the node, Broadcast into its source
+sleep 1
+links="$(pw-link -l 2>/dev/null)"
+grep -q 'sluice:out_monitor_L' <<<"$links" || fail "Listen is not linked"
+grep -A1 'sluice:out_monitor_L' <<<"$links" | grep -q fake_headphones || fail "Listen does not play to the headphones"
+grep -A1 'sluice:out_stream_L' <<<"$links" | grep -q sluice_stream_mic || fail "Broadcast does not reach Sluice: Broadcast"
+grep -B1 'sluice:in_mic_L' <<<"$links" | grep -q fake_mic || grep -A1 'fake_mic:monitor_FL' <<<"$links" | grep -q 'sluice:in_mic_L' || fail "the microphone is not linked into Sluice"
+# an app on the Music channel is moved to Music's input
+python3 -c "import wave,struct,math; w=wave.open(\"$XDG_RUNTIME_DIR/tone.wav\",\"wb\"); w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000); w.writeframes(b\"\".join(struct.pack(\"<hh\", int(9000*math.sin(i*0.06)), int(9000*math.sin(i*0.06))) for i in range(48000*8)))"
+pw-play "$XDG_RUNTIME_DIR/tone.wav" >/dev/null 2>&1 &
+player=$!
+moved=false
+for _ in $(seq 1 40); do
+    if pw-link -l 2>/dev/null | grep -A2 -i 'pw-play' | grep -q 'sluice_ch_music'; then
+        moved=true
+        break
+    fi
+    sleep 0.2
+done
+"$moved" || fail "the app was not moved to its channel"
+# its sound comes out of the headphones, through Sluice (the Music channel is heard in Listen). Tried three times: the first
+# recording can start before the move has settled.
+heard() {
+    timeout 1.5 pw-record --target fake_headphones -P stream.capture.sink=true --rate 48000 --channels 2 --format s16 \
+        "$XDG_RUNTIME_DIR/heard.wav" >/dev/null 2>&1 &
+    local recorder=$!
+    sleep 0.7
+    pw-link -l 2>/dev/null | grep -A1 "pw-record\|^fake_headphones:monitor" | head -n 6 >"$XDG_RUNTIME_DIR/recorder-links" || true
+    wait "$recorder" || true
+    python3 - "$XDG_RUNTIME_DIR/heard.wav" <<'PY'
+import struct, sys, wave
+w = wave.open(sys.argv[1])
+data = w.readframes(w.getnframes())
+peak = max((abs(v) for v in struct.unpack("<%dh" % (len(data) // 2), data)), default=0)
+# the tone is 9000; Music is at -8 dB in Listen, so about 3600 should arrive (Sluice's mixing and gain, measured)
+print("headphones peak", peak, w.getnframes(), file=sys.stderr)
+sys.exit(0 if 3000 < peak < 4200 else 1)
+PY
+}
+sound=false
+for _ in 1 2 3 4 5; do
+    if heard; then
+        sound=true
+        break
+    fi
+done
+if ! "$sound"; then
+    echo "what the recorder was linked to:" >&2
+    cat "$XDG_RUNTIME_DIR/recorder-links" >&2 || true
+    pw-top -b -n 2 2>/dev/null | grep -v " 0 *$" | tail -n 25 >&2 || true
+    pw-dump 2>/dev/null | python3 -c "
+import json, sys
+objs = json.load(sys.stdin)
+for o in objs:
+    if o.get('type', '').endswith('Link'):
+        i = o.get('info', {})
+        print('link', o['id'], i.get('output-port-id'), '->', i.get('input-port-id'), i.get('state'), i.get('error'))
+" | grep -v "active None" >&2 || true
+    grep "levels" "$XDG_RUNTIME_DIR/window.log" | tail -n 4 >&2 || true
+    grep -c "levels" "$XDG_RUNTIME_DIR/window.log" >&2 || true
+fi
+"$sound" || fail "no sound reached the headphones through Sluice (or not at Music's Listen level)"
+# the control socket (sluice ctl, Stream Deck buttons)
+"$window" ctl status | grep -q "^music" || fail "sluice ctl status did not list the channels"
+"$window" ctl --json mic-mute on | grep -q '"mic_muted":true' || fail "sluice ctl mic-mute did not mute the microphone"
+"$window" ctl mic-mute off >/dev/null || fail "sluice ctl mic-mute off failed"
+"$window" ctl level music --mix listen --set -60 >/dev/null || fail "sluice ctl level failed"
+sleep 0.5
+heard || true  # (Music turned all the way down: nothing should arrive now)
+python3 - "$XDG_RUNTIME_DIR/heard.wav" <<'PY' || fail "Music was turned down with sluice ctl, but its sound still arrived"
+import struct, sys, wave
+w = wave.open(sys.argv[1])
+data = w.readframes(w.getnframes())
+sys.exit(0 if max((abs(v) for v in struct.unpack("<%dh" % (len(data) // 2), data)), default=0) < 50 else 1)
+PY
+if "$window" ctl level nothing --set 0 >/dev/null 2>&1; then fail "sluice ctl accepted a channel that does not exist"; fi
+
+kill "$player" 2>/dev/null || true
+
+# apps that set themselves up (Help › Set up your apps): OBS recording Desktop Audio gets the feed (everything but your
+# mic), and a call app that picked the microphone by name hears Sluice: Mic
+pw-record -P '{ application.name = "OBS" application.process.binary = "obs" stream.capture.sink = true }' \
+    --target sluice_desktop "$XDG_RUNTIME_DIR/obs.wav" >/dev/null 2>&1 &
+obs=$!
+pw-record -P '{ application.name = "zoom" application.process.binary = "zoom" }' --target fake_mic \
+    "$XDG_RUNTIME_DIR/zoom.wav" >/dev/null 2>&1 &
+zoom=$!
+routed=false
+for _ in $(seq 1 30); do
+    meta="$(pw-metadata -n default 2>/dev/null || true)"
+    if grep -q "target.object.*sluice_obs_desktop" <<<"$meta" && grep -q "target.object.*sluice_solo_mic_mic" <<<"$meta"; then
+        routed=true
+        break
+    fi
+    sleep 0.2
+done
+kill "$obs" "$zoom" 2>/dev/null || true
+"$routed" || fail "OBS's Desktop Audio was not given the feed, or the call app was not given Sluice: Mic: $(pw-metadata -n default 2>/dev/null | grep target.object)"
+
+# WirePlumber restarts (an update, a crash): Sluice takes the default output back
+wp_pid="$(sed -n 3p "$XDG_RUNTIME_DIR/pids")"
+kill "$wp_pid"
+wireplumber >"$XDG_RUNTIME_DIR/wireplumber2.log" 2>&1 &
+echo $! >>"$XDG_RUNTIME_DIR/pids"
+for _ in $(seq 1 75); do  # (the new WirePlumber is ready once it has made its "default" metadata again)
+    defaults | grep -q 'default.audio' && break
+    sleep 0.2
+done
+back=false
+for _ in $(seq 1 40); do
+    sleep 0.25
+    if defaults | grep -q '"name":"sluice_desktop"'; then
+        back=true
+        break
+    fi
+done
+"$back" || fail "Sluice did not take the default output back after WirePlumber restarted"
+for _ in $(seq 1 150); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
+kill -0 "$pid" 2>/dev/null && fail "the window did not quit within 30 seconds of being asked"
+wait "$pid" || fail "the window did not quit cleanly"
+defaults | grep -q sluice_ && fail "Sluice's devices are still the defaults after it quit"
+after_sink="$(defaults | sed -n 's/.*default.configured.audio.sink.*"name":"\([^"]*\)".*/\1/p')"
+[ "$after_sink" = "$before_sink" ] || fail "the default output was not given back ($before_sink, now $after_sink)"
+pactl list short sinks | grep -q sluice_ && fail "Sluice's devices are still there after it quit"
+pw-metadata -n settings 0 clock.force-quantum 2>/dev/null | grep -q "'512'" && fail "the buffer was not given back"
+grep -q "WirePlumber restarted" "$XDG_RUNTIME_DIR/window.log" || fail "the window did not notice WirePlumber restarting"
+grep "^sluice:" "$XDG_RUNTIME_DIR/window.log" | grep -v levels || true
+echo "The Rust window works with a real PipeWire: devices, defaults, buffer, links, app moving, OBS and call apps set up,"
+echo "and giving back."

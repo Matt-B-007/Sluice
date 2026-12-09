@@ -19,7 +19,7 @@ rm -f "$here/dist/$name" "$here/dist/$name.sha256"
 cd "$(dirname "$here")"
 base="$(basename "$here")"
 zip -qr "$here/dist/$name" "$base" -x "$base/.git/*" "$base/dist/*" "*/__pycache__/*" "*/.pytest_cache/*" \
-    "$base/rust/sluice_dsp/target/*" "*.egg-info/*" "$base/.venv/*" "$base/.update/*" "$base/.previous/*"
+    "$base/rust/*/target/*" "*.egg-info/*" "$base/.venv/*" "$base/.update/*" "$base/.previous/*"
 cd "$here/dist"
 sha256sum "$name" > "$name.sha256"
 echo "Made dist/$name and dist/$name.sha256"

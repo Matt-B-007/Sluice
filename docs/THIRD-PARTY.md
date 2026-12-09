@@ -1,4 +1,22 @@
-# Third-party software in Sluice's audio engine
+# Third-party software in Sluice
+
+## The programs' libraries (0.15.0-beta.16; the command line since 0.15.0-beta.17)
+
+Sluice's window (bin/sluice-window) and command line (bin/sluice-cli) are Rust programs built with these libraries (the
+command line uses all but Qt and cxx-qt). Qt is not part of it: it is loaded from
+your system, as any Qt program's is.
+
+| Library | What it does in Sluice | License |
+|---|---|---|
+| Qt 6 (Qt Quick, Qt Widgets; from your system) | draws the window, the tray icon | LGPL-3.0 (dynamically linked) |
+| cxx, cxx-qt, cxx-qt-lib | lets the Rust program and Qt talk | MIT or Apache-2.0 |
+| ureq, rustls, ring, url | fetches the list of releases and an update from GitHub over https | MIT or Apache-2.0; ring: Apache-2.0 and ISC |
+| webpki-roots | the certificate authorities https is checked against (Mozilla's list) | CDLA-Permissive-2.0 or MPL-2.0 |
+| zip, flate2, miniz_oxide | unpacks a downloaded release | MIT or Apache-2.0 |
+| serde_json, base64, libc | JSON, the WebSocket key for OBS, the system's calls | MIT or Apache-2.0 |
+
+Both include Sluice's audio engine and service (sluice_dsp, below).
+
 
 ## nnnoiseless (the Noise Reducer's "AI" kind)
 

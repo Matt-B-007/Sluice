@@ -15,9 +15,6 @@ use pw::link::Link;
 use pw::metadata::Metadata;
 use pw::node::Node;
 use pw::types::ObjectType;
-use pyo3::exceptions::{PyRuntimeError, PyTimeoutError};
-use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
@@ -439,39 +436,32 @@ fn run_loop(
     meta_proxies.borrow_mut().clear();
 }
 
-/// Sluice's control connection to PipeWire (see the module comment).
-#[pyclass]
-pub struct PwControl {
+/// Sluice's control connection to PipeWire (see the module comment), in plain Rust (0.15.0-beta.16: the Rust window's;
+/// `PwControl` is the same for Python). A call that waits for PipeWire gives up after five seconds.
+pub struct ControlCore {
     sender: Mutex<Option<pw::channel::Sender<Cmd>>>,
     graph: Arc<Mutex<Graph>>,
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
-impl PwControl {
-    fn send(&self, cmd: Cmd) -> PyResult<()> {
-        let guard = self
-            .sender
-            .lock()
-            .map_err(|_| PyRuntimeError::new_err("control lock poisoned"))?;
-        match guard.as_ref() {
-            Some(s) => s
-                .send(cmd)
-                .map_err(|_| PyRuntimeError::new_err("the PipeWire connection is closed")),
-            None => Err(PyRuntimeError::new_err("the PipeWire connection is closed")),
-        }
-    }
+/// Why a control call did not work: the connection is closed, or PipeWire did not answer in time.
+#[derive(Debug, PartialEq)]
+pub enum ControlError {
+    Closed(String),
+    Timeout,
+}
 
-    fn wait<T: Send>(py: Python<'_>, rx: mpsc::Receiver<T>) -> PyResult<T> {
-        py.detach(move || rx.recv_timeout(REPLY_WAIT))
-            .map_err(|_| PyTimeoutError::new_err("PipeWire did not answer"))
+impl std::fmt::Display for ControlError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ControlError::Closed(e) => write!(f, "{e}"),
+            ControlError::Timeout => write!(f, "PipeWire did not answer"),
+        }
     }
 }
 
-#[pymethods]
-impl PwControl {
-    #[new]
-    #[pyo3(signature = (app_name = "Sluice"))]
-    fn new(py: Python<'_>, app_name: &str) -> PyResult<Self> {
+impl ControlCore {
+    pub fn new(app_name: &str) -> Result<Self, String> {
         pw::init();
         let graph: Arc<Mutex<Graph>> = Arc::default();
         let (sender, receiver) = pw::channel::channel::<Cmd>();
@@ -481,97 +471,113 @@ impl PwControl {
         let thread = std::thread::Builder::new()
             .name("sluice-pipewire".into())
             .spawn(move || run_loop(name, graph_thread, receiver, ready_tx))
-            .map_err(|e| {
-                PyRuntimeError::new_err(format!("could not start the PipeWire thread: {e}"))
-            })?;
-        let started = py
-            .detach(move || ready_rx.recv_timeout(REPLY_WAIT))
-            .map_err(|_| PyRuntimeError::new_err("PipeWire did not answer"))?;
-        started.map_err(PyRuntimeError::new_err)?;
-        let control = PwControl {
+            .map_err(|e| format!("could not start the PipeWire thread: {e}"))?;
+        let started = ready_rx
+            .recv_timeout(REPLY_WAIT)
+            .map_err(|_| "PipeWire did not answer".to_string())?;
+        started?;
+        let control = ControlCore {
             sender: Mutex::new(Some(sender)),
             graph,
             thread: Mutex::new(Some(thread)),
         };
-        control.sync(py)?; // the first full picture of the graph before Python looks at it
-        control.sync(py)?; // (a second round trip: the node details asked for in the first one have arrived)
+        control.sync().map_err(|e| e.to_string())?; // the first full picture of the graph
+        control.sync().map_err(|e| e.to_string())?; // (a second round trip: the node details asked for in the first)
         Ok(control)
     }
 
+    fn send(&self, cmd: Cmd) -> Result<(), ControlError> {
+        let guard = self
+            .sender
+            .lock()
+            .map_err(|_| ControlError::Closed("control lock poisoned".into()))?;
+        match guard.as_ref() {
+            Some(s) => s
+                .send(cmd)
+                .map_err(|_| ControlError::Closed("the PipeWire connection is closed".into())),
+            None => Err(ControlError::Closed(
+                "the PipeWire connection is closed".into(),
+            )),
+        }
+    }
+
+    fn wait<T: Send>(rx: mpsc::Receiver<T>) -> Result<T, ControlError> {
+        rx.recv_timeout(REPLY_WAIT)
+            .map_err(|_| ControlError::Timeout)
+    }
+
     /// Wait until PipeWire has handled everything sent so far (and its replies have reached the picture of the graph).
-    fn sync(&self, py: Python<'_>) -> PyResult<()> {
+    pub fn sync(&self) -> Result<(), ControlError> {
         let (tx, rx) = mpsc::channel();
         self.send(Cmd::Sync(tx))?;
-        Self::wait(py, rx)
+        Self::wait(rx)
     }
 
     /// Whether the connection to PipeWire is up.
-    #[getter]
-    fn connected(&self) -> bool {
+    pub fn connected(&self) -> bool {
         self.graph.lock().map(|g| g.connected).unwrap_or(false)
     }
 
     /// Goes up by one whenever anything in the graph changes: a cheap way to know whether to look again.
-    #[getter]
-    fn generation(&self) -> u64 {
+    pub fn generation(&self) -> u64 {
         self.graph.lock().map(|g| g.generation).unwrap_or(0)
     }
 
     /// The last error PipeWire reported ("" for none).
-    #[getter]
-    fn error(&self) -> String {
+    pub fn error(&self) -> String {
         self.graph
             .lock()
             .map(|g| g.error.clone())
             .unwrap_or_default()
     }
 
-    /// The whole graph: {"nodes": [{"id", props...}], "ports": [{"id", "node", props...}], "links": [{"id", "out_node",
-    /// "out_port", "in_node", "in_port"}], "generation"}.
-    fn snapshot<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let g = self
-            .graph
-            .lock()
-            .map_err(|_| PyRuntimeError::new_err("graph lock poisoned"))?;
-        let out = PyDict::new(py);
-        let nodes = PyList::empty(py);
-        for (id, node) in &g.nodes {
-            let d = PyDict::new(py);
-            for (k, v) in &node.props {
-                d.set_item(k, v)?;
-            }
-            d.set_item("id", *id)?;
-            nodes.append(d)?;
-        }
-        let ports = PyList::empty(py);
-        for (id, port) in &g.ports {
-            let d = PyDict::new(py);
-            for (k, v) in &port.props {
-                d.set_item(k, v)?;
-            }
-            d.set_item("id", *id)?;
-            d.set_item("node", port.node)?;
-            ports.append(d)?;
-        }
-        let links = PyList::empty(py);
-        for (id, l) in &g.links {
-            let d = PyDict::new(py);
-            d.set_item("id", *id)?;
-            d.set_item("out_node", l.out_node)?;
-            d.set_item("out_port", l.out_port)?;
-            d.set_item("in_node", l.in_node)?;
-            d.set_item("in_port", l.in_port)?;
-            links.append(d)?;
-        }
-        out.set_item("nodes", nodes)?;
-        out.set_item("ports", ports)?;
-        out.set_item("links", links)?;
-        out.set_item("generation", g.generation)?;
-        Ok(out)
+    /// The whole graph as JSON: {"nodes": [{"id", props...}], "ports": [{"id", "node", props...}], "links": [{"id",
+    /// "out_node", "out_port", "in_node", "in_port"}], "generation"} (the same as Python's snapshot()).
+    pub fn snapshot(&self) -> serde_json::Value {
+        use serde_json::{json, Map, Value};
+        let Ok(g) = self.graph.lock() else {
+            return json!({"nodes": [], "ports": [], "links": [], "generation": 0});
+        };
+        let nodes: Vec<Value> = g
+            .nodes
+            .iter()
+            .map(|(id, node)| {
+                let mut d: Map<String, Value> = node
+                    .props
+                    .iter()
+                    .map(|(k, v)| (k.clone(), Value::from(v.as_str())))
+                    .collect();
+                d.insert("id".into(), Value::from(*id));
+                Value::Object(d)
+            })
+            .collect();
+        let ports: Vec<Value> = g
+            .ports
+            .iter()
+            .map(|(id, port)| {
+                let mut d: Map<String, Value> = port
+                    .props
+                    .iter()
+                    .map(|(k, v)| (k.clone(), Value::from(v.as_str())))
+                    .collect();
+                d.insert("id".into(), Value::from(*id));
+                d.insert("node".into(), Value::from(port.node));
+                Value::Object(d)
+            })
+            .collect();
+        let links: Vec<Value> = g
+            .links
+            .iter()
+            .map(|(id, l)| {
+                json!({"id": id, "out_node": l.out_node, "out_port": l.out_port, "in_node": l.in_node,
+                       "in_port": l.in_port})
+            })
+            .collect();
+        json!({"nodes": nodes, "ports": ports, "links": links, "generation": g.generation})
     }
 
     /// One metadata's entries: [(subject, key, type, value)].
-    fn metadata(&self, name: &str) -> Vec<(u32, String, String, String)> {
+    pub fn metadata(&self, name: &str) -> Vec<(u32, String, String, String)> {
         match self.graph.lock() {
             Ok(g) => g
                 .metadata
@@ -588,7 +594,7 @@ impl PwControl {
 
     /// How many times this metadata has appeared since Sluice connected (0 = never). WirePlumber makes "default" again
     /// when it restarts, so a higher number means Sluice must take the defaults again.
-    fn metadata_epoch(&self, name: &str) -> u64 {
+    pub fn metadata_epoch(&self, name: &str) -> u64 {
         self.graph
             .lock()
             .map(|g| g.meta_epochs.get(name).copied().unwrap_or(0))
@@ -596,7 +602,7 @@ impl PwControl {
     }
 
     /// Whether this metadata exists (WirePlumber 0.5 has "sm-settings"; 0.4 does not).
-    fn has_metadata(&self, name: &str) -> bool {
+    pub fn has_metadata(&self, name: &str) -> bool {
         self.graph
             .lock()
             .map(|g| g.metadata.contains_key(name))
@@ -604,16 +610,14 @@ impl PwControl {
     }
 
     /// Set (or with value None, remove) one metadata entry. False when that metadata does not exist.
-    #[pyo3(signature = (name, subject, key, type_ = None, value = None))]
-    fn set_metadata(
+    pub fn set_metadata(
         &self,
-        py: Python<'_>,
         name: &str,
         subject: u32,
         key: &str,
         type_: Option<String>,
         value: Option<String>,
-    ) -> PyResult<bool> {
+    ) -> Result<bool, ControlError> {
         let (tx, rx) = mpsc::channel();
         self.send(Cmd::SetMeta(
             name.to_string(),
@@ -623,45 +627,44 @@ impl PwControl {
             value,
             tx,
         ))?;
-        Self::wait(py, rx)
+        Self::wait(rx)
     }
 
     /// Create a device of Sluice's own: an "adapter" node with these properties (factory.name, media.class, node.description,
     /// audio.position...). It lives as long as this connection; creating one with the same name replaces it.
-    fn create_node(
+    pub fn create_node(
         &self,
-        py: Python<'_>,
         name: &str,
         props: Vec<(String, String)>,
-    ) -> PyResult<()> {
+    ) -> Result<Result<(), String>, ControlError> {
         let (tx, rx) = mpsc::channel();
         self.send(Cmd::CreateNode(name.to_string(), props, tx))?;
-        Self::wait(py, rx)?.map_err(PyRuntimeError::new_err)
+        Self::wait(rx)
     }
 
     /// Remove a device this connection created. False if it made none by that name.
-    fn destroy_node(&self, py: Python<'_>, name: &str) -> PyResult<bool> {
+    pub fn destroy_node(&self, name: &str) -> Result<bool, ControlError> {
         let (tx, rx) = mpsc::channel();
         self.send(Cmd::DestroyNode(name.to_string(), tx))?;
-        Self::wait(py, rx)
+        Self::wait(rx)
     }
 
     /// Link two ports by their ids. The link lives as long as this connection (or until unlinked).
-    fn link(&self, py: Python<'_>, out_port: u32, in_port: u32) -> PyResult<()> {
+    pub fn link(&self, out_port: u32, in_port: u32) -> Result<Result<(), String>, ControlError> {
         let (tx, rx) = mpsc::channel();
         self.send(Cmd::Link(out_port, in_port, tx))?;
-        Self::wait(py, rx)?.map_err(PyRuntimeError::new_err)
+        Self::wait(rx)
     }
 
     /// Remove the link between two ports (one this connection made, or anyone's). False if there was none.
-    fn unlink(&self, py: Python<'_>, out_port: u32, in_port: u32) -> PyResult<bool> {
+    pub fn unlink(&self, out_port: u32, in_port: u32) -> Result<bool, ControlError> {
         let (tx, rx) = mpsc::channel();
         self.send(Cmd::Unlink(out_port, in_port, tx))?;
-        Self::wait(py, rx)
+        Self::wait(rx)
     }
 
     /// Close the connection: everything it created (devices and links) goes with it.
-    fn close(&self, py: Python<'_>) {
+    pub fn close(&self) {
         if let Ok(mut s) = self.sender.lock() {
             if let Some(sender) = s.take() {
                 let _ = sender.send(Cmd::Quit);
@@ -669,14 +672,12 @@ impl PwControl {
         }
         let handle = self.thread.lock().ok().and_then(|mut t| t.take());
         if let Some(h) = handle {
-            py.detach(move || {
-                let _ = h.join();
-            });
+            let _ = h.join();
         }
     }
 }
 
-impl Drop for PwControl {
+impl Drop for ControlCore {
     fn drop(&mut self) {
         if let Ok(mut s) = self.sender.lock() {
             if let Some(sender) = s.take() {

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Point Sluice's Arch package (packaging/aur) at a published release, and write its .SRCINFO.
 #
 #   bash tools/aur-update.sh v0.15.0-beta.12
@@ -16,7 +17,7 @@ case "$tag" in
     v[0-9]*) ;;
     *) echo "Usage: bash tools/aur-update.sh v<version>   (the release's tag, for example v0.15.0-beta.12)" >&2; exit 2 ;;
 esac
-for tool in curl python3 makepkg; do
+for tool in curl cargo makepkg; do
     if ! command -v "$tool" >/dev/null 2>&1; then
         echo "$tool is needed and was not found. (makepkg is Arch's: run this on Arch or an Arch-based system.)" >&2
         exit 1
@@ -32,14 +33,9 @@ echo "Downloading $zip.sha256 and its signature from $base"
 curl -fsSL -o "$work/$zip.sha256" "$base/$zip.sha256"
 curl -fsSL -o "$work/$zip.sha256.minisig" "$base/$zip.sha256.minisig"
 
-# the signature, with Sluice's own checker (either key: primary or backup)
-PYTHONPATH="$here" python3 - "$work/$zip.sha256" "$work/$zip.sha256.minisig" <<'EOF'
-import sys
-from sluice import signing
-data = open(sys.argv[1], "rb").read()
-which = signing.verify(data, open(sys.argv[2], encoding="utf-8").read())
-print(f"Good signature ({which} key)")
-EOF
+# the signature, with Sluice's own checker (either key: primary or backup; the command-line program, built here)
+(cd "$here/rust/sluice_cli" && cargo build --quiet)
+"$(bash "$here/tools/window-path.sh" debug cli)" --verify-signature "$work/$zip.sha256" "$work/$zip.sha256.minisig"
 
 sum="$(awk -v name="$zip" '$2 == name || $2 == "*" name { print $1 }' "$work/$zip.sha256")"
 if ! [[ "$sum" =~ ^[0-9a-f]{64}$ ]]; then

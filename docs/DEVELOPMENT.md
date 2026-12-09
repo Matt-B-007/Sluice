@@ -9,73 +9,45 @@ integration, a release workflow and issue templates.
 
 ## Running it
 
+Sluice is two Rust programs (0.15.0-beta.17): the window (rust/sluice_app, Qt Quick through cxx-qt) and the command line
+(rust/sluice_cli, no Qt), on top of the audio engine (rust/sluice_dsp). Building the window needs Qt 6's development files
+(`qt6-base` and `qt6-declarative` on Arch; `qt6-base-dev qt6-declarative-dev` and the `qml6-module-qtquick*` packages on
+Debian and Ubuntu), clang and PipeWire's development files (`bash bin/sluice-distro command rust clang pwdev qtdev` prints
+the command for your distribution).
+
 ```bash
-pip install -e ".[dev]"
-python -m sluice.engine_install                           # the audio engine (built from rust/ in a checkout: Rust, clang, PipeWire's headers)
-pytest                                                    # more than 1,000 tests, no audio server needed
-bash scripts/check.sh pipewire                            # Sluice against a private PipeWire it starts (never your desktop's)
-QT_QPA_PLATFORM=offscreen sluice --demo --screenshot out.png
+bash scripts/check.sh                                     # every check GitHub runs (the Rust code, the window drawn, the script tests)
+cd rust/sluice_app && cargo build                         # the window (qmake6 must be on the PATH, or set QMAKE)
+target/debug/sluice-window --demo                         # the demo mixer: no sound, nothing saved
+SLUICE_SNAPSHOT=out.png target/debug/sluice-window --demo --look clean --glass 1   # one picture, then quit
+cd ../sluice_cli && cargo build && target/debug/sluice-cli --help                  # the command line
+bash tests/run.sh                                         # the script tests (installer, uninstaller, menu entry, get.sh...)
+bash tools/test-window.sh                                 # every part of the window in every look, no QML error
+bash scripts/check.sh pipewire                            # both programs against a private PipeWire it starts (never your desktop's)
 ```
 
-| File | Role |
+| Where | What |
 |---|---|
-| `sluice/model.py` | channels, mixes, gain/mute/link logic, saving (no Qt, no audio) |
-| `sluice/dsp.py` | the real-time mixing graph and limiter |
-| `sluice/effects.py` | built-in effects (the Rust engine has each; pedalboard is only the tests' reference) |
-| `sluice/audio_io.py` | 0.15.0: Sluice's PipeWire node (`PipeWireIO`, around the engine's `PwEngine`), plus a synthetic one for demo and tests |
-| `sluice/pipewire.py` | 0.15.0: Sluice's PipeWire system: its devices, the defaults, the buffer, WirePlumber's memory, apps, recorders, the links |
-| `sluice/linker.py`, `sluice/backend.py` | what a linker and an audio system offer the engine, and the pretend ones for the demo and the tests |
-| `sluice/engine_install.py`, `sluice/requirements.py` | 0.15.0: putting the ready-built engine in (and back on going back a version); what must be there to start |
-| `sluice/doubled.py` | 0.15.0: the doubled-audio check (OBS recording Broadcast and a part of it again; 0.15.0-beta.3: OBS hearing itself, OBS recording Desktop only) |
-| `sluice/autoroute.py` | 0.15.0-beta.3: what Sluice sets up in other apps' recordings (OBS's Desktop Audio to the feed, voice apps to Sluice: Mic) |
-| `sluice/app_setup.py` | 0.15.0-beta.4: what Settings › Set up your apps shows: the problems at the top and a card per app (steps, live checks) |
-| `sluice/ui_appsetup.py` | 0.15.0-beta.4: that page, drawn |
-| `sluice/app_status.py` | 0.15.0-beta.3: "Your apps now" in Settings › Set up your apps: each app's setup in words |
-| `sluice/ui_before.py` | 0.15.0: the "Before Sluice can start" screen |
-| `sluice/engine.py` | keeps everything above in sync with the model |
-| `sluice/__main__.py`, `sluice/__init__.py` | start-up, the command-line flags, the version |
-| `sluice/ui.py` | the one place the rest of Sluice imports the window and its parts from (it re-exports the five modules below) |
-| `sluice/ui_base.py` | sizes, names, small helpers and small widgets (typed-value boxes, double-click-reset sliders) shared by the cards |
-| `sluice/ui_meters.py` | the level meter, the fader with its taper, the source picture and the Nexus ring |
-| `sluice/ui_channel.py`, `sluice/ui_mix.py` | the old channel and mix cards (hidden; the console drives the same calls through them) |
-| `sluice/ui_window.py` | the main window: the top bar, the layouts, the meter timer, saving |
-| `sluice/ui_menus.py`, `ui_themes.py`, `ui_tray.py`, `ui_updating.py` | parts of the main window: the menus, the themes, the tray icon and updating in place (`MainWindow` inherits them) |
-| `sluice/ui_settings.py` | the Settings window (bound to the same actions as the menus) |
-| `sluice/depth.py` | depth colours worked out from any theme: keys, glass, shadows, grooves, trays, channel colours on light themes |
-| `sluice/ui_console.py`, `ui_dial.py`, `ui_readouts.py`, `ui_hud.py` | 0.14.0: the console (the only layout): the channel cards, the master and the you band; the dial; the sixteen readouts; the drawing kit (panels, buttons, colours, accents) |
-| `sluice/ui_fxgraph.py`, `ui_popover.py`, `ui_appearance.py` | the Effects graph, the On Air panel, and Settings › Appearance (accent and readouts) |
-| `sluice/skin_tile.py`, `ui_tile_paint.py`, `skin_calm.py`, `depth.py` | colours and painting helpers from the skins of 0.13, still used by the hidden old cards and the desktop widgets (the rest of the old looks was removed in 0.14.0-beta.2) |
-| `sluice/ui_dialog.py` | Sluice's message window and the panels that drop from a card (0.12.2) |
-| `sluice/ui_widgets.py`, `sluice/desktop_place.py` | the desktop widgets, and where they go (snapping, a place per screen, KDE layer-shell, the KWin rule) |
-| `sluice/ui_mini.py` | the compact list |
-| `sluice/ui_effects.py` | the Effects window |
-| `sluice/apps.py`, `sluice/ui_apps.py` | the installed apps and games list, and its picker |
-| `sluice/control_socket.py` | `sluice ctl` and the control socket |
-| `sluice/midi.py`, `sluice/ui_controllers.py` | MIDI input, bindings, and the controllers page (Settings › Controllers) |
-| `sluice/diagnose.py` | `--diagnose` |
-| `sluice/distro.py` | per-distribution package names |
-| `sluice/launcher.py` | the applications-menu launcher, start-at-login entry and icons |
-| `sluice/update_check.py` | the *Check for updates* request |
-| `sluice/whatsnew.py`, `sluice/ui_whatsnew.py`, `sluice/data/CHANGELOG.md` | release notes: reading them, the What's new window, and the copy of `CHANGELOG.md` that ships inside the package |
-| `sluice/spectral.py` | the Echo Reducer and Noise Reducer (spectral processing, numpy only) |
-| `sluice/presets.py` | the built-in and your own effect presets |
-| `sluice/reconnect.py` | waiting for the audio server and restarting Sluice after it was restarted |
-| `sluice/room.py`, `sluice/ui_room.py` | *Measure my room* and *Check my voice level*: the analysis and its windows |
-| `sluice/themes.py` | the style sheet and its colours (0.14.0: `console_colors` for each accent; the old themes are no longer offered) |
-| `tools/` | `start-test-pipewire.sh` (a private PipeWire for `scripts/check.sh pipewire`), `benchmark.py` (CPU and memory), `tune_room.py` (how the effect defaults were chosen), `tune_reducers.py` (scores the two reducers; needs `pystoi` and `espeakng-loader`), `set-github-repo.sh` (fills in your GitHub name) |
-| `sluice/logs.py`, `sluice/report.py` | the log files, crash hooks and `--report` |
+| `rust/sluice_dsp/src` | the audio engine: the PipeWire node (`pw_io.rs`) and control connection (`pw_control.rs`), the mixing graph, the effects (`native.rs`, `voice.rs`), the reducers, and the service (`service/`: settings, the control socket's rules, app routing, updates and signatures, the report's clean-up, controllers, OBS) |
+| `rust/sluice_app/src` | the window's program: `main.rs` (start-up, one Sluice at a time, updates going in), `mixer.rs` (what QML calls), `engine.rs` (the devices, the defaults, the links, the apps, the meters), `chain.rs` (each channel's effects), `edit.rs` (every change to the settings), `control.rs` (the socket and `sluice ctl`), `midi.rs`, `obs.rs`, `report.rs`, `update.rs`, `log.rs`, `measure.rs` (Measure my room, its echo, the voice level), `appsetup.rs` (Set up your apps) |
+| `rust/sluice_app/qml` | the window, drawn: `Main.qml`, `Theme.qml` (both looks' colours), the cards, dials, dialogs, Settings (`SettingsKirigami.qml` with KDE's libraries, `SettingsPlain.qml` without) |
+| `rust/sluice_cli/src` | the command line: `main.rs` (the options), `desktop.rs` (the menu entry, the start script, login), `diagnose.rs` (the setup check), `uninstall.rs`; it compiles the window's `log`, `chain`, `edit`, `engine`, `control`, `report` and `update` files too, so both programs agree |
+| `bin/sluice` | the command: sends each command to the window or the command line |
+| `bin/sluice-distro` | the distribution's family and package names (the installer and both programs use it) |
+| `sluice/` | the version (`__init__.py`), the data the programs show (pictures, fonts, the changelog), and the bridge for copies installed before 0.15.0-beta.17 (`__main__.py`; `engine.py`, `model.py` and `ui.py` are empty on purpose) |
+| `tools/` | developer tools: the release scripts, `check-version.py`, `make-logo.py` (draws with PySide6), the window's and the command line's tests against PipeWire |
+| `tests/` | the script tests (`tests/run.sh` runs every `test_*` function in `tests/test-*.sh`, each with its own pretend home folder) |
 
 ## Tests
 
-The tests are named by what they check (for example `test_theme_depth.py`, `test_settings_window.py`, `test_drawing_budget.py`), not by the
-version that added them. A few to know about:
-
-- `test_console.py` covers the console: the cards, the dials, the readouts, the accents, the effects graph and the tray popover.
-- `test_window_sizing.py` checks the minimum window size, resizing, the bug report's window lines and the desktop widgets; `test_console.py` sweeps sizes for sideways scrolling.
-- `test_drawing_budget.py` keeps a meter update under 1.5 ms in every look (scaled for slower machines).
-
-Run them one Python version at a time on a small machine: the window tests use a fair amount of memory.
-
+- Each crate's own tests (`cargo test`): the engine's effects on real signals (`rust/sluice_dsp/tests/effects.rs`), the
+  window's engine, edits, control socket, MIDI, OBS, report and updater, the command line's menu entry and setup check.
+- `tools/test-window.sh` draws every part of the window in every look and fails on any QML error (scripts/check.sh also
+  runs it on the newer Qt PySide6 carries, when PySide6 is installed).
+- `tests/run.sh`: the installer, the uninstaller, the menu entry and its start script, the `sluice` command, get.sh with
+  no Python on the PATH, the bridge (with the old Python updater's own try-out), the distribution list and the release
+  rules (one *What's new*, the version everywhere, a licence line in every file).
+- `scripts/check.sh pipewire`: the window and the command line against a real, private PipeWire.
 
 ## Publishing a release
 
@@ -97,6 +69,6 @@ release* page: a tag that does not match the code is refused, with what to do in
 pre-release, and only the Beta channel and `get.sh --beta` take it. Every other version is a normal release that everyone gets.
 Versions sort as people mean them: `0.13.0-beta.1` < `0.13.0-beta.2` < `0.13.0-rc.1` < `0.13.0`.
 
-`python3 tools/check-version.py` runs the checks on their own. `tools/make-release.sh` builds the same two files locally, to try
+`python3 tools/check-version.py` runs the version checks on their own (a developer tool; Sluice itself has no Python). `tools/make-release.sh` builds the same two files locally, to try
 an install before releasing; `get.sh` can be tried against a local feed with `SLUICE_RELEASES_URL=file:///path/releases.json bash
-get.sh` (a JSON list in the shape of GitHub's releases API; `tests/test_get_and_channels.py` builds one).
+get.sh` (a JSON list in the shape of GitHub's releases API; `tests/test-get.sh` builds one).

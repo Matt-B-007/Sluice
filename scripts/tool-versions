@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Tool versions that can change what the checks find, pinned so a new release of a tool cannot break CI overnight.
 # Read by scripts/check.sh and by the workflows in .github/workflows (which install exactly these on GitHub).
-# Rust is pinned in rust/sluice_dsp/rust-toolchain.toml, which rustup honours.
+# Rust is pinned in each crate's rust-toolchain.toml (rust/*/rust-toolchain.toml, all the same), which rustup honours.
 # shellcheck disable=SC2034  # these are read by the files that source this one
 SHELLCHECK_VERSION=0.11.0
 SHELLCHECK_PY=0.11.0.1
 RUFF_VERSION=0.16.9  # 0.13.1: the Python formatter (ruff format --check); settings in pyproject.toml
-MATURIN_VERSION=1.16.0  # 0.15.0: builds the audio engine for the release zip

@@ -1,0 +1,30 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Sluice's command (0.15.0-beta.17: Rust only). It hands each command to one of the two programs beside it:
+#
+#   sluice-window   the window (with no option, or --demo, --minimized, --reset, --debug, --on-air, --mute-mic ...)
+#   sluice-cli      everything else: sluice ctl, --diagnose, --report, --update, --cleanup, --uninstall, --help ...
+#
+# The command-line program needs no Qt, so when the window cannot start (Qt Quick is missing) it says what to install.
+here=$(dirname "$(readlink -f "$0")")
+window="$here/sluice-window"
+cli="$here/sluice-cli"
+
+cli_only=0
+case "${1:-}" in
+    ctl) cli_only=1 ;;
+esac
+for arg in "$@"; do
+    case "$arg" in
+        -h|--help|--version|--diagnose|--self-test|--report|--cleanup|--update|--rollback|--install-desktop|\
+        --uninstall-desktop|--autostart|--uninstall|--refresh-desktop) cli_only=1 ;;
+    esac
+done
+if [ "$cli_only" = 1 ]; then
+    exec "$cli" "$@"
+fi
+if [ -x "$window" ] && "$window" --can-start >/dev/null 2>&1; then
+    exec "$window" "$@"
+fi
+# (the window's program is missing or cannot load: Qt 6's libraries are not installed)
+exec "$cli" --why-no-window

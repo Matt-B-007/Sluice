@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Removes Sluice: shows what it will remove, asks, then removes it. Same as `sluice --uninstall`, for when the
-# installed copy no longer starts. Only your own folders are touched; nothing needs root.
+# `sluice` command is gone. Only your own folders are touched; nothing needs root.
 #
 #   ./uninstall.sh                  show the list, ask, remove
 #   ./uninstall.sh --keep-settings  keep your settings, presets and controller bindings
@@ -10,8 +10,13 @@
 #   ./uninstall.sh --yes            do not ask
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -x "$here/.venv/bin/python" ] && "$here/.venv/bin/python" -c 'import sluice' 2>/dev/null; then
-    exec "$here/.venv/bin/python" -m sluice --uninstall "$@"
-fi
-# The environment is gone or broken: the uninstaller itself needs only the standard library.
-PYTHONPATH="$here" exec "${PYTHON:-python3}" -m sluice --uninstall "$@"
+# the installed copy removes itself (run from a download, this removes the installed Sluice, not the download)
+installed="${XDG_DATA_HOME:-$HOME/.local/share}/sluice/program/bin/sluice-cli"
+for cli in "$installed" "$here/bin/sluice-cli"; do
+    if [ -x "$cli" ]; then
+        exec "$cli" --uninstall "$@"
+    fi
+done
+echo "Sluice's command-line program (bin/sluice-cli) was not found, so nothing was removed." >&2
+echo "If Sluice was installed with install.sh, its folder is ${XDG_DATA_HOME:-$HOME/.local/share}/sluice." >&2
+exit 1

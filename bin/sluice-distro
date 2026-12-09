@@ -1,0 +1,114 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Which Linux family this is, and the command that installs what Sluice needs on it (0.15.0-beta.17: in shell, so the
+# installer needs nothing else; it was sluice/distro.py). Only used to print helpful instructions.
+#
+#   sluice-distro [--os-release FILE] family|name|packages|command [needs...]
+#
+# needs: pipewire pulse session pactl qtquick xcb gl layershell kconfig rust clang pwdev qtdev tray
+# (without any: everything Sluice needs to run)
+set -u
+osr=/etc/os-release
+if [ "${1:-}" = "--os-release" ] && [ $# -ge 2 ]; then
+    osr=$2
+    shift 2
+fi
+what=${1:-family}
+[ $# -gt 0 ] && shift
+[ $# -gt 0 ] || set -- pipewire pulse session pactl xcb gl qtquick
+
+value() {  # value KEY: the KEY=... of os-release, without quotes
+    sed -n "s/^$1=//p" "$osr" 2>/dev/null | head -n 1 | tr -d "\"'" | tr '[:upper:]' '[:lower:]'
+}
+
+family() {
+    for ident in $(value ID) $(value ID_LIKE); do
+        case "$ident" in
+            arch|cachyos|manjaro|endeavouros|garuda|artix|arcolinux|arch-*) echo arch; return ;;
+            debian|ubuntu|linuxmint|pop|zorin|elementary|kali|raspbian|neon|mx|devuan|debian-*) echo debian; return ;;
+            fedora|nobara|rhel|centos|rocky|almalinux|bazzite|ultramarine|fedora-*) echo fedora; return ;;
+            opensuse|opensuse-leap|opensuse-tumbleweed|suse|sles|suse-*) echo suse; return ;;
+            void|void-*) echo void; return ;;
+        esac
+    done
+    echo unknown
+}
+
+# packages FAMILY NEED: the package names for one need
+packages() {
+    case "$1:$2" in
+        arch:pipewire|debian:pipewire|fedora:pipewire|suse:pipewire|void:pipewire) echo pipewire ;;
+        arch:pulse|debian:pulse) echo pipewire-pulse ;;
+        fedora:pulse|suse:pulse) echo pipewire-pulseaudio ;;
+        *:session) [ "$1" = unknown ] || echo wireplumber ;;
+        arch:pactl) echo libpulse ;;
+        debian:pactl|fedora:pactl|suse:pactl|void:pactl) echo pulseaudio-utils ;;
+        arch:qtquick|void:qtquick) echo qt6-declarative qt6-base ;;
+        debian:qtquick) echo qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+            qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtqml-workerscript \
+            qml6-module-qt-labs-platform libqt6widgets6 ;;
+        fedora:qtquick) echo qt6-qtdeclarative qt6-qtbase-gui ;;
+        suse:qtquick) echo qt6-declarative-imports libQt6Widgets6 ;;
+        arch:xcb|fedora:xcb|void:xcb) echo xcb-util-cursor ;;
+        debian:xcb|suse:xcb) echo libxcb-cursor0 ;;
+        debian:gl) echo libgl1 libegl1 libxkbcommon-x11-0 libfontconfig1 ;;
+        fedora:gl) echo mesa-libGL mesa-libEGL libxkbcommon-x11 fontconfig ;;
+        suse:gl) echo libGL1 libEGL1 libxkbcommon-x11-0 fontconfig ;;
+        void:gl) echo libGL libEGL libxkbcommon-x11 fontconfig ;;
+        arch:layershell|fedora:layershell|void:layershell) echo layer-shell-qt ;;
+        debian:layershell) echo liblayershellqtinterface6 ;;
+        suse:layershell) echo libLayerShellQtInterface6 ;;
+        arch:kconfig) echo kconfig ;;
+        debian:kconfig) echo libkf6config-bin ;;
+        fedora:kconfig|suse:kconfig|void:kconfig) echo kf6-kconfig ;;
+        arch:rust) echo rust ;;
+        debian:rust|fedora:rust|suse:rust|void:rust) echo cargo ;;
+        *:clang) [ "$1" = unknown ] || echo clang ;;
+        arch:pwdev) echo pipewire ;;
+        debian:pwdev) echo libpipewire-0.3-dev ;;
+        fedora:pwdev|suse:pwdev|void:pwdev) echo pipewire-devel ;;
+        arch:qtdev) echo qt6-base qt6-declarative ;;
+        debian:qtdev) echo qt6-base-dev qt6-base-dev-tools qt6-declarative-dev ;;
+        fedora:qtdev) echo qt6-qtbase-devel qt6-qtdeclarative-devel ;;
+        suse:qtdev) echo qt6-base-devel qt6-declarative-devel ;;
+        void:qtdev) echo qt6-base-devel qt6-declarative-devel ;;
+        arch:tray|debian:tray|fedora:tray|suse:tray) echo gnome-shell-extension-appindicator ;;
+    esac
+}
+
+fam=$(family)
+case "$what" in
+    family) echo "$fam" ;;
+    name)
+        case "$fam" in
+            arch) echo "Arch / CachyOS / Manjaro / EndeavourOS" ;;
+            debian) echo "Debian / Ubuntu / Linux Mint / Pop!_OS" ;;
+            fedora) echo "Fedora / Nobara" ;;
+            suse) echo "openSUSE" ;;
+            void) echo "Void Linux" ;;
+            *) echo "an unrecognised distribution" ;;
+        esac ;;
+    packages|command)
+        names=""
+        for need in "$@"; do
+            for name in $(packages "$fam" "$need"); do
+                case " $names " in *" $name "*) ;; *) names="${names:+$names }$name" ;; esac
+            done
+        done
+        if [ "$what" = packages ]; then
+            echo "$names"
+        elif [ "$fam" = unknown ] || [ -z "$names" ]; then
+            echo "Install the equivalent packages for your distribution (see the README)."
+        else
+            case "$fam" in
+                arch) echo "sudo pacman -S --needed $names" ;;
+                debian) echo "sudo apt install $names" ;;
+                fedora) echo "sudo dnf install $names" ;;
+                suse) echo "sudo zypper install $names" ;;
+                void) echo "sudo xbps-install -S $names" ;;
+            esac
+        fi ;;
+    *)
+        echo "usage: sluice-distro [--os-release FILE] family|name|packages|command [needs...]" >&2
+        exit 2 ;;
+esac

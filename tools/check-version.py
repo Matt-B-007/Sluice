@@ -79,13 +79,30 @@ def released_tags(root: Path = ROOT) -> list:
     return [line.strip() for line in out.stdout.splitlines() if line.strip()]
 
 
+_PRE = {"alpha": 0, "a": 0, "beta": 1, "b": 1, "pre": 1, "rc": 2}
+
+
+def is_prerelease(text: str) -> bool:
+    """'0.13.0-beta.1' and '0.13.0rc1' are pre-releases; '0.13.0' is not (Sluice's own rule: rust/sluice_dsp updates.rs)."""
+    return bool(re.match(r"^\s*v?\d+(?:\.\d+)*\s*[-.]?\s*(alpha|beta|pre|rc|a|b)", str(text), re.IGNORECASE))
+
+
+def version_key(text: str) -> tuple:
+    """Sorts versions as people mean them: 0.13.0-beta.1 < 0.13.0-beta.2 < 0.13.0-rc.1 < 0.13.0 < 0.13.1."""
+    match = re.match(r"^\s*v?(\d+(?:\.\d+)*)\s*[-.]?\s*(alpha|beta|pre|rc|a|b)?\s*[-.]?\s*(\d*)", str(text), re.IGNORECASE)
+    if not match:
+        return ()
+    numbers = tuple(int(x) for x in match.group(1).split("."))
+    numbers += (0,) * (4 - len(numbers))
+    if match.group(2) is None:
+        return numbers + (9, 0)  # a final release comes after all its pre-releases
+    return numbers + (_PRE[match.group(2).lower()], int(match.group(3) or 0))
+
+
 def not_newer(version: str, tags: list) -> list:
     """0.12.3: a release must be newer than everything already released, or no one is offered it. The usual slip is a test
     version numbered after the stable one it leads to, such as 0.1.1-beta.1 once 0.1.1 is out: a beta comes *before* its own
     final version, so it is older than 0.1.1. Returns the problem as a sentence, with the number to use instead."""
-    sys.path.insert(0, str(ROOT))
-    from sluice.update_check import is_prerelease, version_key
-
     mine = version_key(version)
     if not mine:
         return []

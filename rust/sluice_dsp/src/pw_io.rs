@@ -7,13 +7,9 @@
 //! The node's ports are added and removed while it runs; the process callback runs on PipeWire's real-time thread and never
 //! waits for a lock it does not get at once (a block it cannot take is silence, as in 0.14).
 
-use numpy::{PyArray2, PyArrayMethods, PyReadonlyArray2, PyUntypedArrayMethods};
 use pipewire as pw;
 use pw::spa::sys as spa_sys;
 use pw::sys as pw_sys;
-use pyo3::exceptions::{PyRuntimeError, PyValueError};
-use pyo3::prelude::*;
-use pyo3::types::PyDict;
 use std::collections::BTreeMap;
 use std::ffi::{c_void, CStr, CString};
 use std::os::raw::c_char;
@@ -23,7 +19,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use crate::graph::GraphCore;
-use crate::NativeGraph;
 
 const SLOW_BLOCK: f64 = 0.7; // a block that used more than this share of its time counts as Sluice running late
 const RECENT: usize = 8; // the last blocks remembered for deciding whose dropout it was
@@ -39,11 +34,14 @@ unsafe impl Sync for PortPtr {}
 struct Ports {
     inputs: BTreeMap<String, (PortPtr, PortPtr)>,
     outputs: BTreeMap<String, (PortPtr, PortPtr)>,
+    /// per input: the blocks PipeWire gave it no buffer (0.15.0-beta.16: a linked input that never gets one is broken)
+    missing: BTreeMap<String, Arc<AtomicU64>>,
+    /// the same per output (by its id; looked up without making a string in the audio thread)
+    missing_out: BTreeMap<String, Arc<AtomicU64>>,
 }
 
 struct Shared {
     ports: Mutex<Ports>,
-    callback: Mutex<Option<Py<PyAny>>>,
     error: Mutex<String>,
     epoch: Instant,
     period_ns: AtomicU64,
@@ -66,6 +64,8 @@ struct Shared {
     native: Mutex<Option<Arc<Mutex<GraphCore>>>>,
     native_on: AtomicBool,
     native_blocks: AtomicU64,
+    /// input buffers PipeWire did not give (a port that is not linked, or not set up yet): read as silence
+    missing_inputs: AtomicU64,
     running: AtomicBool,
     state: Mutex<String>,
 }
@@ -107,12 +107,16 @@ fn run_native(shared: &Shared, ports: &Ports, frames: usize, zeros: &[f32]) -> b
     let mut graph = core.lock().unwrap_or_else(|e| e.into_inner());
     graph.process(frames, |id| {
         ports.inputs.get(id).map(|(l, r)| unsafe {
-            let l = dsp_buffer(*l, frames)
-                .map(|s| &*s)
-                .unwrap_or(&zeros[..frames]);
-            let r = dsp_buffer(*r, frames)
-                .map(|s| &*s)
-                .unwrap_or(&zeros[..frames]);
+            let l = dsp_buffer(*l, frames);
+            let r = dsp_buffer(*r, frames);
+            if l.is_none() || r.is_none() {
+                shared.missing_inputs.fetch_add(1, Ordering::Relaxed);
+                if let Some(count) = ports.missing.get(id) {
+                    count.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            let l = l.map(|s| &*s).unwrap_or(&zeros[..frames]);
+            let r = r.map(|s| &*s).unwrap_or(&zeros[..frames]);
             (l, r)
         })
     });
@@ -129,7 +133,13 @@ fn run_native(shared: &Shared, ports: &Ports, frames: usize, zeros: &[f32]) -> b
             None
         };
         for (side, port) in [l, r].into_iter().enumerate() {
-            if let Some(out) = unsafe { dsp_buffer(*port, frames) } {
+            let buffer = unsafe { dsp_buffer(*port, frames) };
+            if buffer.is_none() && side == 0 {
+                if let Some(count) = ports.missing_out.get(id) {
+                    count.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            if let Some(out) = buffer {
                 match source {
                     Some(buf) => {
                         for (i, o) in out.iter_mut().enumerate() {
@@ -143,70 +153,6 @@ fn run_native(shared: &Shared, ports: &Ports, frames: usize, zeros: &[f32]) -> b
     }
     shared.native_blocks.fetch_add(1, Ordering::Relaxed);
     true
-}
-
-fn run_python(shared: &Shared, ports: &Ports, frames: usize, start: u64) -> PyResult<()> {
-    Python::attach(|py| {
-        shared
-            .wait_ns
-            .store(shared.now_ns().saturating_sub(start), Ordering::Relaxed);
-        let cb = {
-            let guard = shared
-                .callback
-                .lock()
-                .map_err(|_| PyRuntimeError::new_err("callback lock poisoned"))?;
-            match guard.as_ref() {
-                Some(cb) => cb.clone_ref(py),
-                None => return Err(PyRuntimeError::new_err("no callback")),
-            }
-        };
-        let inputs = PyDict::new(py);
-        for (id, (l, r)) in ports.inputs.iter() {
-            let arr = PyArray2::<f32>::zeros(py, [2, frames], false);
-            {
-                let mut w = unsafe { arr.as_array_mut() };
-                for (c, port) in [l, r].into_iter().enumerate() {
-                    if let Some(src) = unsafe { dsp_buffer(*port, frames) } {
-                        for i in 0..frames {
-                            w[[c, i]] = src[i];
-                        }
-                    }
-                }
-            }
-            inputs.set_item(id, arr)?;
-        }
-        let result = cb.call1(py, (inputs, frames))?;
-        let result = result.bind(py).cast::<PyDict>()?.clone();
-        for (id, (l, r)) in ports.outputs.iter() {
-            let block = result.get_item(id)?;
-            let array: Option<PyReadonlyArray2<f32>> = match block {
-                Some(b) => Some(b.extract()?),
-                None => None,
-            };
-            if let Some(a) = array.as_ref() {
-                if a.shape()[0] != 2 {
-                    return Err(PyValueError::new_err(
-                        "a mix block must have shape (2, frames)",
-                    ));
-                }
-            }
-            for (side, port) in [l, r].into_iter().enumerate() {
-                if let Some(out) = unsafe { dsp_buffer(*port, frames) } {
-                    match array.as_ref() {
-                        Some(a) => {
-                            let v = a.as_array();
-                            let n = v.shape()[1];
-                            for (i, o) in out.iter_mut().enumerate() {
-                                *o = if i < n { v[[side, i]] } else { 0.0 };
-                            }
-                        }
-                        None => out.fill(0.0),
-                    }
-                }
-            }
-        }
-        Ok(())
-    })
 }
 
 unsafe extern "C" fn on_process(data: *mut c_void, position: *mut spa_sys::spa_io_position) {
@@ -248,27 +194,6 @@ unsafe extern "C" fn on_process(data: *mut c_void, position: *mut spa_sys::spa_i
     if let Ok(ports) = s.ports.try_lock() {
         if s.native_on.load(Ordering::Acquire) && run_native(s, &ports, frames, &fd.zeros) {
             // mixed in Rust
-        } else if s.callback.lock().map(|c| c.is_some()).unwrap_or(false) {
-            if let Err(e) = run_python(s, &ports, frames, start) {
-                let text = Python::attach(|py| {
-                    format!(
-                        "{}: {}",
-                        e.get_type(py)
-                            .name()
-                            .map(|n| n.to_string())
-                            .unwrap_or_default(),
-                        e.value(py)
-                    )
-                });
-                s.set_error(text);
-                for (l, r) in ports.outputs.values() {
-                    for port in [l, r] {
-                        if let Some(out) = dsp_buffer(*port, frames) {
-                            out.fill(0.0);
-                        }
-                    }
-                }
-            }
         } else {
             for (l, r) in ports.outputs.values() {
                 for port in [l, r] {
@@ -369,24 +294,20 @@ unsafe fn properties(pairs: &[(&str, String)]) -> *mut pw_sys::pw_properties {
     props
 }
 
-#[pyclass]
-pub struct PwEngine {
+/// 0.15.0-beta.16: Sluice's PipeWire node in plain Rust (the Rust window's engine); `PwEngine` is the same for Python.
+pub struct PwCore {
     raw: Mutex<Option<Raw>>,
     shared: Arc<Shared>,
 }
 
-#[pymethods]
-impl PwEngine {
+impl PwCore {
     /// Connect to PipeWire as the node ``client_name`` ("sluice"). ``sample_rate`` and ``blocksize`` are what PipeWire is
     /// expected to run at (read from its settings); the real ones are taken from each block once it runs.
-    #[new]
-    #[pyo3(signature = (client_name = "sluice", sample_rate = 48000, blocksize = 1024))]
-    fn new(py: Python<'_>, client_name: &str, sample_rate: u32, blocksize: u32) -> PyResult<Self> {
+    pub fn new(client_name: &str, sample_rate: u32, blocksize: u32) -> Result<Self, String> {
         pw::init();
         let rate = sample_rate.max(1) as u64;
         let shared = Arc::new(Shared {
             ports: Mutex::new(Ports::default()),
-            callback: Mutex::new(None),
             error: Mutex::new(String::new()),
             epoch: Instant::now(),
             period_ns: AtomicU64::new(blocksize as u64 * 1_000_000_000 / rate),
@@ -409,151 +330,160 @@ impl PwEngine {
             native: Mutex::new(None),
             native_on: AtomicBool::new(false),
             native_blocks: AtomicU64::new(0),
+            missing_inputs: AtomicU64::new(0),
             running: AtomicBool::new(false),
             state: Mutex::new("unconnected".into()),
         });
         let name = client_name.to_string();
         let shared_c = shared.clone();
-        let raw = py.detach(move || -> Result<Raw, String> {
-            unsafe {
-                let loop_name = cstring("sluice-audio");
-                let thread_loop = pw_sys::pw_thread_loop_new(loop_name.as_ptr(), ptr::null());
-                if thread_loop.is_null() {
-                    return Err("could not make PipeWire's audio loop".into());
-                }
-                let context = pw_sys::pw_context_new(
-                    pw_sys::pw_thread_loop_get_loop(thread_loop),
-                    ptr::null_mut(),
-                    0,
-                );
-                if context.is_null() {
-                    pw_sys::pw_thread_loop_destroy(thread_loop);
-                    return Err("could not make a PipeWire context".into());
-                }
-                if pw_sys::pw_thread_loop_start(thread_loop) < 0 {
-                    pw_sys::pw_context_destroy(context);
-                    pw_sys::pw_thread_loop_destroy(thread_loop);
-                    return Err("could not start PipeWire's audio loop".into());
-                }
-                let guard = LoopLock::new(thread_loop);
-                let core = pw_sys::pw_context_connect(context, ptr::null_mut(), 0);
-                if core.is_null() {
-                    drop(guard);
-                    pw_sys::pw_thread_loop_stop(thread_loop);
-                    pw_sys::pw_context_destroy(context);
-                    pw_sys::pw_thread_loop_destroy(thread_loop);
-                    return Err("could not connect to PipeWire (is it running?)".into());
-                }
-                let props = properties(&[
-                    ("media.type", "Audio".into()),
-                    ("media.category", "Filter".into()),
-                    ("media.role", "DSP".into()),
-                    ("node.name", name.clone()),
-                    ("node.description", "Sluice".into()),
-                    ("node.autoconnect", "false".into()),
-                    ("node.always-process", "true".into()),
-                    ("application.name", "Sluice".into()),
-                ]);
-                let c_name = cstring(&name);
-                let filter = pw_sys::pw_filter_new(core, c_name.as_ptr(), props);
-                if filter.is_null() {
-                    pw_sys::pw_core_disconnect(core);
-                    drop(guard);
-                    pw_sys::pw_thread_loop_stop(thread_loop);
-                    pw_sys::pw_context_destroy(context);
-                    pw_sys::pw_thread_loop_destroy(thread_loop);
-                    return Err("could not make Sluice's audio node".into());
-                }
-                let data = Box::into_raw(Box::new(FilterData {
-                    shared: shared_c,
-                    zeros: vec![0.0; MAX_FRAMES],
-                }));
-                let mut hook: Box<spa_sys::spa_hook> = Box::new(std::mem::zeroed());
-                pw_sys::pw_filter_add_listener(filter, &mut *hook, &EVENTS, data as *mut c_void);
-                drop(guard);
-                Ok(Raw {
-                    thread_loop,
-                    context,
-                    core,
-                    filter,
-                    hook,
-                    data,
-                    connected: false,
-                })
+        let raw = unsafe {
+            let loop_name = cstring("sluice-audio");
+            let thread_loop = pw_sys::pw_thread_loop_new(loop_name.as_ptr(), ptr::null());
+            if thread_loop.is_null() {
+                return Err("could not make PipeWire's audio loop".into());
             }
-        });
-        let raw = raw.map_err(PyRuntimeError::new_err)?;
-        Ok(PwEngine {
+            let context = pw_sys::pw_context_new(
+                pw_sys::pw_thread_loop_get_loop(thread_loop),
+                ptr::null_mut(),
+                0,
+            );
+            if context.is_null() {
+                pw_sys::pw_thread_loop_destroy(thread_loop);
+                return Err("could not make a PipeWire context".into());
+            }
+            if pw_sys::pw_thread_loop_start(thread_loop) < 0 {
+                pw_sys::pw_context_destroy(context);
+                pw_sys::pw_thread_loop_destroy(thread_loop);
+                return Err("could not start PipeWire's audio loop".into());
+            }
+            let guard = LoopLock::new(thread_loop);
+            let core = pw_sys::pw_context_connect(context, ptr::null_mut(), 0);
+            if core.is_null() {
+                drop(guard);
+                pw_sys::pw_thread_loop_stop(thread_loop);
+                pw_sys::pw_context_destroy(context);
+                pw_sys::pw_thread_loop_destroy(thread_loop);
+                return Err("could not connect to PipeWire (is it running?)".into());
+            }
+            let props = properties(&[
+                ("media.type", "Audio".into()),
+                ("media.category", "Filter".into()),
+                ("media.role", "DSP".into()),
+                ("node.name", name.clone()),
+                ("node.description", "Sluice".into()),
+                ("node.autoconnect", "false".into()),
+                ("node.always-process", "true".into()),
+                ("application.name", "Sluice".into()),
+            ]);
+            let c_name = cstring(&name);
+            let filter = pw_sys::pw_filter_new(core, c_name.as_ptr(), props);
+            if filter.is_null() {
+                pw_sys::pw_core_disconnect(core);
+                drop(guard);
+                pw_sys::pw_thread_loop_stop(thread_loop);
+                pw_sys::pw_context_destroy(context);
+                pw_sys::pw_thread_loop_destroy(thread_loop);
+                return Err("could not make Sluice's audio node".into());
+            }
+            let data = Box::into_raw(Box::new(FilterData {
+                shared: shared_c,
+                zeros: vec![0.0; MAX_FRAMES],
+            }));
+            let mut hook: Box<spa_sys::spa_hook> = Box::new(std::mem::zeroed());
+            pw_sys::pw_filter_add_listener(filter, &mut *hook, &EVENTS, data as *mut c_void);
+            drop(guard);
+            Raw {
+                thread_loop,
+                context,
+                core,
+                filter,
+                hook,
+                data,
+                connected: false,
+            }
+        };
+        Ok(PwCore {
             raw: Mutex::new(Some(raw)),
             shared,
         })
     }
 
-    #[getter]
-    fn sample_rate(&self) -> u64 {
+    pub fn sample_rate(&self) -> u64 {
         self.shared.sample_rate.load(Ordering::Relaxed)
     }
-    #[getter]
-    fn blocksize(&self) -> u64 {
+    pub fn blocksize(&self) -> u64 {
         self.shared.blocksize.load(Ordering::Relaxed)
     }
     /// PipeWire's word for the node's state ("streaming", "paused", "error", ...).
-    #[getter]
-    fn state(&self) -> String {
+    pub fn state(&self) -> String {
         self.shared
             .state
             .lock()
             .map(|s| s.clone())
             .unwrap_or_default()
     }
-
-    #[pyo3(signature = (graph))]
-    fn set_native(&self, graph: Option<PyRef<NativeGraph>>) {
+    /// The graph the node mixes with (None: no graph, and the Rust mixing is switched off).
+    pub fn set_graph(&self, graph: Option<Arc<Mutex<GraphCore>>>) {
         if graph.is_none() {
             self.shared.native_on.store(false, Ordering::Release);
         }
         if let Ok(mut n) = self.shared.native.lock() {
-            *n = graph.map(|g| g.core.clone());
+            *n = graph;
         }
     }
-    fn use_native(&self, on: bool) {
+    pub fn use_native(&self, on: bool) {
         self.shared.native_on.store(on, Ordering::Release);
     }
-    #[getter]
-    fn native_on(&self) -> bool {
+    pub fn native_on(&self) -> bool {
         self.shared.native_on.load(Ordering::Acquire)
     }
-    #[getter]
-    fn native_blocks(&self) -> u64 {
+    pub fn native_blocks(&self) -> u64 {
         self.shared.native_blocks.load(Ordering::Relaxed)
     }
-    #[getter]
-    fn xruns(&self) -> u64 {
+    /// How many times an input port gave no buffer (read as silence) since the node started.
+    pub fn missing_inputs(&self) -> u64 {
+        self.shared.missing_inputs.load(Ordering::Relaxed)
+    }
+    /// The same, for each channel's input ("out:<id>" for each output).
+    pub fn missing_by_input(&self) -> BTreeMap<String, u64> {
+        self.shared
+            .ports
+            .lock()
+            .map(|p| {
+                p.missing
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.load(Ordering::Relaxed)))
+                    .chain(
+                        p.missing_out
+                            .iter()
+                            .map(|(k, v)| (format!("out:{k}"), v.load(Ordering::Relaxed))),
+                    )
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+    pub fn xruns(&self) -> u64 {
         self.shared.xruns.load(Ordering::Relaxed)
     }
-    #[getter]
-    fn xruns_ours(&self) -> u64 {
+    pub fn xruns_ours(&self) -> u64 {
         self.shared.xruns_ours.load(Ordering::Relaxed)
     }
-    #[getter]
-    fn error(&self) -> String {
+    pub fn error(&self) -> String {
         self.shared
             .error
             .lock()
             .map(|e| e.clone())
             .unwrap_or_default()
     }
-    #[setter]
-    fn set_error(&self, value: String) {
+    pub fn set_error(&self, value: String) {
         self.shared.set_error(value);
     }
     /// How many blocks have run so far (a running node keeps counting; the checks use it to see sound is flowing).
-    #[getter]
-    fn block_count(&self) -> u64 {
+    pub fn block_count(&self) -> u64 {
         self.shared.block_index.load(Ordering::Relaxed)
     }
 
-    fn take_wait(&self) -> (f64, f64, f64) {
+    pub fn take_wait(&self) -> (f64, f64, f64) {
         let s = &self.shared;
         let total = s.wait_sum_ns.swap(0, Ordering::Relaxed);
         let peak = s.wait_peak_ns.swap(0, Ordering::Relaxed);
@@ -573,7 +503,7 @@ impl PwEngine {
         )
     }
 
-    fn take_load(&self) -> (f64, f64) {
+    pub fn take_load(&self) -> (f64, f64) {
         let s = &self.shared;
         let blocks = s.blocks.swap(0, Ordering::Relaxed);
         let total = s.busy_sum_ns.swap(0, Ordering::Relaxed);
@@ -587,187 +517,175 @@ impl PwEngine {
     }
 
     /// Make the node's ports match: in_<id>_L/R for each channel, out_<id>_L/R for each output.
-    fn sync_ports(
-        &self,
-        py: Python<'_>,
-        channel_ids: Vec<String>,
-        mix_ids: Vec<String>,
-    ) -> PyResult<()> {
-        let shared = self.shared.clone();
-        let raw = &self.raw;
-        py.detach(move || -> PyResult<()> {
-            let guard = raw
-                .lock()
-                .map_err(|_| PyRuntimeError::new_err("engine lock poisoned"))?;
-            let raw = guard
-                .as_ref()
-                .ok_or_else(|| PyRuntimeError::new_err("the audio connection is closed"))?;
-            let (missing_in, missing_out) = {
-                let ports = shared
-                    .ports
-                    .lock()
-                    .map_err(|_| PyRuntimeError::new_err("ports lock poisoned"))?;
-                (
-                    channel_ids
-                        .iter()
-                        .filter(|id| !ports.inputs.contains_key(*id))
-                        .cloned()
-                        .collect::<Vec<_>>(),
-                    mix_ids
-                        .iter()
-                        .filter(|id| !ports.outputs.contains_key(*id))
-                        .cloned()
-                        .collect::<Vec<_>>(),
-                )
-            };
-            let add = |direction: spa_sys::spa_direction,
-                       name: String,
-                       channel: &str|
-             -> PyResult<PortPtr> {
-                unsafe {
-                    let props = properties(&[
-                        ("format.dsp", "32 bit float mono audio".into()),
-                        ("port.name", name.clone()),
-                        ("audio.channel", channel.into()),
-                    ]);
-                    let p = pw_sys::pw_filter_add_port(
-                        raw.filter,
-                        direction,
-                        pw_sys::pw_filter_port_flags_PW_FILTER_PORT_FLAG_MAP_BUFFERS,
-                        8,
-                        props,
-                        ptr::null_mut(),
-                        0,
-                    );
-                    if p.is_null() {
-                        Err(PyRuntimeError::new_err(format!(
-                            "could not add the port {name}"
-                        )))
-                    } else {
-                        Ok(PortPtr(p))
-                    }
-                }
-            };
-            let mut new_in = BTreeMap::new();
-            let mut new_out = BTreeMap::new();
-            {
-                let _lock = unsafe { LoopLock::new(raw.thread_loop) };
-                for id in &missing_in {
-                    let l = add(spa_sys::SPA_DIRECTION_INPUT, format!("in_{id}_L"), "FL")?;
-                    let r = add(spa_sys::SPA_DIRECTION_INPUT, format!("in_{id}_R"), "FR")?;
-                    new_in.insert(id.clone(), (l, r));
-                }
-                for id in &missing_out {
-                    let l = add(spa_sys::SPA_DIRECTION_OUTPUT, format!("out_{id}_L"), "FL")?;
-                    let r = add(spa_sys::SPA_DIRECTION_OUTPUT, format!("out_{id}_R"), "FR")?;
-                    new_out.insert(id.clone(), (l, r));
-                }
-            }
-            let (old_in, old_out) = {
-                let mut ports = shared
-                    .ports
-                    .lock()
-                    .map_err(|_| PyRuntimeError::new_err("ports lock poisoned"))?;
-                ports.inputs.extend(new_in);
-                ports.outputs.extend(new_out);
-                let stale_in: Vec<String> = ports
-                    .inputs
-                    .keys()
-                    .filter(|k| !channel_ids.contains(*k))
-                    .cloned()
-                    .collect();
-                let stale_out: Vec<String> = ports
-                    .outputs
-                    .keys()
-                    .filter(|k| !mix_ids.contains(*k))
-                    .cloned()
-                    .collect();
-                let old_in: Vec<_> = stale_in
-                    .iter()
-                    .filter_map(|k| ports.inputs.remove(k))
-                    .collect();
-                let old_out: Vec<_> = stale_out
-                    .iter()
-                    .filter_map(|k| ports.outputs.remove(k))
-                    .collect();
-                (old_in, old_out)
-            };
-            if !old_in.is_empty() || !old_out.is_empty() {
-                let _lock = unsafe { LoopLock::new(raw.thread_loop) };
-                for (l, r) in old_in.into_iter().chain(old_out) {
-                    unsafe {
-                        pw_sys::pw_filter_remove_port(l.0);
-                        pw_sys::pw_filter_remove_port(r.0);
-                    }
-                }
-            }
-            Ok(())
-        })
-    }
-
-    /// Start the node: ``callback(inputs, frames)`` mixes each block unless the Rust graph does.
-    fn start(&self, py: Python<'_>, callback: Py<PyAny>) -> PyResult<()> {
-        *self
-            .shared
-            .callback
+    pub fn sync_ports(&self, channel_ids: &[String], mix_ids: &[String]) -> Result<(), String> {
+        let shared = &self.shared;
+        let guard = self
+            .raw
             .lock()
-            .map_err(|_| PyRuntimeError::new_err("callback lock poisoned"))? = Some(callback);
-        let raw = &self.raw;
-        let shared = self.shared.clone();
-        py.detach(move || -> PyResult<()> {
-            let mut guard = raw
+            .map_err(|_| "engine lock poisoned".to_string())?;
+        let raw = guard
+            .as_ref()
+            .ok_or_else(|| "the audio connection is closed".to_string())?;
+        let (missing_in, missing_out) = {
+            let ports = shared
+                .ports
                 .lock()
-                .map_err(|_| PyRuntimeError::new_err("engine lock poisoned"))?;
-            let raw = guard
-                .as_mut()
-                .ok_or_else(|| PyRuntimeError::new_err("the audio connection is closed"))?;
-            if raw.connected {
-                return Err(PyRuntimeError::new_err("already started"));
-            }
-            let _lock = unsafe { LoopLock::new(raw.thread_loop) };
-            let res = unsafe {
-                pw_sys::pw_filter_connect(
+                .map_err(|_| "ports lock poisoned".to_string())?;
+            (
+                channel_ids
+                    .iter()
+                    .filter(|id| !ports.inputs.contains_key(*id))
+                    .cloned()
+                    .collect::<Vec<_>>(),
+                mix_ids
+                    .iter()
+                    .filter(|id| !ports.outputs.contains_key(*id))
+                    .cloned()
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let add = |direction: spa_sys::spa_direction,
+                   name: String,
+                   channel: &str|
+         -> Result<PortPtr, String> {
+            unsafe {
+                let props = properties(&[
+                    ("format.dsp", "32 bit float mono audio".into()),
+                    ("port.name", name.clone()),
+                    ("audio.channel", channel.into()),
+                ]);
+                let p = pw_sys::pw_filter_add_port(
                     raw.filter,
-                    pw_sys::pw_filter_flags_PW_FILTER_FLAG_RT_PROCESS,
+                    direction,
+                    pw_sys::pw_filter_port_flags_PW_FILTER_PORT_FLAG_MAP_BUFFERS,
+                    8,
+                    props,
                     ptr::null_mut(),
                     0,
-                )
-            };
-            if res < 0 {
-                return Err(PyRuntimeError::new_err(format!(
-                    "PipeWire would not start Sluice's audio ({res})"
-                )));
+                );
+                if p.is_null() {
+                    Err(format!("could not add the port {name}"))
+                } else {
+                    Ok(PortPtr(p))
+                }
             }
-            raw.connected = true;
-            shared.running.store(true, Ordering::Release);
-            Ok(())
-        })
+        };
+        let mut new_in = BTreeMap::new();
+        let mut new_out = BTreeMap::new();
+        {
+            let _lock = unsafe { LoopLock::new(raw.thread_loop) };
+            for id in &missing_in {
+                let l = add(spa_sys::SPA_DIRECTION_INPUT, format!("in_{id}_L"), "FL")?;
+                let r = add(spa_sys::SPA_DIRECTION_INPUT, format!("in_{id}_R"), "FR")?;
+                new_in.insert(id.clone(), (l, r));
+            }
+            for id in &missing_out {
+                let l = add(spa_sys::SPA_DIRECTION_OUTPUT, format!("out_{id}_L"), "FL")?;
+                let r = add(spa_sys::SPA_DIRECTION_OUTPUT, format!("out_{id}_R"), "FR")?;
+                new_out.insert(id.clone(), (l, r));
+            }
+        }
+        let (old_in, old_out) = {
+            let mut ports = shared
+                .ports
+                .lock()
+                .map_err(|_| "ports lock poisoned".to_string())?;
+            for id in new_in.keys() {
+                ports.missing.entry(id.clone()).or_default();
+            }
+            for id in new_out.keys() {
+                ports.missing_out.entry(id.clone()).or_default();
+            }
+            ports.inputs.extend(new_in);
+            ports.outputs.extend(new_out);
+            let stale_in: Vec<String> = ports
+                .inputs
+                .keys()
+                .filter(|k| !channel_ids.contains(*k))
+                .cloned()
+                .collect();
+            let stale_out: Vec<String> = ports
+                .outputs
+                .keys()
+                .filter(|k| !mix_ids.contains(*k))
+                .cloned()
+                .collect();
+            for k in &stale_in {
+                ports.missing.remove(k);
+            }
+            for k in &stale_out {
+                ports.missing_out.remove(k);
+            }
+            let old_in: Vec<_> = stale_in
+                .iter()
+                .filter_map(|k| ports.inputs.remove(k))
+                .collect();
+            let old_out: Vec<_> = stale_out
+                .iter()
+                .filter_map(|k| ports.outputs.remove(k))
+                .collect();
+            (old_in, old_out)
+        };
+        if !old_in.is_empty() || !old_out.is_empty() {
+            let _lock = unsafe { LoopLock::new(raw.thread_loop) };
+            for (l, r) in old_in.into_iter().chain(old_out) {
+                unsafe {
+                    pw_sys::pw_filter_remove_port(l.0);
+                    pw_sys::pw_filter_remove_port(r.0);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Start the node (the graph mixes each block; without one, the outputs are silent).
+    pub fn start(&self) -> Result<(), String> {
+        let mut guard = self
+            .raw
+            .lock()
+            .map_err(|_| "engine lock poisoned".to_string())?;
+        let raw = guard
+            .as_mut()
+            .ok_or_else(|| "the audio connection is closed".to_string())?;
+        if raw.connected {
+            return Err("already started".into());
+        }
+        let _lock = unsafe { LoopLock::new(raw.thread_loop) };
+        let res = unsafe {
+            pw_sys::pw_filter_connect(
+                raw.filter,
+                pw_sys::pw_filter_flags_PW_FILTER_FLAG_RT_PROCESS,
+                ptr::null_mut(),
+                0,
+            )
+        };
+        if res < 0 {
+            return Err(format!("PipeWire would not start Sluice's audio ({res})"));
+        }
+        raw.connected = true;
+        self.shared.running.store(true, Ordering::Release);
+        Ok(())
     }
 
     /// Stop and close the node (its ports and links go with it).
-    fn stop(&self, py: Python<'_>) -> PyResult<()> {
+    pub fn stop(&self) -> Result<(), String> {
         let raw = self
             .raw
             .lock()
-            .map_err(|_| PyRuntimeError::new_err("engine lock poisoned"))?
+            .map_err(|_| "engine lock poisoned".to_string())?
             .take();
         self.shared.running.store(false, Ordering::Release);
         if let Some(raw) = raw {
-            py.detach(move || unsafe { close_raw(raw) });
+            unsafe { close_raw(raw) };
         }
         if let Ok(mut p) = self.shared.ports.lock() {
             *p = Ports::default();
         }
-        *self
-            .shared
-            .callback
-            .lock()
-            .map_err(|_| PyRuntimeError::new_err("callback lock poisoned"))? = None;
         Ok(())
     }
 }
 
-impl Drop for PwEngine {
+impl Drop for PwCore {
     fn drop(&mut self) {
         let raw = self.raw.lock().ok().and_then(|mut r| r.take());
         if let Some(raw) = raw {

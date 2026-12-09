@@ -15,6 +15,8 @@ pwmix-report.txt
 .update/
 .previous/
 rust/sluice_dsp/target/
+rust/sluice_app/target/
+rust/sluice_cli/target/
 *.so
 
 # Secrets: never commit these (added by StowLock)
@@ -22,5 +24,6 @@ rust/sluice_dsp/target/
 .env.*
 !.env.example
 
-# 0.15.0: the ready-built engine (made by the release workflow, added to the zip; never committed)
-engine/
+# 0.15.0-beta.16/17: Sluice's two programs, built for each release (the release zip carries them; never committed)
+bin/sluice-window
+bin/sluice-cli

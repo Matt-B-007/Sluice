@@ -21,6 +21,65 @@
 #
 # Everything is inside main(), called on the last line, so a download cut short runs nothing.
 
+# pick_release FILE CHANNEL WANT: "tag zip-url checksum-url" of the newest release the channel takes (or the one wanted),
+# from GitHub's release list, with Sluice's version order (0.13.0-beta.1 < 0.13.0-rc.1 < 0.13.0 < 0.13.1). Plain shell and
+# awk: the list is read for its tag names and download addresses only.
+pick_release() {
+    local file="$1" channel="$2" want="${3#[vV]}" tag best="" best_key="" key zip sum
+    while IFS= read -r tag; do
+        [ -n "$tag" ] || continue
+        if [ -n "$want" ]; then
+            [ "${tag#[vV]}" = "$want" ] || continue
+        elif [ "$channel" != beta ] && printf '%s' "$tag" | grep -Eiq '[0-9][-.]?(alpha|beta|pre|rc|a|b)'; then
+            continue
+        fi
+        zip="$(grep -o '"browser_download_url": *"[^"]*"' "$file" | sed 's/.*"\(https*:[^"]*\|file:[^"]*\)"$/\1/' \
+            | grep -E "/$tag/sluice-[A-Za-z0-9._-]+\.zip$" | head -n 1 || true)"
+        sum="$(grep -o '"browser_download_url": *"[^"]*"' "$file" | sed 's/.*"\(https*:[^"]*\|file:[^"]*\)"$/\1/' \
+            | grep -Fx "$zip.sha256" | head -n 1 || true)"
+        [ -n "$zip" ] && [ -n "$sum" ] || continue
+        key="$(printf '%s\n' "$tag" | awk '{
+            t = tolower($0); sub(/^ *v/, "", t)
+            match(t, /^[0-9]+(\.[0-9]+)*/); nums = substr(t, 1, RLENGTH); rest = substr(t, RLENGTH + 1)
+            n = split(nums, part, "."); key = ""
+            for (i = 1; i <= 4; i++) key = key sprintf("%09d", (i <= n ? part[i] : 0))
+            sub(/^[-. ]*/, "", rest); pre = 9; num = 0
+            if (match(rest, /^(alpha|beta|pre|rc|a|b)/)) {
+                word = substr(rest, 1, RLENGTH); rest = substr(rest, RLENGTH + 1); sub(/^[-. ]*/, "", rest)
+                pre = (word == "alpha" || word == "a") ? 0 : (word == "rc") ? 2 : 1
+                if (match(rest, /^[0-9]+/)) num = substr(rest, 1, RLENGTH)
+            }
+            printf "%s%d%09d\n", key, pre, num }')"
+        if [ -z "$best" ] || [[ "$key" > "$best_key" ]]; then
+            best="$tag $zip $sum"; best_key="$key"
+        fi
+    done < <(grep -o '"tag_name": *"[^"]*"' "$file" | sed 's/.*"\([^"]*\)"$/\1/')
+    [ -n "$best" ] || return 3
+    printf '%s\n' "$best"
+}
+
+# unpack TOOL ZIP DEST: unpack safely (no absolute paths, no "..") and make the scripts runnable
+unpack() {
+    local tool="$1" zip="$2" dest="$3" names
+    mkdir -p "$dest"
+    case "$tool" in
+        unzip) names="$(unzip -Z1 "$zip")" ;;
+        bsdtar) names="$(bsdtar -tf "$zip")" ;;
+        *) names="$(python3 -c 'import sys, zipfile; print("\n".join(zipfile.ZipFile(sys.argv[1]).namelist()))' "$zip")" ;;
+    esac
+    if printf '%s\n' "$names" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
+        echo "unsafe path in the zip" >&2
+        return 1
+    fi
+    case "$tool" in
+        unzip) unzip -q "$zip" -d "$dest" ;;
+        bsdtar) bsdtar -xf "$zip" -C "$dest" ;;
+        *) python3 -m zipfile -e "$zip" "$dest" ;;
+    esac || return 1
+    find "$dest" -maxdepth 3 -type f \( -name install.sh -o -name uninstall.sh -o -name get.sh \) -exec chmod 755 {} +
+    find "$dest" -maxdepth 4 -type f -path '*/bin/*' -exec chmod 755 {} +
+}
+
 main() {
     set -euo pipefail
     local repo="${SLUICE_REPO:-Matt-B-007/Sluice}"
@@ -58,9 +117,12 @@ main() {
     fi
 
     [ "$(id -u)" != 0 ] || [ -n "${SLUICE_ALLOW_ROOT:-}" ] || fail "run this as your normal user, not with sudo (Sluice installs for you, in your home folder; it asks for sudo only for the one package command)."
-    local py
-    py="$(command -v python3 || true)"
-    [ -n "$py" ] || fail "python3 is needed. Install it with your package manager (it is called python or python3), then run this again."
+    # 0.15.0-beta.17: no Python needed. The checksum: sha256sum (or shasum); the zip: unzip, bsdtar or python3.
+    sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+    command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || fail "sha256sum is needed (coreutils)."
+    local unpacker=""
+    for tool in unzip bsdtar python3; do command -v "$tool" >/dev/null 2>&1 && { unpacker="$tool"; break; }; done
+    [ -n "$unpacker" ] || fail "unzip is needed to unpack Sluice. Install it with your package manager (it is called unzip), then run this again."
     if command -v curl >/dev/null 2>&1; then
         fetch() { curl -fsSL --retry 3 --connect-timeout 15 -o "$2" "$1"; }
     elif command -v wget >/dev/null 2>&1; then
@@ -83,38 +145,8 @@ main() {
     say "==> Finding the ${want:+requested}${want:-latest $channel} Sluice release"
     fetch "$api" "$tmp/releases.json" || fail "could not reach GitHub ($api). Check your internet connection."
     local picked
-    picked="$("$py" - "$tmp/releases.json" "$channel" "$want" <<'PY'
-import json, re, sys
-path, channel, want = sys.argv[1], sys.argv[2], sys.argv[3].lstrip("vV")
-PRE = {"alpha": 0, "a": 0, "beta": 1, "b": 1, "pre": 1, "rc": 2}
-def key(tag):
-    m = re.match(r"^\s*v?(\d+(?:\.\d+)*)\s*[-.]?\s*(alpha|beta|pre|rc|a|b)?\s*[-.]?\s*(\d*)", tag, re.I)
-    if not m:
-        return ()
-    nums = tuple(int(x) for x in m.group(1).split("."))
-    nums += (0,) * (4 - len(nums))
-    return nums + ((PRE[m.group(2).lower()], int(m.group(3) or 0)) if m.group(2) else (9, 0))
-best = None
-for rel in json.load(open(path)):
-    tag = str(rel.get("tag_name") or "")
-    if rel.get("draft") or not key(tag):
-        continue
-    if want:
-        if tag.lstrip("vV") != want:
-            continue
-    elif channel != "beta" and (re.search(r"\d\s*[-.]?\s*(alpha|beta|pre|rc|a|b)", tag, re.I)):
-        continue
-    assets = {a.get("name"): a.get("browser_download_url") for a in rel.get("assets") or [] if isinstance(a, dict)}
-    zips = [n for n in assets if n and re.fullmatch(r"sluice-[A-Za-z0-9._-]+\.zip", n) and n + ".sha256" in assets]
-    if not zips:
-        continue
-    if best is None or key(tag) > best[0]:
-        best = (key(tag), tag, assets[zips[0]], assets[zips[0] + ".sha256"])
-if best is None:
-    sys.exit(3)
-print(best[1], best[2], best[3])
-PY
-)" || fail "no ${want:+release $want}${want:-$channel release} with a downloadable zip and checksum was found on GitHub."
+    picked="$(pick_release "$tmp/releases.json" "$channel" "$want")" \
+        || fail "no ${want:+release $want}${want:-$channel release} with a downloadable zip and checksum was found on GitHub."
     read -r tag zip_url sum_url <<<"$picked"
     case "$zip_url$sum_url" in *[!A-Za-z0-9._~:/?#@%+=\&-]*) fail "the release's download address looks wrong." ;; esac
     case "$zip_url" in https://*) ;; file://*) [ -n "${SLUICE_RELEASES_URL:-}" ] || fail "the release's download address is not https." ;;
@@ -125,25 +157,12 @@ PY
     fetch "$sum_url" "$tmp/sluice.zip.sha256" || fail "the checksum file could not be downloaded."
     local expected actual
     expected="$(tr -s ' \t' ' ' < "$tmp/sluice.zip.sha256" | cut -d' ' -f1 | tr 'A-F' 'a-f')"
-    actual="$("$py" -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$tmp/sluice.zip")"
+    actual="$(sha256 "$tmp/sluice.zip")"
     [ -n "$expected" ] && [ "$expected" = "$actual" ] || fail "the download does not match its checksum (it may be damaged). Nothing was installed; try again."
     say "Checked: the download matches its checksum."
     fi
 
-    "$py" - "$tmp/sluice.zip" "$tmp/src" <<'PY' || fail "the zip could not be unpacked."
-import os, sys, zipfile
-src, dest = sys.argv[1], os.path.realpath(sys.argv[2])
-with zipfile.ZipFile(src) as z:
-    for member in z.infolist():
-        target = os.path.realpath(os.path.join(dest, member.filename))
-        if not (target == dest or target.startswith(dest + os.sep)):
-            raise SystemExit("unsafe path in the zip: " + member.filename)
-    z.extractall(dest)
-for root, dirs, files in os.walk(dest):
-    for name in files:
-        if name in ("install.sh", "uninstall.sh", "get.sh"):
-            os.chmod(os.path.join(root, name), 0o755)
-PY
+    unpack "$unpacker" "$tmp/sluice.zip" "$tmp/src" || fail "the zip could not be unpacked."
     local here
     here="$(dirname "$(find "$tmp/src" -maxdepth 3 -name install.sh -type f | head -n 1)")"
     [ -f "$here/install.sh" ] || fail "the release has no install.sh."

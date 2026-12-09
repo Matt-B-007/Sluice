@@ -54,43 +54,43 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "$TAG" -m "Sluice ${TAG#v}"
           git push origin "$TAG"
-      # 0.15.0: the audio engine (Sluice's own PipeWire connection) is built here and put in the zip under engine/, so nobody
-      # needs Rust or clang to install Sluice. x86_64 only for now; another CPU builds it from rust/ (install.sh says how).
-      - name: What the audio engine is built with (libpipewire-0.3-dev, clang)
-        run: sudo apt-get update -q && sudo apt-get install -y libpipewire-0.3-dev libspa-0.2-dev clang
+      # 0.15.0-beta.17: Sluice is two Rust programs, built here so nobody needs Rust or Qt's development files to install it:
+      # the window (Qt Quick), built against Ubuntu 24.04's Qt 6.4, the oldest Qt 6 Sluice supports (a program built against
+      # an older Qt 6 runs on every newer one; scripts/check.sh also draws it on a newer Qt), and the command line (no Qt).
+      # x86_64 only for now; another CPU builds them from rust/ (install.sh does it).
+      - name: What Sluice is built with (libpipewire-0.3-dev, clang, Qt 6's development files)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y libpipewire-0.3-dev libspa-0.2-dev clang qt6-base-dev qt6-base-dev-tools qt6-declarative-dev \
+            qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-window \
+            qml6-module-qtquick-templates qml6-module-qtqml-workerscript qml6-module-qt-labs-platform
       - name: Install the pinned Rust toolchain (rust/sluice_dsp/rust-toolchain.toml)
         run: |
           version="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust/sluice_dsp/rust-toolchain.toml)"
           rustup toolchain install "$version" --profile minimal
-      - name: Build the audio engine (x86_64)
+      - name: Build the window and the command line (x86_64); check their versions and that the window draws every part
         run: |
-          . scripts/tool-versions
-          pip install "maturin==$MATURIN_VERSION"
-          (cd rust/sluice_dsp && maturin build --release --compatibility linux -o "$GITHUB_WORKSPACE/engine")
-          ls engine/sluice_dsp-*-linux_x86_64.whl
-          # the engine must say the version this Sluice expects (sluice/engine_install.py), or the release stops here
-          python - <<'PY'
-          import glob, re
-          from pathlib import Path
-          wanted = re.search(r'ENGINE_VERSION = "([^"]+)"', Path("sluice/engine_install.py").read_text()).group(1)
-          (wheel,) = glob.glob("engine/sluice_dsp-*.whl")
-          assert Path(wheel).name.split("-")[1] == wanted, (wheel, wanted)
-          PY
+          (cd rust/sluice_app && QMAKE=/usr/bin/qmake6 cargo build --release --locked)
+          (cd rust/sluice_cli && cargo build --release --locked)
+          mkdir -p winbin
+          strip -o winbin/sluice-window rust/sluice_app/target/release/sluice-window
+          strip -o winbin/sluice-cli rust/sluice_cli/target/release/sluice-cli
+          # each must say the release's version (they read sluice/__init__.py when built)
+          winbin/sluice-window --version | grep -q "(Sluice ${TAG#v})"
+          [ "$(winbin/sluice-cli --version)" = "sluice ${TAG#v}" ]
+          bash tools/test-window.sh winbin/sluice-window
       - name: Build
         run: |
-          pip install build
-          python -m build
           mkdir -p out
           git archive --prefix=sluice/ -o "out/sluice-${TAG}.zip" HEAD
-          # 0.15.0: the engine built above goes in as sluice/engine/<wheel>
-          mkdir -p stage/sluice
-          cp -r engine stage/sluice/
-          (cd stage && zip -qr "../out/sluice-${TAG}.zip" sluice/engine)
+          # the two programs built above go in as sluice/bin/sluice-window and sluice/bin/sluice-cli
+          mkdir -p stage/sluice/bin
+          cp winbin/sluice-window winbin/sluice-cli stage/sluice/bin/
+          (cd stage && zip -qr "../out/sluice-${TAG}.zip" sluice/bin/sluice-window sluice/bin/sluice-cli)
           # The in-app updater downloads this file next to the zip and refuses a zip that does not match it.
           (cd out && sha256sum "sluice-${TAG}.zip" > "sluice-${TAG}.zip.sha256")
           # 0.13.1: one list of every file's checksum (the House Standard's SHA256SUMS); both lists are signed below
           (cd out && sha256sum "sluice-${TAG}.zip") > out/SHA256SUMS
-          (cd dist && sha256sum -- *) >> out/SHA256SUMS
       - name: Install minisign
         run: sudo apt-get update -q && sudo apt-get install -y minisign
       - name: Sign SHA256SUMS and the zip's checksum file with minisign
@@ -122,12 +122,10 @@ jobs:
               exit 1
             fi
           done
-          # the app carries the same two keys
-          python - <<'PY'
-          from sluice import signing
-          assert signing.PUBLIC_KEYS == {"primary": "RWQcs3jtP2jTiAMafwQX8UwciSjOH4o9tQcCVvYl2NkdnOeVupKPlhvC",
-                                         "backup": "RWRObC9qlP598z1kmTFw7W+TKYKk3w2/63qWyRWkvRSkqGwGEgjmOlGe"}, "keys differ"
-          PY
+          # Sluice itself accepts them (its updater refuses anything else): the command line built above checks both
+          for file in out/SHA256SUMS "out/sluice-${TAG}.zip.sha256"; do
+            winbin/sluice-cli --verify-signature "$file" "$file.minisig"
+          done
       - name: Attest where the files came from (GitHub build provenance; public repositories only)
         if: ${{ !github.event.repository.private }}
         continue-on-error: true
@@ -135,8 +133,8 @@ jobs:
         with:
           subject-path: |
             out/*.zip
-            dist/*
-            engine/*.whl
+            winbin/sluice-window
+            winbin/sluice-cli
       - name: Release notes from the changelog
         run: |
           v="${TAG#v}"
@@ -160,7 +158,6 @@ jobs:
           draft: true
           prerelease: ${{ steps.notes.outputs.prerelease }}
           files: |
-            dist/*
             out/*.zip
             out/*.sha256
             out/SHA256SUMS

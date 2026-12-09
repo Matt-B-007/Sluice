@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Measure my room, Measure my room's echo, Check my voice level (0.15.0-beta.17; ui_room in the Python window): what to
+// do, then listening (a bar fills), then what was found, with a button to use it.
+import QtQuick
+import Sluice
+
+SluiceDialog {
+    id: root
+    property var mixer: null
+    property var effects: []
+    property string kind: "room"           // "room", "echo" or "voice"
+    property var channel: null
+    property string step: "intro"          // "intro", "listening", "result", "message"
+    property var found: ({})
+    property real progress: 0
+    property string text: ""
+    dialogWidth: Math.min(560, parent ? parent.width - 60 : 560)
+    title: (kind === "echo" ? "Measure my room's echo" : kind === "voice" ? "Check my voice level" : "Measure my room")
+           + (channel ? " — " + channel.label : "")
+
+    function begin(k, ch) { kind = k; channel = ch; step = "intro"; found = ({}); text = introText(); open() }
+    function effect(type) { for (var i = 0; i < effects.length; i++) if (effects[i].type === type) return effects[i]; return null }
+    function param(e, key, dflt) { return e && e.params && e.params[key] !== undefined ? e.params[key] : dflt }
+
+    function introText() {
+        if (kind === "echo")
+            return "Press Start, wait a moment, then clap your hands once, sharply, close to the microphone, and stay quiet " +
+                   "until the bar is full (4 seconds). Sluice measures how long the echo takes to die away.\n\n" +
+                   "Turn the fan or air conditioner off if you can: the quieter the room, the better the measurement. In a " +
+                   "loud room it will tell you if the clap was not clear enough."
+        if (kind === "voice")
+            return "Press Start, then talk in your normal voice, as if you were on a call, for 6 seconds. Read something out " +
+                   "loud if you like.\n\nSluice measures how loud your voice is at the microphone, before any effect, and " +
+                   "tells you how much to raise or lower the level. Too quiet a voice leaves the Compressor and Limiter " +
+                   "with nothing to do, and the noise is relatively louder."
+        return "Leave your usual background noise on (the fan, the air conditioner, the TV) and stay quiet, with no talking, " +
+               "while Sluice listens to this microphone for 5 seconds.\n\nIt then sets the Noise Gate threshold just above " +
+               "that noise, so the room is quieted between your words. The Noise Reducer also starts from this noise, if " +
+               "it is on this channel."
+    }
+    function listeningText() {
+        return kind === "echo" ? "Listening… clap once, then stay quiet." : kind === "voice" ? "Listening… please keep talking."
+                                                                            : "Listening… please stay quiet."
+    }
+    function question(r) {
+        if (kind === "echo") return "\nRoom echo time is now " + Number(param(effect("echo_reducer"), "reverb_time", 0.6)).toFixed(1) +
+                                    " s. Set it to " + r.value.toFixed(1) + " s?"
+        if (kind === "voice") return "\n" + (r.value > 0 ? "Add " : "Take off ") + Math.abs(r.value).toFixed(0) +
+                                     " dB now, using the Gain effect on this channel?"
+        return "\nThe threshold is now " + Number(param(effect("noise_gate"), "threshold_db", -40)).toFixed(1) + " dB. Set it to " +
+               r.value.toFixed(1) + " dB?"
+    }
+    function useLabel(r) {
+        if (r.quiet_fallback) return "Use the quiet-room setting (" + r.value.toFixed(0) + " dB)"
+        if (kind === "echo") return "Use " + r.value.toFixed(1) + " s"
+        if (kind === "voice") return (r.value > 0 ? "Add " : "Take off ") + Math.abs(r.value).toFixed(0) + " dB"
+        return "Use " + r.value.toFixed(1) + " dB"
+    }
+
+    function start() {
+        var why = mixer ? mixer.measure_start(kind, channel ? channel.id : "") : "Sluice is not ready."
+        if (why) { step = "message"; text = why; return }
+        step = "listening"; progress = 0; text = listeningText()
+        poll.start()
+    }
+    function stop() { if (step === "listening" && mixer) mixer.measure_cancel(); poll.stop() }
+    onClosed: stop()
+
+    Timer {
+        id: poll
+        interval: 50; repeat: true
+        onTriggered: {
+            var s = JSON.parse(root.mixer.measure_state() || "{}")
+            if (s.state === "listening") { root.progress = s.progress || 0; return }
+            stop()
+            if (s.state !== "done") { root.step = "message"; root.text = "The measurement stopped. Please try again."; return }
+            root.found = s.result || ({})
+            root.text = root.found.message + (root.found.usable ? "\n" + root.question(root.found) : "")
+            root.step = (root.found.usable || root.found.quiet_fallback) ? "result" : "message"
+        }
+    }
+
+    Text {
+        width: root.availableWidth
+        text: root.text
+        wrapMode: Text.WordWrap
+        color: Theme.text2
+        font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
+    }
+    Rectangle {   // the bar, while listening
+        visible: root.step === "listening"
+        width: root.availableWidth; height: 8
+        radius: Theme.clean ? 4 : 0
+        color: Theme.segOff
+        Rectangle { width: parent.width * root.progress; height: parent.height; radius: parent.radius; color: Theme.listen }
+        Accessible.role: Accessible.ProgressBar
+        Accessible.name: "Listening, " + Math.round(root.progress * 100) + "%"
+    }
+    buttons: [
+        HudButton {
+            visible: root.step === "intro" || root.step === "message" || (root.step === "result" && !!root.found.quiet_fallback)
+            text: root.step === "intro" ? "Start listening" : "Try again"
+            tone: root.step === "intro" ? Theme.listen : Theme.text
+            onClicked: root.start()
+        },
+        HudButton {
+            visible: root.step === "result"
+            text: root.step === "result" ? root.useLabel(root.found) : ""
+            tone: Theme.listen
+            onClicked: { var said = root.mixer.measure_use(); root.close(); if (said) root.used(said) }
+        },
+        HudButton {
+            text: root.step === "listening" ? "Stop" : root.step === "result" ? "Not now" : root.step === "intro" ? "Cancel" : "Close"
+            onClicked: root.close()
+        }
+    ]
+    signal used(string message)
+}

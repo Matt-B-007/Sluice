@@ -25,8 +25,8 @@ A Rust engine change also raises its own version in `rust/sluice_dsp/Cargo.toml`
 bash scripts/check.sh
 ```
 
-It runs exactly what GitHub runs, in the same order: shell scripts, Python, the version files, the Rust engine and the
-tests with and without the Rust engine. It lists any missing tool with the command that installs it (exit code 3).
+It runs exactly what GitHub runs, in the same order: shell scripts, the bridge's and tools' Python, the version files,
+the three Rust crates (the engine, the command line, the window, drawn in every look) and the script tests. It lists any missing tool with the command that installs it (exit code 3).
 Nothing is released unless it ends with *All checks passed* (exit code 0).
 
 ## 3. Build the zip

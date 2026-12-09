@@ -60,29 +60,28 @@ The On Air panel (the On Air button in the top bar, Ctrl+Shift+O, or a middle-cl
 ![On Air panel](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.15.0-beta.15
-- **Sluice's inner workings now run in Rust**, in a service inside Sluice (not a second program): reading and saving your
-  settings, the control socket, which app goes where and when to leave one alone, update checks and their signatures, the
-  bug report's clean-up, controllers (MIDI) and the OBS connection's messages. The window is the same.
-- **The control socket answers only you**: the system is asked who is calling, and anyone else is hung up on.
-- **Nothing to set up**: the update puts in the new audio engine (0.17.0) by itself. Until it is in, and on any computer
-  where it cannot be, Sluice runs exactly as in beta.14. Going back to beta.14 works as before.
-- **The bug report** says which parts run in the service, and puts this version's CPU, memory and start-up next to the
-  version before's (once each has had a session of a few minutes).
+## What's new in 0.15.0-beta.17
+- **Rust only**: Sluice is two Rust programs, the window and a new command-line program; installing it needs no Python.
+  The command line works even where the window cannot start, and then says what to install.
+- **In Help**: *Check my setup*, *Start Sluice when I log in*, *Add Sluice to the applications menu* and *Uninstall Sluice*.
+- **Everything the Python window had is in the Rust window**: the buffer, smoothness, accent colours and your own
+  background picture; export, import and restore settings; *Measure my room*, its echo and *Check my voice level*;
+  *Set up your apps* (OBS and voice apps set themselves up again); *Skip this version*; *Hear my stream* and the rest of
+  the Help menu, and the Console look's sixteen dial readouts.
+- **Installed before beta.17?** It updates as before; a few lines of Python stay only to hand over to the new programs.
 
-### In beta.14
-- **The window no longer flickers when OBS closes**, and uses less CPU with the window open (the voice chain is drawn only
-  when its levels change).
-- **No white circle on a dial after a click**: the keyboard's focus mark shows only for the keyboard.
-- **The bug report** says when the engine was last put in and how, and counts what Sluice is holding.
+### In beta.16
+- **A new window, in Rust** (Qt Quick), with the tray, desktop widgets, `sluice ctl`, MIDI, OBS, the bug report and
+  signed updates, and **a new look in both looks**: dials with depth, silver touches, rendered Glass backgrounds, the voice
+  chain's IN/OUT bar, and a new logo.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 
 ## Status: please read
 
 Sluice is in beta, on its way to 1.0 ([what is left](docs/ROAD-TO-1.0.md)). The mixing engine, effects, routing, the PipeWire
-connection and the interface are covered by about 1,280 automated tests, run on Python 3.10 to 3.14, and both looks are
-checked at three window sizes. Day to day it is used on CachyOS with KDE on Wayland (PipeWire 1.6, WirePlumber 0.5).
+connection and the interface are covered by automated tests (Rust tests, script tests, and runs against a real PipeWire),
+and every part of the window is drawn in both looks on every change. Day to day it is used on CachyOS with KDE on Wayland (PipeWire 1.6, WirePlumber 0.5).
 **Not yet confirmed elsewhere**: other distributions, GNOME, X11, controllers, and recording devices on channels other than
 Mic. If you can try one of those, [docs/TESTING.md](docs/TESTING.md) says how. If something does not work, use
 **Help (?) › Report a problem** (or `sluice --report`) and send the file: see *Logs and bug reports* below.
@@ -91,10 +90,10 @@ Settings › Updates › Go back returns to the version before in one click.
 ## Install
 
 Sluice needs a Linux desktop that runs **PipeWire** with **WirePlumber** (and pipewire-pulse, which most apps use) and
-Python 3.10 or newer. Most current distributions qualify. It does **not** work on systems that still use plain PulseAudio
-(Sluice says so), or on Alpine and other musl-based systems (the Python audio packages have no wheels for them). The release
-zip carries Sluice's audio engine ready-built for x86_64; on another CPU, `install.sh` builds it, which needs Rust, clang and
-PipeWire's development files (it says which packages).
+**Qt 6's Qt Quick**. Most current distributions qualify. It does **not** work on systems that still use plain PulseAudio
+(Sluice says so). The release zip carries Sluice's two programs ready-built for x86_64, for Arch, Fedora 40+, Ubuntu
+24.04+, Debian 13 and newer (glibc 2.39 or later); on another CPU or an older system, `install.sh` builds them, which needs
+Rust, clang and PipeWire's and Qt 6's development files (it says which packages).
 
 ### On Arch, CachyOS, EndeavourOS or Manjaro: from the AUR
 
@@ -102,10 +101,10 @@ PipeWire's development files (it says which packages).
 yay -S sluice        # or: paru -S sluice
 ```
 
-The package builds Sluice's audio engine on your computer, puts Sluice in your applications menu and installs what it
+The package builds Sluice's two programs on your computer, puts Sluice in your applications menu and installs what it
 needs from Arch's own repositories. It is updated with the rest of your system (`yay -Syu`); Sluice's own updater says so
 and leaves it to your package manager. (Settings stay in `~/.config/sluice` either way. If you used `install.sh` before,
-uninstall that copy first (*Settings › Help & about › Uninstall*), so there is one Sluice.)
+uninstall that copy first (**Help (?) › Uninstall Sluice**), so there is one Sluice.)
 
 ### The easiest way on any distribution: one command
 
@@ -137,68 +136,59 @@ unzip sluice-v0.12.2.zip && cd sluice
 ```
 
 `install.sh` never removes packages and never uses root except for the one package
-command you approve. It installs Sluice into its own folder, `~/.local/share/sluice/program` (with its own Python
-environment and Sluice's audio engine), adds Sluice to your applications menu and writes the `sluice`
+command you approve. It installs Sluice into its own folder, `~/.local/share/sluice/program` (the release's ready-made
+programs, or, from a git clone, programs it builds there), adds Sluice to your applications menu and writes the `sluice`
 command in `~/.local/bin`. **Nothing it needs stays in the folder you downloaded**: at the end it offers to delete that
 folder (it asks first, and never offers for a git clone), and the zip can go too. From then on everything is done
-in the app: updates, going back a version, putting the engine in again and uninstalling.
+in the app: updates, going back a version and uninstalling.
 
 Options: `--yes` skips the questions (and keeps the download folder), `--no-system` if you installed the packages yourself,
 `--no-desktop` leaves the applications menu alone, `--in-place` installs in the folder itself (for working on Sluice's code).
 
-**Installed before 0.12.0?** Sluice then runs from the folder you downloaded. *Settings › Updates › Move* moves it to its
-own folder and deletes that one (your settings stay), restarting by itself; Sluice mentions this once.
+**Installed before 0.12.0?** Sluice then runs from the folder you downloaded: run `install.sh` from a new release zip,
+which puts it in its own folder (your settings stay), then delete the old folder.
 
 ### Supported distributions
 
 | Family | System packages |
 |---|---|
-| Arch, CachyOS, Manjaro, EndeavourOS | `sudo pacman -S --needed python pipewire pipewire-pulse wireplumber xcb-util-cursor` |
-| Debian, Ubuntu (22.04+), Linux Mint, Pop!_OS | `sudo apt install python3 python3-pip python3-venv pipewire pipewire-pulse wireplumber libxcb-cursor0 libgl1 libegl1 libxkbcommon-x11-0 libfontconfig1` |
-| Fedora, Nobara | `sudo dnf install python3 python3-pip pipewire pipewire-pulseaudio wireplumber xcb-util-cursor mesa-libGL mesa-libEGL libxkbcommon-x11 fontconfig` |
-| openSUSE | `sudo zypper install python3 python3-pip pipewire pipewire-pulseaudio wireplumber libxcb-cursor0 libGL1 libEGL1 libxkbcommon-x11-0 fontconfig` |
+| Arch, CachyOS, Manjaro, EndeavourOS | `sudo pacman -S --needed pipewire pipewire-pulse wireplumber libpulse xcb-util-cursor qt6-declarative qt6-base` |
+| Debian, Ubuntu (24.04+), Linux Mint, Pop!_OS | `sudo apt install pipewire pipewire-pulse wireplumber pulseaudio-utils libxcb-cursor0 libgl1 libegl1 libxkbcommon-x11-0 libfontconfig1 qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtqml-workerscript qml6-module-qt-labs-platform libqt6widgets6` |
+| Fedora, Nobara | `sudo dnf install pipewire pipewire-pulseaudio wireplumber pulseaudio-utils xcb-util-cursor mesa-libGL mesa-libEGL libxkbcommon-x11 fontconfig qt6-qtdeclarative qt6-qtbase-gui` |
+| openSUSE | `sudo zypper install pipewire pipewire-pulseaudio wireplumber pulseaudio-utils libxcb-cursor0 libGL1 libEGL1 libxkbcommon-x11-0 fontconfig qt6-declarative-imports libQt6Widgets6` |
 
 Only the Arch family has been run for real. The others use each distribution's documented package names and are
-covered by unit tests, but if one is wrong for your release, tell me with `sluice --report`.
+covered by the script tests, but if one is wrong for your release, tell me with `sluice --report`.
 `sluice --diagnose` prints the right command for *your* distribution next to anything that is missing.
 
 #### The setup check
 
-*Settings › Audio › What Sluice needs* lists everything Sluice uses from your system: what each part is for, whether Sluice
-needs it or can do without it, whether it is here (and why not), and the command that installs it on your distribution, with
-a **Copy** button. Sluice never installs anything itself. If a part Sluice needs is missing when it starts, the window shows
-**Before Sluice can start** with the same commands and a **Check again** button (and a link to try the demo meanwhile).
-`sluice --diagnose`, the bug report and `install.sh` read the same list.
+`sluice --diagnose` (or **Help (?) › Check my setup**) lists everything Sluice uses from your system: whether each part is
+here, and the command that installs it on your distribution. Sluice never installs anything itself. When the window
+cannot start because Qt Quick is missing, `sluice` prints the command that installs it (and shows it as a notification).
+The bug report and `install.sh` run the same check.
 
 | Part | Needed? | What for |
 |---|---|---|
-| Sluice's audio engine | needed | its own connection to PipeWire: the devices, the links and the sound (it comes with Sluice) |
-| PipeWire | needed | the sound system Sluice works inside |
+| Qt 6's Qt Quick | needed | the window |
+| PipeWire | needed | the sound system Sluice works inside (Sluice's audio engine is part of Sluice) |
 | WirePlumber | needed | PipeWire's helper that connects apps to devices |
+| pipewire-pulse | needed | how your apps reach PipeWire |
 | KDE layer-shell (LayerShellQt) | optional, Plasma on Wayland | desktop widgets and the On Air panel that place themselves and stay on top |
 | kwriteconfig6 (KConfig) | optional, Plasma | the KWin rule that keeps widgets on top without layer-shell |
 | a system tray | optional | keeping Sluice in the tray when its window is closed |
 
-#### Other distributions
+#### Other distributions, or building it yourself
 
-You need: PipeWire with WirePlumber (and pipewire-pulse for your apps) running as your user, `python3-venv`, and the Qt
-xcb helper library (`libxcb-cursor`). Then, in the unpacked folder:
-
-```bash
-python3 -m venv .venv && .venv/bin/pip install -e . && .venv/bin/python -m sluice.engine_install && .venv/bin/sluice --diagnose
-```
-
-#### Arch: the manual way
+You need PipeWire with WirePlumber (and pipewire-pulse for your apps) running as your user and Qt 6's Qt Quick; to build
+the programs: Rust, clang, and PipeWire's and Qt 6's development files. Then, in the unpacked folder (or a git clone):
 
 ```bash
-sudo pacman -S --needed python pipewire pipewire-pulse wireplumber xcb-util-cursor
-python -m venv .venv && source .venv/bin/activate && pip install -e . && python -m sluice.engine_install
-sluice --diagnose && sluice --demo && sluice
+./install.sh --no-system     # builds bin/sluice-window and bin/sluice-cli when the folder has no ready-made ones
+sluice --diagnose
 ```
 
-- The Python packages (PySide6, numpy) have wheels for recent Python versions on x86_64;
-  a brand-new Python can lag (check with `python --version` if `pip install` complains).
-- `pipewire-jack` and `libpulse` are no longer needed by Sluice (0.15.0); keep them if other programs use them.
+- `pipewire-jack` is not needed by Sluice (0.15.0); keep it if other programs use it.
 
 ## Microphones
 
@@ -388,7 +378,7 @@ To watch what it is doing while you test: `tail -f ~/.local/state/sluice/sluice.
   left behind by 0.14 and by the old name (pwmix).
 - **Audio still odd?** `systemctl --user restart pipewire pipewire-pulse wireplumber` resets PipeWire's running
   state (all audio is interrupted for a moment; none of your files are touched).
-- **Uninstall:** *Settings › Help & about › Uninstall* or `./uninstall.sh` (see *Uninstalling* below). It removes everything Sluice put on your computer and tells you when nothing is left.
+- **Uninstall:** **Help (?) › Uninstall Sluice** or `./uninstall.sh` (see *Uninstalling* below). It removes everything Sluice put on your computer and tells you when nothing is left.
 
 ## The menus
 
@@ -410,16 +400,16 @@ takes effect the next time Sluice starts; quitting does not overwrite the import
 
 ## Uninstalling
 
-*Settings › Help & about › Uninstall* (or `sluice --uninstall`, or `./uninstall.sh`) opens one window that lists exactly
-what it will remove: the launcher and apps-menu entry, autostart, the `sluice` command, anything Sluice still had changed
-(your default devices, PipeWire's buffer, WirePlumber's memory are put back), and the
-install folder (`~/.local/share/sluice`). **Your settings and logs are kept** unless you tick *Also delete my settings and
-logs*. *Also clear download caches* (pip and cargo) is off by default, because other programs share them. If the install folder
-is a git clone, Sluice asks whether to delete the `.git` folder too. Sluice closes, removes itself a moment later, checks that
-nothing was missed and says so in a notification. What stays: system packages you installed (PipeWire, WirePlumber),
-shared caches, and files Sluice did not create.
-From a terminal, in the install folder: `./uninstall.sh [--keep-settings] [--clear-caches] [--remove-git-folder] [--dry-run] [--yes]`
-(`--dry-run` only lists, `--yes` does not ask).
+**Help (?) › Uninstall Sluice** lists exactly what it will remove: the applications-menu entry and its icons, the
+start-at-login entry, the `sluice` command (only the one Sluice's installer wrote), your settings and logs, the lock and
+socket files, and the install folder (`~/.local/share/sluice/program`); anything Sluice still had changed (your default
+devices, PipeWire's buffer, WirePlumber's memory) is put back. Tick *Keep my settings...* to keep your settings and logs.
+Sluice closes, removes itself a moment later and checks that nothing was missed (`~/.local/state/sluice/uninstall.log`
+says what it did, when you kept your logs). If the install folder is a git clone it stays, unless you remove it from a
+terminal with `--remove-git-folder`. What stays: system packages you installed (PipeWire, WirePlumber, Qt), shared
+caches, and files Sluice did not create.
+From a terminal: `sluice --uninstall [--keep-settings] [--clear-caches] [--remove-git-folder] [--dry-run] [--yes]`, or
+`./uninstall.sh` with the same options (`--dry-run` only lists, `--yes` does not ask).
 
 ## Desktop widgets
 
@@ -484,7 +474,8 @@ lowering what you hear, and it is easy to forget it is there.
 
 ## Check my voice level
 
-On the Noise Gate and Compressor pages, **Check my voice level...** listens while you talk normally for a few seconds and
+On the Noise Gate and
+Compressor pages, **Check my voice level...** listens while you talk normally for a few seconds and
 tells you whether to raise or lower the microphone, keeping peaks under -3 dB. It can apply the change with the channel's
 Gain effect. A Compressor whose threshold is above your voice shows "not doing anything right now" under its controls.
 
@@ -500,8 +491,7 @@ except that request. For a different release feed, set `SLUICE_UPDATE_URL`.
 unpacks it into a `.update` folder inside the Sluice folder, starts the new code once to see that it loads, and then
 asks you to restart. *Later* installs it the next time you close Sluice; Sluice never swaps its own files while it runs.
 The old files are kept in `.previous`, and **Settings › Updates › Go back to the previous version** (or `sluice --rollback`) restores
-them. Your settings and `.venv` are not touched; if the new version needs another Python package, it is installed first,
-and nothing changes if that fails. The checksum catches a damaged or cut-off download; it cannot catch a release that was
+them. Your settings are not touched. The checksum catches a damaged or cut-off download; it cannot catch a release that was
 tampered with on GitHub itself. A copy that is a git checkout (update it with `git pull`) or sits in a folder Sluice
 cannot write to is never changed by the updater, and versions before 0.9.1 cannot update themselves: install 0.9.1 from the
 zip once.
@@ -527,8 +517,6 @@ hear it. To silence an app in the mix instead, keep it on its channel and mute t
 | File | Contents |
 |---|---|
 | `~/.local/state/sluice/sluice.log` | startup, devices found, connections made, apps moved, warnings and errors. Rotates at 512 KB and keeps 3 old copies. |
-| `~/.local/state/sluice/crash.log` | a Python traceback if Sluice itself crashes natively. Each run adds a dated line, so a trace belongs to the session above it. |
-| `~/.local/state/sluice/running` | exists while Sluice runs; if it is still there at the next start, the last run did not end normally and Sluice logs a warning |
 
 Normal runs log the important events. `sluice --debug` also logs every connection and command, and prints them in
 the terminal: use it when something does not connect. Nothing is ever logged from the audio thread.
@@ -583,7 +571,7 @@ and bug reports where you save them.
 Everything on the mixer can be driven from outside while Sluice is running.
 
 **Any button or script: `sluice ctl`.** Give each Stream Deck button a command to run. Use the full path to the
-program (`~/.local/share/sluice/program/.venv/bin/sluice`, or `~/.local/bin/sluice`), because a Stream Deck app may not
+program (`~/.local/share/sluice/program/bin/sluice`, or `~/.local/bin/sluice`), because a Stream Deck app may not
 search your `PATH`:
 
 ```bash
@@ -656,18 +644,17 @@ Built-in effects always run in this order, which is the usual order for a voice,
 9. **Limiter** (ceiling -2 dB): catches the occasional shout. Nothing gets past the ceiling, and it adds no gain of its
    own. Each mix's own limiter sits at -1 dB, so a voice that was limited here is not limited a second time.
 
-The gate, the compressor and the limiter are one Python implementation used with or without the Rust engine (0.12.0), so
-they sound the same either way.
+The gate, the compressor and the limiter run in Sluice's audio engine (Rust), as every effect does.
 
 **These defaults are built for a noisy, echoing room** (an air conditioner or fan, a TV, road noise, bare walls), not a
-studio. They were compared against the older defaults on a simulated room (`python tools/tune_room.py` repeats the
-test): the old gate, at -45 dB, never closed in a room that noisy, while the new one quiets the noise between words
+studio. They were compared against the older defaults on a simulated room (with a tuning tool of the Python versions): the
+old gate, at -45 dB, never closed in a room that noisy, while the new one quiets the noise between words
 by about 15 dB in a typical room and more with a quiet mic (but hardly at all in a very noisy room or with a hot mic: see *Measure my room* below). Two honest limits:
 
 - **Software cannot fully remove noise or echo that happens while you are talking.** The gate quiets the room
   *between* words. The Echo Reducer and Noise Reducer work while you talk, but only modestly: on simulated noisy,
-  echoing rooms the pair made the voice cleaner by about 0.5 to 3.5 dB (`python tools/tune_reducers.py` repeats the test, with
-  computer-made speech, so judge by ear as well), most for a fan, air conditioner or road noise and least for a TV, which
+  echoing rooms the pair made the voice cleaner by about 0.5 to 3.5 dB (measured with computer-made speech by a tool of the
+  Python versions, so judge by ear as well), most for a fan, air conditioner or road noise and least for a TV, which
   is speech like you. Together they add 16 ms of delay and use about 3% of one CPU core while sound is going
   through. If your voice sounds thin or watery, lower their *Reduction*. Moving the mic closer to your mouth is still
   the best fix there is, and it works better than any setting.
@@ -705,7 +692,7 @@ If the microphone itself stays quiet while the window is open, Sluice offers *Ch
 **Measure my room.** (When you accept the result, the Noise Reducer on the same channel also starts from the noise it heard, and the matching *Room* choice is selected.) Select *Noise Gate* in the Effects window and press **Measure my room...**. Leave your usual
 background noise on (the fan, the air conditioner, the TV), stay quiet for 5 seconds, and Sluice listens to the
 microphone, looks at how loud the room's noise gets, and offers a threshold just above it (4 dB over the loud end of the
-noise). In the six simulated rooms (`python tools/tune_room.py` repeats it) the threshold it set cut steady noise by
+noise). In the six simulated rooms (measured with a tool of the Python versions) the threshold it set cut steady noise by
 17 to 18 dB in five of them, 12 dB in the one so loud that a gate can only do part of the job, and never touched quiet
 speech. You choose whether to use it, and double-clicking the slider puts the default back. It tells you plainly when:
 
@@ -834,7 +821,7 @@ Sluice is built to sit quietly behind a game. Measured with the demo mixer (`too
 callback uses about 7% of its time budget with every channel playing (the Mic channel's full voice chain, with the two
 reducers, is most of that) and about 1.5% when everything is silent, the
 window uses roughly 1% of one core while visible and about 0.1% hidden, and the whole program takes about 110 MB of
-memory, most of it Qt, numpy and the effects engine. Meters stop redrawing when the window is minimised or hidden, a
+memory, most of it Qt and the effects engine (measured with the Python window). Meters stop redrawing when the window is minimised or hidden, a
 channel with no sound for 6 seconds stops running its effects, and the controller reader sleeps unless a controller is
 plugged in.
 What you can tune: the buffer in *Settings › Audio* (larger = lighter on the CPU, a little more delay; 512 is the default, 1024
@@ -844,8 +831,9 @@ change, which Sluice hears on its own connection (0.15.0: no helper programs run
 
 ## Development
 
-`pip install -e ".[dev]"`, then `pytest` (no audio server needed). How the code is laid out, how to run it in demo mode and how to publish a
-release are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md); the audio engine is in [docs/RUST.md](docs/RUST.md).
+`bash scripts/check.sh` runs every check: the Rust code (the engine, the window and the command line), the window drawn
+in every look, and the script tests. How the code is laid out, how to build it and how to publish a release are in
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md); the audio engine is in [docs/RUST.md](docs/RUST.md).
 `bash scripts/check.sh pipewire` runs Sluice against a private PipeWire it starts (never your desktop's).
 
 ## Roadmap

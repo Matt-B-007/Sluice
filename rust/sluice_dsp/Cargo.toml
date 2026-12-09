@@ -8,11 +8,10 @@ publish = false
 
 [lib]
 name = "sluice_dsp"
-crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-pyo3 = { version = "0.30", features = ["extension-module", "abi3-py310"] }
-numpy = "0.30"
+# the arrays the reducers work on
+ndarray = "0.17"
 realfft = "3.5"
 rustfft = "6.4"
 pipewire = "0.9"
