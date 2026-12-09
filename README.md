@@ -60,7 +60,11 @@ The On Air panel (the On Air button in the top bar, Ctrl+Shift+O, or a middle-cl
 ![On Air panel](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.15.0-beta.17
+## What's new in 0.15.0-beta.18
+- **Measure my room** can no longer wait for ever when PipeWire's recorder stops answering.
+- **The checks** can no longer hang for hours on GitHub: a stuck step now fails in minutes and says where it stopped.
+
+### In beta.17
 - **Rust only**: Sluice is two Rust programs, the window and a new command-line program; installing it needs no Python.
   The command line works even where the window cannot start, and then says what to install.
 - **In Help**: *Check my setup*, *Start Sluice when I log in*, *Add Sluice to the applications menu* and *Uninstall Sluice*.
@@ -69,11 +73,6 @@ The On Air panel (the On Air button in the top bar, Ctrl+Shift+O, or a middle-cl
   *Set up your apps* (OBS and voice apps set themselves up again); *Skip this version*; *Hear my stream* and the rest of
   the Help menu, and the Console look's sixteen dial readouts.
 - **Installed before beta.17?** It updates as before; a few lines of Python stay only to hand over to the new programs.
-
-### In beta.16
-- **A new window, in Rust** (Qt Quick), with the tray, desktop widgets, `sluice ctl`, MIDI, OBS, the bug report and
-  signed updates, and **a new look in both looks**: dials with depth, silver touches, rendered Glass backgrounds, the voice
-  chain's IN/OUT bar, and a new logo.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 

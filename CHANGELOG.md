@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.15.0-beta.18
+Fixes for beta.17; nothing else changes.
+- Measure my room could wait for ever if the recorder (pw-record) stopped answering, or filled a pipe nobody read with
+  its warnings: it now gives the recorder five seconds to finish and keeps its messages in a file.
+- Tests: the PipeWire tests could hang (one GitHub run waited 77 minutes). Every PipeWire command and `sluice ctl` in
+  them now has a time limit, each test has five minutes in all, and they say which step they are on, so a hang fails
+  in minutes and shows where. The window test tells the window to quit when it is done instead of waiting for a
+  32-second clock a slow machine could beat, and reads `sluice ctl`'s whole answer before searching it (`grep -q`
+  stopped reading early and cut it off). What they check is unchanged.
+
 ## 0.15.0-beta.17
 **Rust only.** Sluice is now two Rust programs and nothing else: the window (bin/sluice-window, Qt Quick) and a new
 command-line program (bin/sluice-cli) for everything besides the window. The Python window, its helpers, its tests and

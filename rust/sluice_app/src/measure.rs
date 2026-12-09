@@ -9,7 +9,6 @@
 //! * the echo: one clap, then how fast its echo dies away (backward integration, fitted between 5 and 20 dB down);
 //! * the voice: how loud your talking is, against -20 dB with the peaks under -3 dB.
 
-use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -461,11 +460,17 @@ pub fn record(
     if let Some(source) = source.filter(|s| !s.is_empty()) {
         command.args(["--target", source]);
     }
+    // pw-record's messages go to a file, not a pipe: a pipe nobody reads while it records fills up after 64 KiB of
+    // warnings (a slow machine), and pw-record would then wait for ever
+    let messages = file.with_extension("log");
+    let stderr = std::fs::File::create(&messages)
+        .map(std::process::Stdio::from)
+        .unwrap_or_else(|_| std::process::Stdio::null());
     command
         .arg(&file)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped());
+        .stderr(stderr);
     let mut child = command
         .spawn()
         .map_err(|e| format!("pw-record could not be started ({e}); it comes with PipeWire"))?;
@@ -475,11 +480,9 @@ pub fn record(
             break;
         }
         if let Ok(Some(status)) = child.try_wait() {
-            let mut why = String::new();
-            if let Some(mut err) = child.stderr.take() {
-                let _ = err.read_to_string(&mut why);
-            }
+            let why = std::fs::read_to_string(&messages).unwrap_or_default();
             let _ = std::fs::remove_file(&file);
+            let _ = std::fs::remove_file(&messages);
             return Err(format!(
                 "the recording stopped by itself ({status}): {}",
                 why.trim()
@@ -490,7 +493,17 @@ pub fn record(
     unsafe {
         libc::kill(child.id() as libc::pid_t, libc::SIGINT); // pw-record finishes the file on Ctrl+C
     }
-    let _ = child.wait();
+    // it finishes the file within a moment; one that does not answer is stopped after five seconds rather than waited for
+    let asked = Instant::now();
+    while matches!(child.try_wait(), Ok(None)) {
+        if asked.elapsed() > Duration::from_secs(5) {
+            let _ = child.kill();
+            let _ = child.wait();
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = std::fs::remove_file(&messages);
     let bytes = std::fs::read(&file).map_err(|e| format!("the recording could not be read ({e})"));
     let _ = std::fs::remove_file(&file);
     if cancel.load(Ordering::Relaxed) {

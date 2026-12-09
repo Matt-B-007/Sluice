@@ -17,8 +17,12 @@ export XDG_CONFIG_HOME="$XDG_RUNTIME_DIR/config" XDG_STATE_HOME="$XDG_RUNTIME_DI
 trap 'xargs kill <"$XDG_RUNTIME_DIR/pids" 2>/dev/null || true; rm -rf "$XDG_RUNTIME_DIR"' EXIT
 failed=0
 fail() { echo "FAILED: $*"; failed=1; }
+# Every PipeWire tool gets a time limit, as in test-window-pipewire.sh: one that hangs fails the test instead of waiting
+# for hours. (timeout runs the program itself, not these functions.)
+pactl() { timeout 15 pactl "$@"; }
+pw-cli() { timeout 15 pw-cli "$@"; }
 
-report="$("$cli" --diagnose || true)"
+report="$(timeout 60 "$cli" --diagnose || true)"
 for line in "OK   PipeWire: running" "OK   WirePlumber: running" "OK   PipeWire for your apps (pipewire-pulse): running"; do
     grep -qF "$line" <<<"$report" || fail "--diagnose did not say: $line"$'\n'"$report"
 done
@@ -35,13 +39,13 @@ done
 pactl set-default-sink sluice_leftover
 mkdir -p "$XDG_STATE_HOME/sluice"
 printf '{"configured_sink": "%s"}\n' "$before" > "$XDG_STATE_HOME/sluice/pipewire-defaults.json"
-out="$("$cli" --cleanup)" || fail "--cleanup failed: $out"
+out="$(timeout 60 "$cli" --cleanup)" || fail "--cleanup failed: $out"
 grep -q "Removed 2 leftover Sluice device" <<<"$out" || fail "--cleanup did not say it removed both devices: $out"
 for _ in $(seq 1 50); do pactl list short sinks | grep -q "sluice_" || break; sleep 0.1; done
 if pactl list short sinks | grep -q "sluice_"; then fail "a leftover device is still there: $(pactl list short sinks)"; fi
 now="$(pactl get-default-sink)"
 [ "$now" = "$before" ] || fail "the default output is $now, not $before as before"
-out="$("$cli" --cleanup)" || fail "a second --cleanup failed: $out"
+out="$(timeout 60 "$cli" --cleanup)" || fail "a second --cleanup failed: $out"
 grep -q "No leftover Sluice devices" <<<"$out" || fail "a second --cleanup found something: $out"
 
 # Measure my room, as the window records it: from the pretend microphone, first while a steady hiss plays into it
@@ -65,13 +69,13 @@ for _ in $(seq 1 50); do pactl list short sources | grep -q test_mic && break; s
 pw-play --target test_feed "$XDG_RUNTIME_DIR/hiss.wav" &
 player=$!
 sleep 0.5
-room="$("$cli" --measure room test_mic)" || fail "--measure room failed: $room"
+room="$(timeout 60 "$cli" --measure room test_mic)" || fail "--measure room failed: $room"
 kill "$player" 2>/dev/null || true
 wait "$player" 2>/dev/null || true
 grep -q '"status":"ok"' <<<"$room" || fail "the hiss was not measured as an ordinary room: $room"
 threshold="$(sed -n 's/.*"value":\(-[0-9.]*\).*/\1/p' <<<"$room")"
 case "$threshold" in -[2-5][0-9]*) ;; *) fail "the gate threshold $threshold is not between -22 and -60 dB: $room" ;; esac
-quiet="$("$cli" --measure room test_mic)" || fail "--measure room (silence) failed: $quiet"
+quiet="$(timeout 60 "$cli" --measure room test_mic)" || fail "--measure room (silence) failed: $quiet"
 grep -q '"status":"silent"' <<<"$quiet" || fail "silence was not said plainly: $quiet"
 
 if [ "$failed" = 0 ]; then

@@ -15,7 +15,8 @@ started="$(bash tools/start-test-pipewire.sh)"
 eval "$started"
 # (the window's settings and its record of what it changed live in the private folder too)
 export XDG_CONFIG_HOME="$XDG_RUNTIME_DIR/config" XDG_STATE_HOME="$XDG_RUNTIME_DIR/state"
-trap 'xargs kill <"$XDG_RUNTIME_DIR/pids" 2>/dev/null || true; rm -rf "$XDG_RUNTIME_DIR"' EXIT
+# (the window and the test's players are stopped too, if a failure left them running)
+trap 'kill ${pid:-} ${player:-} ${obs:-} ${zoom:-} 2>/dev/null || true; xargs kill <"$XDG_RUNTIME_DIR/pids" 2>/dev/null || true; rm -rf "$XDG_RUNTIME_DIR"' EXIT
 mkdir -p "$XDG_CONFIG_HOME/sluice"
 python3 - "$XDG_CONFIG_HOME/sluice/config.json" <<'PY'
 import json, sys
@@ -34,10 +35,24 @@ fail() {
     tail -n 30 "$XDG_RUNTIME_DIR/window.log" >&2 || true
     exit 1
 }
+# Every PipeWire tool, and sluice ctl, gets a time limit: one that hangs (a PipeWire that stops answering) fails the test
+# with what it was doing, instead of waiting until GitHub gives up after hours (0.15.0-beta.17: a run waited 77 minutes).
+# (timeout runs the program itself, not these functions, so nothing calls itself.)
+pactl() { timeout 15 pactl "$@"; }
+pw-metadata() { timeout 15 pw-metadata "$@"; }
+pw-link() { timeout 15 pw-link "$@"; }
+pw-dump() { timeout 15 pw-dump; }
+pw-top() { timeout 15 pw-top "$@"; }
+ctl() { timeout 15 "$window" ctl "$@"; }
+# what the test is doing now, so a log that stops shows where
+doing() { echo "  ... $*" >&2; }
 defaults() { pw-metadata -n default 0 2>/dev/null || true; }
 before_sink="$(defaults | sed -n 's/.*default.configured.audio.sink.*"name":"\([^"]*\)".*/\1/p')"
-SLUICE_DEBUG_LEVELS=1 SLUICE_QUIT_AFTER=32 QT_QPA_PLATFORM=offscreen "$window" >"$XDG_RUNTIME_DIR/window.log" 2>&1 &
+# (the test tells the window to quit at the end, as a logout does; SLUICE_QUIT_AFTER is only a backstop. It used to be
+# the only way, after 32 seconds, which a slow GitHub machine could reach before the test had finished.)
+SLUICE_DEBUG_LEVELS=1 SLUICE_QUIT_AFTER=240 QT_QPA_PLATFORM=offscreen "$window" >"$XDG_RUNTIME_DIR/window.log" 2>&1 &
 pid=$!
+doing "the window makes its devices and takes the defaults"
 ok=false
 for _ in $(seq 1 60); do
     if pactl list short sinks 2>/dev/null | grep -q sluice_desktop && defaults | grep -q '"name":"sluice_desktop"'; then
@@ -51,6 +66,7 @@ pactl list short sources | grep -q sluice_stream_mic || fail "Sluice: Broadcast 
 pactl list short sources | grep -q sluice_solo_mic_mic || fail "Sluice: Mic is missing"
 defaults | grep -q '"name":"sluice_solo_mic_mic"' || fail "Sluice: Mic was not made the default microphone"
 pw-metadata -n settings 0 clock.force-quantum 2>/dev/null | grep -q "'512'" || fail "the buffer was not set to 512"
+doing "the links"
 # the links: the node to the headphones, the microphone into the node, Broadcast into its source
 sleep 1
 links="$(pw-link -l 2>/dev/null)"
@@ -58,6 +74,7 @@ grep -q 'sluice:out_monitor_L' <<<"$links" || fail "Listen is not linked"
 grep -A1 'sluice:out_monitor_L' <<<"$links" | grep -q fake_headphones || fail "Listen does not play to the headphones"
 grep -A1 'sluice:out_stream_L' <<<"$links" | grep -q sluice_stream_mic || fail "Broadcast does not reach Sluice: Broadcast"
 grep -B1 'sluice:in_mic_L' <<<"$links" | grep -q fake_mic || grep -A1 'fake_mic:monitor_FL' <<<"$links" | grep -q 'sluice:in_mic_L' || fail "the microphone is not linked into Sluice"
+doing "an app is moved to its channel"
 # an app on the Music channel is moved to Music's input
 python3 -c "import wave,struct,math; w=wave.open(\"$XDG_RUNTIME_DIR/tone.wav\",\"wb\"); w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000); w.writeframes(b\"\".join(struct.pack(\"<hh\", int(9000*math.sin(i*0.06)), int(9000*math.sin(i*0.06))) for i in range(48000*8)))"
 pw-play "$XDG_RUNTIME_DIR/tone.wav" >/dev/null 2>&1 &
@@ -90,6 +107,7 @@ print("headphones peak", peak, w.getnframes(), file=sys.stderr)
 sys.exit(0 if 3000 < peak < 4200 else 1)
 PY
 }
+doing "sound reaches the headphones"
 sound=false
 for _ in 1 2 3 4 5; do
     if heard; then
@@ -113,11 +131,16 @@ for o in objs:
     grep -c "levels" "$XDG_RUNTIME_DIR/window.log" >&2 || true
 fi
 "$sound" || fail "no sound reached the headphones through Sluice (or not at Music's Listen level)"
+doing "sluice ctl"
 # the control socket (sluice ctl, Stream Deck buttons)
-"$window" ctl status | grep -q "^music" || fail "sluice ctl status did not list the channels"
-"$window" ctl --json mic-mute on | grep -q '"mic_muted":true' || fail "sluice ctl mic-mute did not mute the microphone"
-"$window" ctl mic-mute off >/dev/null || fail "sluice ctl mic-mute off failed"
-"$window" ctl level music --mix listen --set -60 >/dev/null || fail "sluice ctl level failed"
+# (each answer is read whole before it is searched: grep -q stops reading at the first match, and sluice ctl, still
+# writing, was then cut off, which pipefail counted as a failure)
+answer="$(ctl status)" || fail "sluice ctl status failed: $answer"
+grep -q "^music" <<<"$answer" || fail "sluice ctl status did not list the channels: $answer"
+answer="$(ctl --json mic-mute on)" || fail "sluice ctl mic-mute on failed: $answer"
+grep -q '"mic_muted":true' <<<"$answer" || fail "sluice ctl mic-mute did not mute the microphone: $answer"
+ctl mic-mute off >/dev/null || fail "sluice ctl mic-mute off failed"
+ctl level music --mix listen --set -60 >/dev/null || fail "sluice ctl level failed"
 sleep 0.5
 heard || true  # (Music turned all the way down: nothing should arrive now)
 python3 - "$XDG_RUNTIME_DIR/heard.wav" <<'PY' || fail "Music was turned down with sluice ctl, but its sound still arrived"
@@ -126,10 +149,11 @@ w = wave.open(sys.argv[1])
 data = w.readframes(w.getnframes())
 sys.exit(0 if max((abs(v) for v in struct.unpack("<%dh" % (len(data) // 2), data)), default=0) < 50 else 1)
 PY
-if "$window" ctl level nothing --set 0 >/dev/null 2>&1; then fail "sluice ctl accepted a channel that does not exist"; fi
+if ctl level nothing --set 0 >/dev/null 2>&1; then fail "sluice ctl accepted a channel that does not exist"; fi
 
 kill "$player" 2>/dev/null || true
 
+doing "OBS and a call app are set up"
 # apps that set themselves up (Help › Set up your apps): OBS recording Desktop Audio gets the feed (everything but your
 # mic), and a call app that picked the microphone by name hears Sluice: Mic
 pw-record -P '{ application.name = "OBS" application.process.binary = "obs" stream.capture.sink = true }' \
@@ -150,6 +174,7 @@ done
 kill "$obs" "$zoom" 2>/dev/null || true
 "$routed" || fail "OBS's Desktop Audio was not given the feed, or the call app was not given Sluice: Mic: $(pw-metadata -n default 2>/dev/null | grep target.object)"
 
+doing "WirePlumber restarts"
 # WirePlumber restarts (an update, a crash): Sluice takes the default output back
 wp_pid="$(sed -n 3p "$XDG_RUNTIME_DIR/pids")"
 kill "$wp_pid"
@@ -168,6 +193,8 @@ for _ in $(seq 1 40); do
     fi
 done
 "$back" || fail "Sluice did not take the default output back after WirePlumber restarted"
+doing "the window quits and gives everything back"
+kill -TERM "$pid" 2>/dev/null || true
 for _ in $(seq 1 150); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
 kill -0 "$pid" 2>/dev/null && fail "the window did not quit within 30 seconds of being asked"
 wait "$pid" || fail "the window did not quit cleanly"

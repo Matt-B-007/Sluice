@@ -22,7 +22,7 @@ for name, module in list(sys.modules.items()):
         assert os.path.realpath(where).startswith(tree + os.sep), (name, where)
 print(sluice.__version__)'
     out="$(cd "$HOME/new" && python3 -I -c "$check" "$HOME/new" "$HOME/old")"
-    assert_eq "$out" "0.15.0-beta.17"
+    assert_eq "$out" "0.15.0-beta.18"
     for needed in pyproject.toml install.sh sluice/__init__.py bin/sluice-window; do assert_file "$HOME/new/$needed"; done
     [ ! -e "$HOME/new/sluice/selftest.py" ] || fail "the old updater would run a Python self-test"
     grep -q '^dependencies = \[\]' "$HOME/new/pyproject.toml" || fail "the old updater would pip-install dependencies"
@@ -31,9 +31,9 @@ print(sluice.__version__)'
 test_starting_with_python_hands_over_to_the_rust_program() {
     needs_python
     fake_tree "$HOME/s"
-    assert_contains "$(cd "$HOME" && PYTHONPATH="$HOME/s" python3 -m sluice --version)" "sluice 0.15.0-beta.17"
+    assert_contains "$(cd "$HOME" && PYTHONPATH="$HOME/s" python3 -m sluice --version)" "sluice 0.15.0-beta.18"
     # the console script an editable install wrote calls run(); older ones called main()
-    assert_contains "$(PYTHONPATH="$HOME/s" python3 -c 'import sys; from sluice.__main__ import run; sys.exit(run(["--version"]))')" "sluice 0.15.0-beta.17"
+    assert_contains "$(PYTHONPATH="$HOME/s" python3 -c 'import sys; from sluice.__main__ import run; sys.exit(run(["--version"]))')" "sluice 0.15.0-beta.18"
     assert_contains "$(PYTHONPATH="$HOME/s" python3 -c 'import sys; from sluice.__main__ import main; sys.exit(main(["--help"]))')" "--uninstall"
 }
 

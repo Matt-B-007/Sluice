@@ -7,7 +7,7 @@ test_help_version_and_unknown_options() {
     fake_tree "$HOME/s"
     local cli="$HOME/s/bin/sluice-cli"
     assert_contains "$("$cli" --help)" "remote control (Stream Deck buttons, scripts): sluice ctl --help"
-    assert_eq "$("$cli" --version)" "sluice 0.15.0-beta.17"
+    assert_eq "$("$cli" --version)" "sluice 0.15.0-beta.18"
     local code=0
     "$cli" --frobnicate 2>/dev/null || code=$?
     assert_eq "$code" 2
@@ -35,7 +35,7 @@ test_the_bug_report_is_written_and_cleaned_of_names() {
     local text
     text="$(cat "$HOME/report.txt")"
     assert_contains "$text" "Sluice bug report"
-    assert_contains "$text" "0.15.0-beta.17"
+    assert_contains "$text" "0.15.0-beta.18"
     assert_not_contains "$text" "$HOME"
     assert_not_contains "$text" "abc123def456"
 }

@@ -217,18 +217,30 @@ check_tests() {
 }
 
 # ------------------------------------------------------------------------------------------------------------ pipewire
+# pipewire_test SCRIPT ARGS...: runs one of the tests against a real PipeWire with a time limit of five minutes (each takes
+# under one): a PipeWire that stops answering fails the check instead of keeping GitHub waiting for hours
+pipewire_test() {
+    local status=0
+    timeout --kill-after=10 300 bash "$@" || status=$?
+    if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+        echo "FAILED: $1 was still running after five minutes; the last step it showed is where it stopped" >&2
+        if [ "$on_ci" = true ]; then echo "::error::$1 timed out after five minutes"; fi
+    fi
+    return "$status"
+}
+
 check_pipewire() {
     local window cli
     (cd rust/sluice_cli && cargo build --quiet)
     cli="$(bash tools/window-path.sh debug cli)"
     step "The command line against a real PipeWire (a private one): the clean-up and the checks (tools/test-cli-pipewire.sh)"
-    bash tools/test-cli-pipewire.sh "$cli"
+    pipewire_test tools/test-cli-pipewire.sh "$cli"
     # the window against a real PipeWire too (devices, defaults, links, an app moved, sound through it at the right
     # level, sluice ctl, WirePlumber restarting, everything given back); it starts its own PipeWire
     window="$(bash tools/window-path.sh)"
     if [ -x "$window" ]; then
         step "The window against a real PipeWire and WirePlumber (a private one; tools/test-window-pipewire.sh)"
-        bash tools/test-window-pipewire.sh "$window"
+        pipewire_test tools/test-window-pipewire.sh "$window"
     elif [ "$on_ci" = true ]; then
         echo "::error::the window is not built (bash scripts/check.sh rust builds it)"
         exit 1
