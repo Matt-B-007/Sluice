@@ -883,6 +883,16 @@ impl Engine {
             l.sample_rate = engine.node.sample_rate();
             l.blocksize = engine.node.blocksize();
         }
+        crate::note!(
+            "sluice: started: {} Hz, {} frames per block, channels {:?}",
+            engine.node.sample_rate(),
+            engine.node.blocksize(),
+            settings
+                .channels
+                .iter()
+                .map(|c| c.id.as_str())
+                .collect::<Vec<_>>()
+        );
         Ok(engine)
     }
 
@@ -895,6 +905,13 @@ impl Engine {
             }
             match self.control.create_node(name, props.clone()) {
                 Ok(Ok(())) => {
+                    // (in the log again since 0.15.0-beta.19: the Rust window wrote almost nothing there)
+                    let label = props
+                        .iter()
+                        .find(|(k, _)| k == "node.description")
+                        .map(|(_, v)| v.as_str())
+                        .unwrap_or(name.as_str());
+                    crate::note!("sluice: device ready: {label} ({name})");
                     self.made.insert(name.clone(), props.clone());
                 }
                 Ok(Err(e)) => error(&self.live, format!("Could not make the device {name}: {e}")),
@@ -909,6 +926,7 @@ impl Engine {
             .cloned()
             .collect();
         for name in gone {
+            crate::note!("sluice: device taken away: {name}");
             let _ = self.control.destroy_node(&name);
             self.made.remove(&name);
         }
@@ -1308,6 +1326,14 @@ impl Engine {
             }
         }
         let stale: Vec<(u32, u32)> = self.links.difference(&wanted_ids).copied().collect();
+        let added = wanted_ids.difference(&self.links).count();
+        if added > 0 || !stale.is_empty() {
+            crate::note!(
+                "sluice: links changed: {} wanted (+{added}, -{})",
+                wanted_ids.len(),
+                stale.len()
+            );
+        }
         for (o, i) in stale {
             let _ = self.control.unlink(o, i);
         }
@@ -1503,6 +1529,15 @@ impl Engine {
                     Some(target.to_string()),
                 )
                 .unwrap_or(false);
+            crate::note!(
+                "sluice: {} {} (stream {index}) from {} to {target}",
+                if ok { "moved" } else { "could not move" },
+                action["name"].as_str().unwrap_or("an app"),
+                action["from"]
+                    .as_str()
+                    .filter(|f| !f.is_empty())
+                    .unwrap_or("its device")
+            );
             let mut done = action.clone();
             done["ok"] = Value::from(ok);
             results.push(done);
@@ -1792,6 +1827,7 @@ impl Engine {
     }
 
     fn shutdown(mut self) {
+        crate::note!("sluice: shutting down");
         // apps go back to where they would play without Sluice: their targets are cleared
         for (_, index) in self.routed_streams() {
             let _ = self
@@ -1805,6 +1841,7 @@ impl Engine {
             l.running = false;
             l.status = "Stopped".into();
         }
+        crate::note!("sluice: shut down cleanly; your devices and buffer were given back");
     }
 
     fn routed_streams(&self) -> Vec<(String, u32)> {

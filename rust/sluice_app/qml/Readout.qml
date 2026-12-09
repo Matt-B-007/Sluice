@@ -5,6 +5,7 @@
 // fit; style L (code rain) fills the dial's centre behind the number instead. It covers the whole dial; `box` is where the
 // readout goes.
 import QtQuick
+import QtQuick.Window
 import Sluice
 
 Canvas {
@@ -111,7 +112,9 @@ Canvas {
         interval: Theme.smoothness === "light" ? 111 : Theme.smoothness === "max" ? 42 : 67
         repeat: true
         // Reduce effects: the readouts hold still (drawn once)
-        running: root.running && root.visible && root.style !== "" && !Theme.reduce
+        // (and nothing is drawn while the window is hidden in the tray or minimized)
+        running: root.running && root.visible && root.style !== "" && !Theme.reduce && root.Window.window !== null
+                 && root.Window.window.visible && root.Window.window.visibility !== Window.Minimized
         onTriggered: root.step(root.level)
     }
     Component.onCompleted: step(level)

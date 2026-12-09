@@ -34,6 +34,8 @@ const QML: &[&str] = &[
     "qml/AppSetupDialog.qml",
     "qml/Readout.qml",
     "qml/ReadoutGallery.qml",
+    "qml/HelpPanel.qml",
+    "qml/SluiceSwitch.qml",
 ];
 
 fn sluice_version() -> String {
@@ -61,10 +63,9 @@ fn main() {
         .qt_module("Widgets")
         .cpp_file("src/app.cpp")
         .files(["src/mixer.rs"])
-        // loaded at run time, so Sluice builds and runs without Kirigami (Settings falls back to SettingsPlain)
-        .qrc_resources(["qml/SettingsKirigami.qml", "qml/Tray.qml", "qml/qmldir"])
+        // loaded at run time: the tray (Qt.labs.platform), so Sluice runs where that module is missing
+        .qrc_resources(["qml/Tray.qml", "qml/qmldir"])
         .build();
-    println!("cargo:rerun-if-changed=qml/SettingsKirigami.qml");
     println!("cargo:rerun-if-changed=qml/qmldir");
     println!("cargo:rerun-if-changed=qml/Tray.qml");
     for file in QML {

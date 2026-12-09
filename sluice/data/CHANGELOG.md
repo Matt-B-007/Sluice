@@ -1,5 +1,80 @@
 # Changelog
 
+## 0.15.0-beta.19
+**The window, gone over** (from a tester's notes on beta.18): Audio health that measures again, Settings and Help you can
+find your way around, dials that turn one dB per notch, icons that fit, and everything inside its window.
+
+**Audio health**
+- It shows real numbers again. Beta.16 to 18 showed fixed text ("Audio healthy", 11 ms, 48 kHz, 0 crackles), whatever
+  happened. Now: the state (healthy, crackling, breaking up, as the Python window's rules said), the delay and the sample
+  rate as PipeWire runs them, the crackles counted, a strip of the last ten minutes, and when the last one came and how
+  many while Sluice itself ran late (`rust/sluice_app/src/health.rs`).
+- **Delay** is a button there: the four sizes (5 to 43 ms) with a word on each, changing at once. After crackles a **Fix**
+  button offers the next size up. The delay is no longer in Settings.
+- The top bar's light says *Crackling* or *Breaking up*, and the tray icon gets an amber or red dot (blue for an update).
+
+**Settings**
+- One design for everyone, in four sections on the left: **Look**, **Your desktop**, **Updates**, **Your settings**. Each
+  choice's name and a short note are on the left, its control on the right. Only the choices for the look in use show
+  (the accent colour and dial readouts for Console, the background for Glass).
+- The KDE (Kirigami) Settings page is gone. It held the same choices in another order, was never drawn in the tests, and
+  was what KDE users saw.
+- What was in the Help menu but is a setting is here now: starting at log-in, the applications menu, desktop widgets,
+  controllers, the window's size, the folders, resetting and uninstalling. New: **When I minimize the window** (saved
+  since the Python window, but the Rust window ignored it until now) and **Tray icon**.
+- Clearer switches and buttons (Qt's own were small grey boxes), here, in the effects and in Set up your apps.
+
+**Help (?)**
+- A panel in Sluice's look instead of a plain menu of some twenty-five items: *Get going*, *Something wrong?*, *While
+  you stream* and *Sluice*, each item with a line saying what it does.
+
+**Dials**
+- The mouse wheel turns a dial by one dB per notch, on whole numbers. Smooth-scrolling wheels and touchpads send a notch
+  as many small steps, and each moved a dB; quick notches could also be lost while a change was on its way.
+- Home or a double-click puts a dial back to 100%, and Enter or a right-click lets you type a level ("-6", "80%"). The
+  README and the shortcuts list promised these, but the Rust dial did not have them.
+- No coloured glow in the middle of the dials, in either look.
+- The dial readouts stop drawing while the window is hidden or minimized, and the meters update four times a second
+  instead of up to sixty while only the tray shows (unless desktop widgets are out).
+
+**Icons**
+- The tray icon is drawn for the tray: no dark badge, a bolder ring and S filling its square like the other icons. It
+  looked smaller because the badge vanished on a dark panel. It comes in colour, white (for a dark panel) or dark (for a
+  light panel), drawn at 128 pixels so it stays sharp.
+- The window gets its icon at every size, and the small sizes (16 to 32 pixels) have a bolder ring and S. Only the
+  256-pixel render was given before, and the title bar shrank it until its thin, shiny ring and S turned to mush. The
+  menu's scalable icon is a little bolder too.
+
+**Fitting the window**
+- Dialogs are never taller or wider than the window: what does not fit scrolls, with the title and buttons kept in view.
+  Dialogs whose text was in a fixed-height box (the setup check, what's new, uninstalling) are as tall as their text.
+- The top bar no longer runs into itself in a narrow window (it drops the version number and shortens a few words).
+- The channel cards are tall enough for their mute buttons, which sat on the card's bottom edge.
+- *Reset its size* never makes the window bigger than the screen. Ctrl+Shift+O opens On Air, as the README said.
+
+**The log and the bug report**
+- The window writes what happens to the log again: each device made or taken away, each app moved (and from where),
+  link changes, start-up and shutdown, and crackles (at most every ten seconds, with the buffer and the load). Beta.16 to
+  18 wrote almost nothing, so a report could not show what went wrong.
+- The command line (bin/sluice-cli) no longer starts a "session" in the log when the window starts it; its lines are
+  marked "(command line)".
+- The report's list of links keeps the name of a port linked to Sluice above its link. Lines such as
+  "|<- sluice:out_monitor_L" stood under nothing.
+- The microphone panel says whether you hear yourself, and "Ctrl+M to unmute" while muted.
+
+**The old Python environment**
+- Copies installed before beta.17 still had their Python environment (`.venv`, several hundred MB). install.sh removed
+  it, but updates did not. When the window starts, it is removed, after the `sluice` command an old install.sh wrote
+  (which may start that Python) is pointed at the new programs. A `sluice` command that is not Sluice's is left alone.
+
+**Tests**
+- New: Audio health's rules (counting, the states, the delay offered, the strip, the words), the bug report keeping a
+  port's name above its link, the old Python environment going and the old command pointed at the new programs, and the
+  tray style kept in settings and refused when unknown.
+- The window's drawing test draws 51 parts (it was 39): each Settings section and the Help panel are new parts. A view
+  can be drawn at a given window size (`SLUICE_SNAPSHOT_VIEW=help@1000x640`), which found what did not fit. No test
+  was loosened.
+
 ## 0.15.0-beta.18
 Fixes for beta.17; nothing else changes.
 - Measure my room could wait for ever if the recorder (pw-record) stopped answering, or filled a pipe nobody read with

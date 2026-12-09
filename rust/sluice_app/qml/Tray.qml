@@ -13,6 +13,7 @@ Item {
     property string dot: ""             // "", warning, problem, update
     property string tooltip: "Sluice"
     property string dataDir: ""
+    property string style: "colour"     // colour, light (for dark panels), dark (for light panels): Settings › Your desktop
     readonly property bool available: icon.available
     signal toggleWindow()
     signal openOnAir()
@@ -20,7 +21,7 @@ Item {
     Platform.SystemTrayIcon {
         id: icon
         visible: root.dataDir !== ""  // (once the picture is known)
-        icon.source: root.dataDir ? root.dataDir + "tray/" + root.state + (root.dot ? "-" + root.dot : "") + ".png" : ""
+        icon.source: root.dataDir ? root.dataDir + "tray/" + (root.style === "light" || root.style === "dark" ? root.style + "/" : "") + root.state + (root.dot ? "-" + root.dot : "") + ".png" : ""
         tooltip: root.tooltip
         onActivated: function(reason) {
             if (reason === Platform.SystemTrayIcon.Trigger) root.toggleWindow()

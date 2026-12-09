@@ -36,7 +36,7 @@ Wave XLR Pro. A report (`sluice --report`) from each of these, with nothing seri
   as the fallback until the new window)
 - [x] The new look in both looks: Blender-rendered depth for the dials, silver touches, rendered Clean backgrounds, the
   voice chain's IN/OUT bar, and a new logo (0.15.0-beta.16)
-- [x] A new Qt Quick window, hosted by Rust (Kirigami for Settings where installed), in both looks, with the engine,
+- [x] A new Qt Quick window, hosted by Rust, in both looks, with the engine,
   tray, widgets, control socket, MIDI, OBS, report and updates; Python out of the window (0.15.0-beta.16)
 - [x] Rust only (0.15.0-beta.17): the helper commands in a Rust command-line program (bin/sluice-cli), the Python window
   and its fallback dropped, install.sh and the AUR package without Python, the tests written again for the Rust programs
@@ -46,7 +46,7 @@ Wave XLR Pro. A report (`sluice --report`) from each of these, with nothing seri
   setting themselves up, Skip this version, and the rest of the menus (0.15.0-beta.17)
 - [x] The Console look's sixteen dial readout styles in the Rust window (beta.17)
 - [ ] The bridge removed (the version after most copies have updated past 0.15.0-beta.17)
-- [ ] Kirigami's Settings confirmed on KDE by a tester
+- [ ] The beta.19 Settings, Help panel, Audio health and tray icon confirmed on KDE by a tester
 
 ### Decided
 - [ ] The license for 1.0 (today: GPL-3.0-or-later; versions already released stay under it)

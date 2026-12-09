@@ -422,3 +422,114 @@ mod tests {
         assert!(autostart_text(false, Path::new("/s")).contains("Exec=/s --startup\n"));
     }
 }
+
+/// The old Python environment (0.15.0-beta.19): copies installed before beta.17 still have <folder>/.venv (several hundred
+/// MB of Python, PySide6 and numpy) that nothing uses any more; install.sh removed it, but updates did not. Taken away when
+/// the window starts, after the `sluice` command an old install.sh wrote (which may start that Python) is pointed at this
+/// copy's bin/sluice. Returns what was done, for the log.
+pub fn retire_python(root: &Path, bin_dir: &Path) -> Vec<String> {
+    let mut done = vec![];
+    let venv = root.join(".venv");
+    if !venv.is_dir() {
+        return done;
+    }
+    let command_file = bin_dir.join("sluice");
+    if let Ok(text) = std::fs::read_to_string(&command_file) {
+        let ours = text.contains("Written by Sluice's install.sh");
+        let wanted = command_text(&root.join("bin/sluice"));
+        if ours && text != wanted {
+            if std::fs::write(&command_file, &wanted).is_err() {
+                return done; // (the old command still needs the old environment: leave both)
+            }
+            done.push(format!(
+                "pointed {} at the new programs",
+                command_file.display()
+            ));
+        }
+    }
+    let size = folder_size(&venv);
+    if std::fs::remove_dir_all(&venv).is_ok() {
+        let _ = std::fs::remove_dir_all(root.join("sluice.egg-info"));
+        done.push(format!(
+            "removed the old Python environment ({} MB)",
+            size / 1_000_000
+        ));
+    }
+    done
+}
+
+/// The `sluice` command install.sh writes (the same text, so the two agree).
+pub fn command_text(sluice: &Path) -> String {
+    format!(
+        "#!/bin/sh\n# Written by Sluice's install.sh: starts Sluice from where it is installed. (Uninstalling removes it.)\nexec '{}' \"$@\"\n",
+        sluice.display()
+    )
+}
+
+fn folder_size(dir: &Path) -> u64 {
+    let mut total = 0;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for entry in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            match entry.file_type() {
+                Ok(t) if t.is_dir() => stack.push(entry.path()),
+                Ok(t) if t.is_file() => total += entry.metadata().map(|m| m.len()).unwrap_or(0),
+                _ => {}
+            }
+        }
+    }
+    total
+}
+
+#[cfg(test)]
+mod retire_tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("sluice-retire-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn the_old_environment_goes_and_the_old_command_is_pointed_at_the_new_programs() {
+        let root = temp("root");
+        let bin = temp("bin");
+        std::fs::create_dir_all(root.join(".venv/lib")).unwrap();
+        std::fs::write(root.join(".venv/lib/big"), vec![0u8; 2_000_000]).unwrap();
+        std::fs::write(
+            bin.join("sluice"),
+            "#!/bin/sh\n# Written by Sluice's install.sh: old\nexec '/x/.venv/bin/python' -m sluice \"$@\"\n",
+        )
+        .unwrap();
+        let done = retire_python(&root, &bin);
+        assert!(!root.join(".venv").exists());
+        assert_eq!(
+            std::fs::read_to_string(bin.join("sluice")).unwrap(),
+            command_text(&root.join("bin/sluice"))
+        );
+        assert_eq!(done.len(), 2, "{done:?}");
+        assert!(done[1].contains("2 MB"), "{done:?}");
+        // a second time: nothing left to do
+        assert!(retire_python(&root, &bin).is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    #[test]
+    fn someone_elses_sluice_command_is_left_alone() {
+        let root = temp("root2");
+        let bin = temp("bin2");
+        std::fs::create_dir_all(root.join(".venv")).unwrap();
+        std::fs::write(bin.join("sluice"), "#!/bin/sh\necho mine\n").unwrap();
+        retire_python(&root, &bin);
+        assert_eq!(
+            std::fs::read_to_string(bin.join("sluice")).unwrap(),
+            "#!/bin/sh\necho mine\n"
+        );
+        assert!(!root.join(".venv").exists());
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+}

@@ -451,6 +451,12 @@ fn run(args: &[String]) -> i32 {
         for what in desktop::refresh(&data_dir()) {
             crate::note!("sluice: brought {what} up to date");
         }
+        // (and, once, the Python environment a copy from before beta.17 still has)
+        if let Some(root) = uninstall::install_root() {
+            for what in desktop::retire_python(&root, &desktop::bin_home()) {
+                crate::note!("sluice: {what}");
+            }
+        }
         return 0;
     }
     if has("--autostart") {

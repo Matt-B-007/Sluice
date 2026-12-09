@@ -435,6 +435,10 @@ pub fn check(data: &Value, rules: &Rules) -> Value {
     if let Some(x) = one_of(d.get("readout_all"), &rules.readout_letters) {
         put("readout_all", s(x));
     }
+    // the tray icon's style (0.15.0-beta.19): the logo's colours, white for a dark panel, dark for a light one
+    if let Some(x) = one_of(d.get("tray_style"), &choices(&["colour", "light", "dark"])) {
+        put("tray_style", s(x));
+    }
     if let Some(x) = one_of(d.get("smoothness"), &choices(&["light", "smooth", "max"])) {
         put("smoothness", s(x));
     }
@@ -866,6 +870,14 @@ mod tests {
         assert_eq!(ch["effects"][0]["params"], json!({"db": 3.0}));
         assert_eq!(ch["effects"][1]["id"], Value::Null);
         assert_eq!(out["dropped_plugins"], json!([["My mic", "Thing.vst3"]]));
+    }
+
+    #[test]
+    fn the_tray_style_is_kept_when_it_is_one_of_the_three() {
+        let out = check(&json!({"version": 2, "tray_style": "dark"}), &rules());
+        assert_eq!(out["set"]["tray_style"], json!("dark"));
+        let out = check(&json!({"version": 2, "tray_style": "pink"}), &rules());
+        assert_eq!(out["set"].get("tray_style"), None);
     }
 
     #[test]

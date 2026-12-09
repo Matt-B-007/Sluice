@@ -18,6 +18,8 @@ Item {
     property bool healthy: true
     property string healthText: "All good"
     implicitHeight: 40
+    // a narrow window (0.15.0-beta.19: at 1000 pixels the left side ran into the right): no version number, shorter words
+    readonly property bool tight: width < 1180
     Row {
         anchors.verticalCenter: parent.verticalCenter
         spacing: 8
@@ -25,12 +27,12 @@ Item {
         HudButton { id: help; text: "?"; width: 34; onClicked: root.openHelp(help); Accessible.name: "Help" }
         Item { width: 14; height: 1 }
         Text { anchors.verticalCenter: parent.verticalCenter; text: Theme.clean ? "Sluice" : "SLUICE"; color: Theme.text; font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily; font.pixelSize: Theme.px(20); font.weight: Font.DemiBold; font.letterSpacing: Theme.clean ? 0 : 5 }
-        Text { anchors.verticalCenter: parent.verticalCenter; text: root.version; color: Theme.dim; font.family: Theme.monoFamily; font.pixelSize: Theme.px(11)}
-        HudButton { visible: root.demo; text: "Demo mode"; tone: Theme.warn }
+        Text { visible: !root.tight; anchors.verticalCenter: parent.verticalCenter; text: root.version; color: Theme.dim; font.family: Theme.monoFamily; font.pixelSize: Theme.px(11)}
+        HudButton { visible: root.demo; text: root.tight ? "Demo" : "Demo mode"; tone: Theme.warn }
         HudButton {
             // (Skip this version: no pill for that one, until a newer version comes or it is downloaded anyway)
             visible: root.update.state === "ready" || (root.update.state === "available" && root.update.version !== root.skipped)
-            text: root.update.state === "ready" ? "Restart to update" : "Update to " + (root.update.version || "")
+            text: root.update.state === "ready" ? (root.tight ? "Restart" : "Restart to update") : (root.tight ? "Update" : "Update to " + (root.update.version || ""))
             tone: Theme.listen
             onClicked: root.updateClicked()
         }

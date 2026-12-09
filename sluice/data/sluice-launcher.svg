@@ -8,6 +8,6 @@ the large PNGs come from the Blender render (docs/logo-render.png). -->
 <linearGradient id="silver" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f5f7fb"/><stop offset="0.5" stop-color="#9aa1ad"/><stop offset="1" stop-color="#e6e9ef"/></linearGradient>
 </defs>
 <circle cx="64" cy="64" r="60" fill="#181c2a"/>
-<path d="M33.06 94.94 A43.75 43.75 0 1 1 94.94 94.94" fill="none" stroke="url(#ring)" stroke-width="10.5" stroke-linecap="round"/>
-<path d="M83.32 78.49 C84.53 77.04 89.44 73.42 90.56 69.80 C91.69 66.17 91.53 60.30 90.08 56.76 C88.63 53.21 85.17 49.35 81.87 48.54 C78.57 47.74 73.10 49.35 70.28 51.92 C67.46 54.50 66.82 59.98 64.97 64.00 C63.11 68.03 62.07 73.42 59.17 76.08 C56.27 78.73 51.12 80.66 47.58 79.94 C44.04 79.21 39.69 75.51 37.92 71.73 C36.15 67.94 35.99 61.18 36.95 57.24 C37.92 53.29 42.59 49.59 43.71 48.06" fill="none" stroke="url(#silver)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M33.06 94.94 A43.75 43.75 0 1 1 94.94 94.94" fill="none" stroke="url(#ring)" stroke-width="13.0" stroke-linecap="round"/>
+<path d="M83.32 78.49 C84.53 77.04 89.44 73.42 90.56 69.80 C91.69 66.17 91.53 60.30 90.08 56.76 C88.63 53.21 85.17 49.35 81.87 48.54 C78.57 47.74 73.10 49.35 70.28 51.92 C67.46 54.50 66.82 59.98 64.97 64.00 C63.11 68.03 62.07 73.42 59.17 76.08 C56.27 78.73 51.12 80.66 47.58 79.94 C44.04 79.21 39.69 75.51 37.92 71.73 C36.15 67.94 35.99 61.18 36.95 57.24 C37.92 53.29 42.59 49.59 43.71 48.06" fill="none" stroke="url(#silver)" stroke-width="8.0" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

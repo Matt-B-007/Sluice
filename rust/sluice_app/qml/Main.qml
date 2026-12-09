@@ -23,6 +23,7 @@ ApplicationWindow {
     palette.light: Theme.clean ? "#3a3d46" : "#1d2530"
     palette.placeholderText: Theme.dim
     width: 1440; height: 900
+    readonly property string snapView: mixer.snapshot_view.split("@")[0]
     minimumWidth: 1000; minimumHeight: 640
     visible: !mixer.minimized
     title: "Sluice"
@@ -56,6 +57,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Shift+G"; onActivated: win.say(mixer.mark_glitch()) }
     Shortcut { sequence: "F11"; onActivated: win.toggleFullScreen() }
     Shortcut { sequence: "F1"; onActivated: win.showShortcuts() }
+    Shortcut { sequence: "Ctrl+Shift+O"; onActivated: { if (onAirPanel.visible) onAirPanel.close(); else onAirPanel.open() } }
     property bool widgetsShown: true
     function toggleHear() {
         var on = !mixer.hear_broadcast()
@@ -69,7 +71,8 @@ ApplicationWindow {
         textDialog.notes = "| Keys | What they do |\n|---|---|\n| Ctrl+M | Mute or unmute your microphone |\n| Ctrl+H | Hear my stream (your headphones play Broadcast) |\n" +
             "| Ctrl+, | Settings |\n| Ctrl+Shift+G | I heard a glitch (a mark in the log) |\n| F11 | Full screen |\n| F1 | These shortcuts |\n| Ctrl+Q | Quit |\n" +
             "| Meta+Shift+M | Mute my microphone, from anywhere (the desktop's shortcut; KDE: System Settings › Shortcuts › Sluice) |\n" +
-            "| Meta+Shift+O | The On Air panel, from anywhere |\n\nOn a dial: drag up or down, the mouse wheel, or the arrow keys; a double-click puts it back to 100%."
+            "| Meta+Shift+O | The On Air panel, from anywhere |\n| Ctrl+Shift+O | The On Air panel |\n\n" +
+            "On a dial: drag up or down, one notch of the mouse wheel or an arrow key is 1 dB (Shift+arrow: 0.1 dB); Home or a double-click puts it back to 100%; Enter or a right-click lets you type a level (\"-6\" in dB, \"80%\")."
         textDialog.open()
     }
     function showAbout() {
@@ -81,7 +84,7 @@ ApplicationWindow {
     }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
 
-    // the sound now. In the demo: some movement, as the screenshots have (the engine's levels come in the next step)
+    // the sound now: the engine's levels (below), or in the demo some movement, as the screenshots have
     property var levels: ({})
     property real phase: 0
     readonly property var demoSound: ({ game: 0.7, chat: 0.45, music: 0.55, browser: 0.3, mic: 0.6, system: 0.1, desktop: 0.35 })
@@ -99,7 +102,12 @@ ApplicationWindow {
         out.__in = -18 + 6 * Math.sin(t * 2); out.__out = -14 + 4 * Math.sin(t * 2)
         return out
     }
-    Component.onCompleted: if (mixer.demo) levels = demoLevels(0.6)
+    Component.onCompleted: {
+        if (mixer.demo) levels = demoLevels(0.6)
+        // (the drawing test: SLUICE_SNAPSHOT_VIEW=view@WIDTHxHEIGHT draws the window at that size, to find what does not fit)
+        var at = mixer.snapshot_view.split("@")[1]
+        if (mixer.snapshot !== "" && at) { var wh = at.split("x"); win.width = parseInt(wh[0]); win.height = parseInt(wh[1]) }
+    }
 
     Item {   // everything in the window (a snapshot is taken of this)
     id: shell
@@ -118,13 +126,13 @@ ApplicationWindow {
             skipped: win.settings.skipped_version || ""
             show: win.showing
             onOpenSettings: settingsWindow.show()
-            onOpenHelp: function(from) { helpMenu.popup(from, 0, from.height) }
+            onOpenHelp: function(from) { helpPanel.hearing = mixer.hear_broadcast(); helpPanel.open() }
             onChooseShow: function(which) { win.showing = which }
             onOpenOnAir: function(from) { onAirPanel.open() }
             update: win.update
             onUpdateClicked: settingsWindow.show()
             healthy: mixer.demo || !!win.engineLive.running
-            healthText: mixer.demo ? "All good" : (win.engineLive.running ? ((win.engineLive.xruns_ours || 0) > 0 ? "Crackles" : "All good") : (win.engineLive.status || "Starting"))
+            healthText: mixer.demo ? "All good" : (win.engineLive.running ? (!win.engineLive.health || win.engineLive.health.state === "ok" ? "All good" : win.engineLive.health.title) : (win.engineLive.status || "Starting"))
         }
         Row {
             id: youBand
@@ -154,12 +162,12 @@ ApplicationWindow {
                         Text { text: Theme.cased("Microphone"); color: Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(11)}
                         Text {
                             width: parent.width
-                            text: Theme.cased(win.micMuted ? "Muted" : (win.micChannel && win.micChannel.mutes.stream ? "Not on stream" : "Live on stream"))
+                            text: Theme.cased(win.micMuted ? "Muted" : (win.micChannel && (win.micChannel.mutes || {}).stream ? "Not on stream" : "Live on stream"))
                             color: Theme.text; font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily
                             font.pixelSize: Theme.px(Theme.clean ? 26 : 24); font.weight: Font.DemiBold; font.letterSpacing: Theme.clean ? 0 : 3
                             fontSizeMode: Text.HorizontalFit; minimumPixelSize: 14
                         }
-                        Text { width: parent.width; wrapMode: Text.WordWrap; text: "You don't hear yourself · Ctrl+M to mute"; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(13)}
+                        Text { width: parent.width; wrapMode: Text.WordWrap; text: (win.micChannel && win.micChannel.mutes && !win.micChannel.mutes.monitor ? "You hear yourself in Listen" : "You don't hear yourself") + " · Ctrl+M to " + (win.micMuted ? "unmute" : "mute"); color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(13)}
                         Row {
                         spacing: 6
                         HudButton {
@@ -202,22 +210,107 @@ ApplicationWindow {
                 width: 300; height: parent.height
                 tone: Theme.live
                 backdrop: theBackdrop
+                // the crackles, the delay and the quality, really measured (0.15.0-beta.19: beta.16 to 18 showed fixed numbers),
+                // the last ten minutes as a strip, and the delay to change right here (it was in Settings)
+                readonly property var h: mixer.demo
+                    ? ({ state: "ok", title: "Audio healthy", delay: "11 ms", quality: "48 kHz", total: 0, ours: 0, minute: 0, last: null, bars: [], offer: null, frames: 512, choices: [[256, "5 ms"], [512, "11 ms"], [1024, "21 ms"], [2048, "43 ms"]] })
+                    : (win.engineLive.health || ({ state: "ok", title: win.engineLive.status || "Starting", delay: "–", quality: "–", total: 0, bars: [], choices: [] }))
+                readonly property color stateColor: h.state === "bad" ? Theme.mute : h.state === "crackle" ? Theme.warn : Theme.live
                 Column {
-                    spacing: 10
+                    spacing: 7
                     width: parent.width
                     Text { text: Theme.clean ? "Audio health" : "// AUDIO HEALTH"; color: Theme.clean ? Theme.text : Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(Theme.clean ? 13 : 11); font.weight: Font.DemiBold; font.letterSpacing: Theme.clean ? 0 : 2 }
-                    Text { text: Theme.cased("Audio healthy"); color: Theme.text; font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily; font.pixelSize: Theme.px(20); font.weight: Font.DemiBold; font.letterSpacing: Theme.clean ? 0 : 2 }
+                    Text {
+                        text: Theme.cased(healthPanel.h.title || "Audio healthy")
+                        color: healthPanel.h.state === "ok" ? Theme.text : healthPanel.stateColor
+                        font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily; font.pixelSize: Theme.px(20); font.weight: Font.DemiBold; font.letterSpacing: Theme.clean ? 0 : 2
+                        width: parent.width; elide: Text.ElideRight
+                    }
                     Row {
-                        spacing: 34
+                        width: parent.width
                         Repeater {
-                            model: [["11 ms", "Delay"], ["48 kHz", "Quality"], ["0", "Crackles"]]
-                            Column {
+                            model: [[healthPanel.h.delay, "Delay ▾", "delay"], [healthPanel.h.quality, "Quality", ""], [String(healthPanel.h.total || 0), "Crackles", "crackles"]]
+                            Item {
                                 required property var modelData
-                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData[0]; color: Theme.text; font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily; font.pixelSize: Theme.px(17); font.weight: Font.DemiBold }
-                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: Theme.cased(modelData[1]); color: Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(10)}
+                                width: parent.width / 3; height: 40
+                                Rectangle {
+                                    anchors.fill: parent; radius: 8
+                                    visible: modelData[2] === "delay" && delayMouse.containsMouse
+                                    color: Qt.rgba(1, 1, 1, 0.06)
+                                }
+                                Column {
+                                    anchors.centerIn: parent
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData[0]; color: modelData[2] === "crackles" && healthPanel.h.state !== "ok" ? healthPanel.stateColor : Theme.text; font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily; font.pixelSize: Theme.px(17); font.weight: Font.DemiBold }
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: Theme.cased(modelData[1]); color: modelData[2] === "delay" ? Theme.listenText : Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(10) }
+                                }
+                                MouseArea {
+                                    id: delayMouse
+                                    anchors.fill: parent
+                                    enabled: modelData[2] === "delay" && !mixer.demo
+                                    hoverEnabled: true
+                                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    onClicked: delayMenu.popup(parent, 0, parent.height)
+                                }
+                                Accessible.role: modelData[2] === "delay" ? Accessible.Button : Accessible.StaticText
+                                Accessible.name: modelData[1].replace(" ▾", "") + ": " + modelData[0]
                             }
                         }
                     }
+                    // the last ten minutes: one bar per ten seconds, coloured where it crackled
+                    Row {
+                        id: strip
+                        width: parent.width; height: 12
+                        spacing: 1
+                        Repeater {
+                            model: 60
+                            Rectangle {
+                                required property int index
+                                readonly property int n: (healthPanel.h.bars || [])[index] || 0
+                                width: (strip.width - 59) / 60; height: n > 0 ? strip.height : 3
+                                anchors.bottom: parent ? parent.bottom : undefined
+                                radius: 1
+                                color: n >= 8 ? Theme.mute : n > 0 ? Theme.warn : Theme.segOff
+                            }
+                        }
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: "The last ten minutes: " + (healthPanel.h.minute || 0) + " crackles in the last minute"
+                    }
+                    Item {
+                        width: parent.width; height: 26
+                        Text {
+                            anchors.left: parent.left; anchors.right: fix.visible ? fix.left : parent.right; anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: healthPanel.h.last ? "Last crackle " + healthPanel.h.last + ((healthPanel.h.ours || 0) > 0 ? " · " + healthPanel.h.ours + " while Sluice ran late" : "") : "No crackles since Sluice started"
+                            color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
+                            elide: Text.ElideRight
+                        }
+                        HudButton {
+                            id: fix
+                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                            height: 26
+                            visible: !!healthPanel.h.offer && healthPanel.h.offer > (healthPanel.h.frames || 0)
+                            tone: healthPanel.stateColor
+                            text: "Fix: " + (healthPanel.h.offer_delay || "")
+                            onClicked: mixer.choose_setting("buffer_frames", JSON.stringify(healthPanel.h.offer))
+                            Accessible.name: "Raise the delay to " + (healthPanel.h.offer_delay || "") + " for fewer crackles"
+                        }
+                    }
+                }
+                Menu {
+                    id: delayMenu
+                    MenuItem { enabled: false; text: "Delay: how much sound PipeWire holds" }
+                    Repeater {
+                        model: healthPanel.h.choices || []
+                        MenuItem {
+                            required property var modelData
+                            checkable: true
+                            checked: modelData[0] === healthPanel.h.frames
+                            text: modelData[1] + "  (" + modelData[0] + " frames)" + (modelData[0] === 256 ? " · least delay" : modelData[0] === 512 ? " · the usual" : modelData[0] === 1024 ? " · steadier" : " · steadiest")
+                            onTriggered: mixer.choose_setting("buffer_frames", JSON.stringify(modelData[0]))
+                        }
+                    }
+                    MenuSeparator {}
+                    MenuItem { enabled: false; text: "Larger stops crackles, with a little more delay. It changes at once." }
                 }
             }
         }
@@ -295,7 +388,41 @@ ApplicationWindow {
         color: "#40ff453a"
         Text { anchors.centerIn: parent; text: mixer.problem; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(12)}
     }
-    SettingsWindow { id: settingsWindow; mixer: theMixer; settings: win.settings; update: win.update }
+    SettingsWindow {
+        id: settingsWindow; mixer: theMixer; settings: win.settings; update: win.update; widgetsShown: win.widgetsShown
+        onAction: function(what) { win.act(what) }
+    }
+    HelpPanel { id: helpPanel; parent: shell; onChosen: function(what) { win.act(what) } }
+    // what Help and Settings ask for (0.15.0-beta.19: they were all in the Help menu)
+    function act(what) {
+        if (what === "apps") appSetup.start()
+        else if (what === "tour") { tour.step = 0; tour.visible = true }
+        else if (what === "whatsnew") { whatsNew.notes = mixer.whats_new(); whatsNew.open() }
+        else if (what === "shortcuts") win.showShortcuts()
+        else if (what === "check") { textDialog.title = "Setup check"; textDialog.notes = "```\n" + mixer.cli(JSON.stringify(["--diagnose"])) + "\n```"; textDialog.open() }
+        else if (what === "glitch") win.say(mixer.mark_glitch())
+        else if (what === "refresh") { mixer.refresh_audio(); win.say("Looked at your devices and apps again.") }
+        else if (what === "report") reportDialog.start()
+        else if (what === "hear") win.toggleHear()
+        else if (what === "onair") onAirPanel.open()
+        else if (what === "about") win.showAbout()
+        else if (what === "project") Qt.openUrlExternally("https://github.com/Matt-B-007/Sluice")
+        else if (what === "discord") Qt.openUrlExternally("https://discord.gg/awDvJ5Vj2S")
+        else if (what === "menu-entry") { textDialog.title = "Applications menu"; textDialog.notes = mixer.cli(JSON.stringify(["--install-desktop"])); win.raiseWindow(); textDialog.open() }
+        else if (what === "widgets-show") win.widgetsShown = true
+        else if (what === "widgets-hide") win.widgetsShown = false
+        else if (what === "widgets-close") win.edit("close_all_widgets", [])
+        else if (what === "controllers") { win.raiseWindow(); controllersDialog.open() }
+        else if (what === "window-reset") { win.showNormal(); win.width = Math.min(1440, Screen.desktopAvailableWidth - 40); win.height = Math.min(900, Screen.desktopAvailableHeight - 40); win.raiseWindow() }
+        else if (what === "reset") { win.raiseWindow(); resetDialog.open() }
+        else if (what === "uninstall") { win.raiseWindow(); uninstallDialog.start() }
+    }
+    function raiseWindow() { win.show(); win.raise(); win.requestActivate() }
+    // Settings › When I minimize the window: Hide it in the tray (saved since the Python window, but the Rust window did
+    // not do it until 0.15.0-beta.19)
+    onVisibilityChanged: function(v) {
+        if (v === Window.Minimized && !!win.settings.minimize_to_tray && tray.up && mixer.snapshot === "") win.hide()
+    }
 
     function sourceName(name) {
         var list = win.engineLive.sources || []
@@ -323,58 +450,6 @@ ApplicationWindow {
         MenuItem { text: "Put Listen on the desktop"; onTriggered: win.edit("add_widget", ["channel", "monitor", cardMenu.channel.id]) }
         MenuSeparator {}
         MenuItem { text: "Remove channel…"; enabled: cardMenu.channel && cardMenu.channel.id !== "desktop"; onTriggered: dialogs.openRemove(cardMenu.channel) }
-    }
-    Menu {
-        id: helpMenu
-        property string autostart: "off"
-        property bool hearing: false
-        onAboutToShow: { autostart = mixer.autostart_state(); hearing = mixer.hear_broadcast() }
-        MenuItem { text: "Set up your apps…"; onTriggered: appSetup.start() }
-        MenuItem { text: "Hear my stream (Ctrl+H)"; checkable: true; checked: helpMenu.hearing; onTriggered: win.toggleHear() }
-        MenuItem { text: "Refresh devices and apps"; onTriggered: { mixer.refresh_audio(); win.say("Looked at your devices and apps again.") } }
-        MenuItem { text: "I heard a glitch (Ctrl+Shift+G)"; onTriggered: win.say(mixer.mark_glitch()) }
-        Menu {
-            title: "Desktop widgets"
-            MenuItem { text: win.widgetsShown ? "Hide my widgets" : "Show my widgets"; onTriggered: win.widgetsShown = !win.widgetsShown }
-            MenuItem { text: "Close all widgets"; enabled: (win.settings.desktop_widgets || []).length > 0; onTriggered: win.edit("close_all_widgets", []) }
-        }
-        Menu {
-            title: "Window"
-            MenuItem { text: "Full screen (F11)"; checkable: true; checked: win.visibility === Window.FullScreen; onTriggered: win.toggleFullScreen() }
-            MenuItem { text: "Reset window size"; onTriggered: { win.showNormal(); win.width = 1440; win.height = 900 } }
-            MenuItem { text: "Hide to tray"; enabled: tray.up; onTriggered: win.hide() }
-        }
-        Menu {
-            title: "Open folder"
-            MenuItem { text: "Settings"; onTriggered: Qt.openUrlExternally(mixer.folder("settings")) }
-            MenuItem { text: "Logs"; onTriggered: Qt.openUrlExternally(mixer.folder("logs")) }
-        }
-        MenuItem { text: "Reset all settings to the defaults…"; onTriggered: resetDialog.open() }
-        MenuItem { text: "Check my setup…"; onTriggered: { textDialog.title = "Setup check"; textDialog.notes = "```\n" + mixer.cli(JSON.stringify(["--diagnose"])) + "\n```"; textDialog.open() } }
-        MenuItem { text: "Report a problem…"; onTriggered: reportDialog.start() }
-        MenuItem { text: "Controllers (MIDI)…"; onTriggered: controllersDialog.open() }
-        MenuItem { text: "What's new"; onTriggered: { whatsNew.notes = mixer.whats_new(); whatsNew.open() } }
-        MenuItem { text: "Show the first-run tour"; onTriggered: { tour.step = 0; tour.visible = true } }
-        MenuItem { text: "Keyboard shortcuts (F1)"; onTriggered: win.showShortcuts() }
-        MenuItem { text: "About Sluice"; onTriggered: win.showAbout() }
-        MenuItem { text: "Project page"; onTriggered: Qt.openUrlExternally("https://github.com/Matt-B-007/Sluice") }
-        MenuItem { text: "Join the Discord"; onTriggered: Qt.openUrlExternally("https://discord.gg/awDvJ5Vj2S") }
-        Menu {
-            title: "Start Sluice when I log in"
-            Repeater {
-                model: [["off", "No"], ["window", "Yes, with its window"], ["minimized", "Yes, minimized"]]
-                MenuItem {
-                    required property var modelData
-                    text: modelData[1]; checkable: true
-                    checked: helpMenu.autostart === modelData[0]
-                    onTriggered: { mixer.cli(JSON.stringify(["--autostart", modelData[0]])); helpMenu.autostart = mixer.autostart_state() }
-                }
-            }
-        }
-        MenuItem { text: "Add Sluice to the applications menu"; onTriggered: { textDialog.title = "Applications menu"; textDialog.notes = mixer.cli(JSON.stringify(["--install-desktop"])); textDialog.open() } }
-        MenuItem { text: "Uninstall Sluice…"; onTriggered: uninstallDialog.start() }
-        MenuSeparator {}
-        MenuItem { text: "Keyboard: Ctrl+M mute mic · Ctrl+, Settings · Ctrl+Q quit"; enabled: false }
     }
     OnAirPanel { id: onAirPanel; parent: shell; mixer: theMixer; settings: win.settings; live: win.engineLive }
     Tour {
@@ -432,7 +507,16 @@ ApplicationWindow {
                 var mic = win.micChannel
                 return mic && win.levels[mic.id] && win.levels[mic.id].stream > 0.25 ? "talking" : "idle"
             })
-            item.dot = Qt.binding(function() { return (win.engineLive.errors || []).length ? "warning" : "" })
+            item.style = Qt.binding(function() { return win.settings.tray_style || "colour" })
+            // the dot: red while it breaks up, amber for crackles or a problem, blue for an update (0.15.0-beta.19: crackles
+            // and updates showed nothing)
+            item.dot = Qt.binding(function() {
+                var h = win.engineLive.health || {}
+                if (h.state === "bad") return "problem"
+                if (h.state === "crackle" || (win.engineLive.errors || []).length) return "warning"
+                if (win.update.state === "available" || win.update.state === "ready") return "update"
+                return ""
+            })
             item.tooltip = Qt.binding(function() { return "Sluice: " + (win.micMuted ? "microphone muted" : "microphone live") })
             item.toggleWindow.connect(function() { if (win.visible) win.hide(); else { win.show(); win.raise(); win.requestActivate() } })
             item.openOnAir.connect(function() { win.show(); onAirPanel.open() })
@@ -499,7 +583,10 @@ ApplicationWindow {
     // the engine's levels, 20 times a second (the demo has its own movement)
     property var engineLive: ({})
     Timer {
-        interval: Theme.frameMs; repeat: true; running: !mixer.demo
+        // as often as Smoothness says while something shows the sound; four times a second while Sluice is only in the tray
+        // (the tray's talking light and Audio health still follow it) (0.15.0-beta.19)
+        interval: (win.visible && win.visibility !== Window.Minimized) || (win.widgetsShown && (win.settings.desktop_widgets || []).length > 0) ? Theme.frameMs : 250
+        repeat: true; running: !mixer.demo
         onTriggered: {
             var text = mixer.live()
             if (!text) return
@@ -530,12 +617,13 @@ ApplicationWindow {
     // SLUICE_SNAPSHOT: draw once into a picture and quit (the screenshots and the tests)
     Component.onDestruction: {}
     Timer {
-        interval: 100; running: mixer.snapshot !== "" && mixer.snapshot_view !== ""; repeat: false
+        interval: 100; running: mixer.snapshot !== "" && win.snapView !== ""; repeat: false
         onTriggered: {
-            var v = mixer.snapshot_view, mic = win.micChannel
+            var v = win.snapView, mic = win.micChannel
             if (v === "effects" && mic) win.openEffects(mic)
-            else if (v === "settings") settingsWindow.show()
+            else if (v.indexOf("settings") === 0) { settingsWindow.section = Math.max(0, ["settings", "settings-desktop", "settings-updates", "settings-yours"].indexOf(v)); settingsWindow.show() }
             else if (v === "onair") onAirPanel.open()
+            else if (v === "help") helpPanel.open()
             else if (v === "inputs" && mic) dialogs.openInputs(mic)
             else if (v === "apps") dialogs.openApps(win.channels.find(function(c) { return c.id === "music" }) || win.channels[1])
             else if (v === "add") dialogs.openAdd()
@@ -549,7 +637,7 @@ ApplicationWindow {
     // SLUICE_SNAPSHOT_VIEW=readouts: all sixteen dial readouts at once, so the drawing test runs every style
     Loader {
         id: readoutGallery
-        active: mixer.snapshot_view === "readouts"
+        active: win.snapView === "readouts"
         anchors.fill: parent
         z: 100
         sourceComponent: ReadoutGallery {}
@@ -558,10 +646,10 @@ ApplicationWindow {
         interval: 900; running: mixer.snapshot !== ""; repeat: false
         onTriggered: {
             // SLUICE_SNAPSHOT_VIEW: another part instead (effects, settings, onair, tour, inputs, apps)
-            var view = mixer.snapshot_view
+            var view = win.snapView
             var target = shell
             if (view === "effects" || view === "measure") target = effectsWindow.picture
-            else if (view === "settings") target = settingsWindow.picture
+            else if (view.indexOf("settings") === 0) target = settingsWindow.picture
             else if (view === "readouts" && readoutGallery.item) target = readoutGallery.item
             target.grabToImage(function(result) { result.saveToFile(mixer.snapshot); Qt.quit() })
         }

@@ -245,6 +245,9 @@ pub fn setting_allowed(key: &str, value: &Value) -> bool {
         "accent" => value
             .as_str()
             .is_some_and(|v| ["plasma", "arc", "nebula", "toxic", "solar", "chrome"].contains(&v)),
+        "tray_style" => value
+            .as_str()
+            .is_some_and(|v| ["colour", "light", "dark"].contains(&v)),
         "readout_mode" => value
             .as_str()
             .is_some_and(|v| ["all", "each", "auto"].contains(&v)),
@@ -780,6 +783,7 @@ impl qobject::Mixer {
             "mic_auto_skip",
             "readout_all",
             "readout_each",
+            "tray_style",
         ];
         let key = text(key);
         if !ALLOWED.contains(&key.as_str()) {
@@ -1650,6 +1654,7 @@ impl qobject::Mixer {
             return QString::default();
         };
         let l = e.live();
+        let health = health_now(&l);
         let data = serde_json::json!({
             "channels": l.channels.iter().map(|(k, (out, inn))| (k.clone(), serde_json::json!([out, inn])))
                 .collect::<serde_json::Map<String, Value>>(),
@@ -1667,9 +1672,70 @@ impl qobject::Mixer {
             "sources": l.sources,
             "apps": l.apps,
             "mic_muted": MIC_MUTED.load(std::sync::atomic::Ordering::Relaxed),
+            "health": health,
         });
         QString::from(data.to_string().as_str())
     }
+}
+
+/// Audio health (0.15.0-beta.19): the crackles the engine counted, when, and what to do about them.
+static HEALTH: std::sync::Mutex<Option<(crate::health::Crackles, std::time::Instant, u64, f64)>> =
+    std::sync::Mutex::new(None);
+
+fn health_now(l: &crate::engine::Live) -> Value {
+    use crate::health;
+    let Ok(mut guard) = HEALTH.lock() else {
+        return Value::Null;
+    };
+    let (crackles, epoch, logged, logged_at) = guard.get_or_insert_with(|| {
+        (
+            health::Crackles::default(),
+            std::time::Instant::now(),
+            0,
+            -99.0,
+        )
+    });
+    let now = epoch.elapsed().as_secs_f64();
+    crackles.update(l.xruns, now);
+    // crackles in the log, at most every ten seconds, with what they need for a bug report
+    if crackles.total > *logged && now - *logged_at >= 10.0 {
+        crate::note!(
+            "sluice: crackles: {} more ({} counted, {} while Sluice ran late), {} in the last minute; buffer {} frames at {} Hz, load {:.0}%",
+            crackles.total - *logged,
+            l.xruns,
+            l.xruns_ours,
+            crackles.within(60.0, now),
+            l.blocksize,
+            l.sample_rate,
+            l.load * 100.0
+        );
+        *logged = crackles.total;
+        *logged_at = now;
+    }
+    let frames = l.blocksize as u32;
+    let rate = if l.sample_rate > 0 {
+        l.sample_rate as u32
+    } else {
+        48000
+    };
+    let state = crackles.state(now);
+    let offer = crackles.offer(frames, now, 0.0);
+    serde_json::json!({
+        "state": state,
+        "title": health::title(state),
+        "frames": frames,
+        "rate": rate,
+        "delay": health::delay_text(frames, rate),
+        "quality": health::rate_text(rate),
+        "total": crackles.total,
+        "ours": l.xruns_ours,
+        "minute": crackles.within(60.0, now),
+        "last": crackles.last_ago(now).map(health::ago_text),
+        "bars": crackles.bars(now),
+        "offer": offer,
+        "offer_delay": offer.map(|f| health::delay_text(f, rate)),
+        "choices": crate::engine::BUFFER_CHOICES.iter().map(|f| serde_json::json!([f, health::delay_text(*f, rate)])).collect::<Vec<_>>(),
+    })
 }
 
 /// What the updater found or did, for the window: {"state": "checking"|"none"|"available"|"downloading"|"ready"|"error",
@@ -1790,6 +1856,10 @@ mod tests {
         assert!(
             setting_allowed("buffer_frames", &json!(2048))
                 && !setting_allowed("buffer_frames", &json!(100))
+        );
+        assert!(
+            setting_allowed("tray_style", &json!("dark"))
+                && !setting_allowed("tray_style", &json!("pink"))
         );
         assert!(
             setting_allowed("readout_mode", &json!("each"))

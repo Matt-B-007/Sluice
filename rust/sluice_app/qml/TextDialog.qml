@@ -8,18 +8,14 @@ SluiceDialog {
     id: root
     property string notes: ""
     dialogWidth: Math.min(760, parent ? parent.width - 80 : 760)
-    ScrollView {
-        width: parent.width
-        height: 380
-        clip: true
-        Text {
-            width: root.availableWidth - 20
-            text: root.notes
-            textFormat: Text.MarkdownText
-            wrapMode: Text.WordWrap
-            color: Theme.text2
-            font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
-        }
+    // (straight in the dialog: it scrolls when the text is long, 0.15.0-beta.19)
+    Text {
+        width: root.availableWidth
+        text: root.notes
+        textFormat: Text.MarkdownText
+        wrapMode: Text.WordWrap
+        color: Theme.text2
+        font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
     }
     buttons: [HudButton { text: "Close"; tone: Theme.listen; onClicked: root.close() }]
 }

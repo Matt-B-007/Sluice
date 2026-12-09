@@ -16,7 +16,7 @@ test_a_release_is_installed_for_this_user_only() {
     assert_contains "$(cat "$HOME/.local/bin/sluice")" "exec '$(program)/bin/sluice' \"\$@\""
     assert_contains "$(cat "$HOME/.local/bin/sluice")" "Written by Sluice's install.sh"
     assert_file "$HOME/.local/share/applications/sluice.desktop"
-    assert_contains "$("$HOME/.local/bin/sluice" --version)" "sluice 0.15.0-beta.18"
+    assert_contains "$("$HOME/.local/bin/sluice" --version)" "sluice 0.15.0-beta.19"
     [ ! -e "$(program)/.venv" ] || fail "no Python environment may be made"
     assert_file "$HOME/Downloads/sluice/install.sh"  # (--yes: the download is kept, and it says so)
     assert_contains "$out" "is no longer needed; you can delete it"

@@ -34,18 +34,13 @@ SluiceDialog {
             text: "Keep my settings, presets, controller bindings and logs"
             onToggled: root.refresh()
         }
-        Controls.ScrollView {
-            width: parent.width
-            height: 260
-            clip: true
-            Text {
-                width: root.availableWidth - 20
-                text: root.plan.replace("(dry run) nothing was removed.", "")
-                wrapMode: Text.WrapAnywhere
-                color: Theme.text2
-                font.family: Theme.monoFamily
-                font.pixelSize: Theme.px(12)
-            }
+        Text {
+            width: root.availableWidth
+            text: root.plan.replace("(dry run) nothing was removed.", "")
+            wrapMode: Text.WrapAnywhere
+            color: Theme.text2
+            font.family: Theme.monoFamily
+            font.pixelSize: Theme.px(12)
         }
     }
     buttons: [

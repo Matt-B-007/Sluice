@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Settings window: the Kirigami version where KDE's libraries are installed, the Qt Quick Controls one otherwise.
+// The Settings window (SettingsPlain.qml draws what is in it).
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
@@ -24,30 +24,24 @@ ApplicationWindow {
     property var mixer: null
     property var settings: ({})
     property var update: ({})
-    readonly property bool kirigami: kirigamiLoader.status === Loader.Ready
+    property bool widgetsShown: true
+    signal action(string what)
     title: "Sluice Settings"
-    width: 680; height: 600
+    width: 760; height: 620
+    minimumWidth: 420; minimumHeight: 360
     color: Theme.clean ? "#1c1e24" : "#0b0e13"
     property alias picture: picture
+    property alias section: page.section
+    // (0.15.0-beta.19: one Settings design for everyone; the KDE Kirigami version is gone, see SettingsPlain.qml)
     Rectangle {   // (the window's own picture, for snapshots)
-    id: picture
-    anchors.fill: parent
-    color: root.color
-    Loader {
-        id: kirigamiLoader
+        id: picture
         anchors.fill: parent
-        active: Qt.application.arguments.indexOf("--no-kirigami") < 0
-        source: "qrc:/qt/qml/Sluice/qml/SettingsKirigami.qml"
-        onLoaded: {
-            item.mixer = Qt.binding(function() { return root.mixer })
-            item.settings = Qt.binding(function() { return root.settings })
-            item.update = Qt.binding(function() { return root.update })
+        color: root.color
+        SettingsPlain {
+            id: page
+            anchors.fill: parent
+            mixer: root.mixer; settings: root.settings; update: root.update; widgetsShown: root.widgetsShown
+            onAction: function(what) { root.action(what) }
         }
     }
-    Loader {
-        anchors.fill: parent
-        active: kirigamiLoader.status !== Loader.Ready && kirigamiLoader.status !== Loader.Loading
-        sourceComponent: SettingsPlain { mixer: root.mixer; settings: root.settings; update: root.update }
-    }
-}
 }

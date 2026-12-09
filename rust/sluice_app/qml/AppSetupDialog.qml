@@ -96,9 +96,10 @@ SluiceDialog {
 
     Controls.ScrollView {
         width: root.availableWidth
-        height: Math.min(560, root.parent ? root.parent.height - 200 : 560)
+        height: Math.min(setupColumn.implicitHeight + 4, Math.max(200, root.height - 220))
         clip: true
         Column {
+            id: setupColumn
             width: root.availableWidth - 16
             spacing: 14
             Text {
@@ -152,7 +153,8 @@ SluiceDialog {
                                 font.family: Theme.textFamily; font.pixelSize: Theme.px(12); Layout.fillWidth: true; horizontalAlignment: Text.AlignRight
                             }
                         }
-                        Controls.Switch {
+                        SluiceSwitch {
+                            width: parent.width
                             visible: card.modelData.switch !== ""
                             text: card.modelData.switch === "obs_desktop_auto"
                                   ? "OBS gets all your channels (Desktop Audio becomes everything but your mic)"

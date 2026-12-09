@@ -23,13 +23,13 @@ failed=0
 count=0
 for pair in "console 0" "clean 0" "clean 1"; do
     read -r look glass <<<"$pair"
-    for view in "" effects settings onair inputs apps tour add uninstall setup measure appsetup readouts; do
+    for view in "" effects settings settings-desktop settings-updates settings-yours help onair inputs apps tour add uninstall setup measure appsetup readouts; do
         name="${look}-${glass}-${view:-main}"
         log="$out/$name.log"
         code=0
         SLUICE_SNAPSHOT="$out/$name.png" SLUICE_SNAPSHOT_VIEW="$view" timeout -s KILL 30 "$window" --demo --look "$look" --glass "$glass" \
             >"$log" 2>&1 || code=$?
-        # (Kirigami is optional: the Settings fall back without it; the offscreen platform has no tray)
+        # (the offscreen platform has no tray; the Kirigami line is for copies before beta.19, which had a KDE Settings page)
         problems="$(grep -E "TypeError|ReferenceError|Binding loop|Unable to assign|is not a type|unavailable|failed to load|Cannot assign|could not be made|Error:|is not installed|Could not (find|load) the Qt platform plugin" "$log" \
             | grep -v "org.kde.kirigami" || true)"
         if [ -n "$problems" ]; then

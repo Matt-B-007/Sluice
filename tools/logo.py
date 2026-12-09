@@ -5,7 +5,6 @@ from it (sluice.svg, the launcher icon and the small PNGs); the tray draws its s
 
 from __future__ import annotations
 
-from functools import lru_cache
 from typing import Optional
 
 # The S's centre line (an S standing up, -0.6 to 0.6), laid on its side and placed as in the render
@@ -38,7 +37,7 @@ def s_path(scale: float = 57.5 * 0.84, centre: float = 64.0) -> str:
     return " ".join(out)
 
 
-def svg(s_width: float = 5.5, ring: str = "", s_colour: str = "", closed: bool = False) -> str:
+def svg(s_width: float = 5.5, ring: str = "", s_colour: str = "", closed: bool = False, ring_width: float = 10.5) -> str:
     """The logo as SVG text. ``ring`` and ``s_colour`` draw them in one colour (the tray's states); ``closed`` closes the ring
     (the tray while you talk)."""
     import math
@@ -50,11 +49,11 @@ def svg(s_width: float = 5.5, ring: str = "", s_colour: str = "", closed: bool =
     ring_stroke = ring or "url(#ring)"
     s_stroke = s_colour or "url(#silver)"
     if closed:
-        ring_part = f'<circle cx="64" cy="64" r="{r}" fill="none" stroke="{ring_stroke}" stroke-width="10.5"/>'
+        ring_part = f'<circle cx="64" cy="64" r="{r}" fill="none" stroke="{ring_stroke}" stroke-width="{ring_width}"/>'
     else:
         ring_part = (
             f'<path d="M{x1:.2f} {y1:.2f} A{r} {r} 0 1 1 {x2:.2f} {y2:.2f}" fill="none" stroke="{ring_stroke}" '
-            'stroke-width="10.5" stroke-linecap="round"/>'
+            f'stroke-width="{ring_width}" stroke-linecap="round"/>'
         )
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
 <title>Sluice</title>
@@ -77,14 +76,6 @@ the large PNGs come from the Blender render (docs/logo-render.png). -->
 TRAY_STATES = ("idle", "talking", "muted", "disconnected")
 # 0.13.1: the House Standard's amber and red status colours; 0.15.0-beta.10: blue for an update
 TRAY_DOTS = {"warning": "#fbbf24", "problem": "#f87171", "update": "#60a5fa"}
-_TRAY_SIZES = (16, 22, 24, 32, 48, 64)
-
-
-@lru_cache(maxsize=32)
-def _logo_svg(px: int, ring: str = "", s_colour: str = "", closed: bool = False) -> bytes:
-    """0.15.0-beta.16: the logo as SVG text for the tray, in this state's colours, with a bolder S at small sizes."""
-    width = 5.5 if px >= 48 else 7.5 if px >= 24 else 9.0
-    return svg(width, ring, s_colour, closed).encode("utf-8")
 
 
 # 0.15.0-beta.16: the new logo (the dial ring from Listen blue to Broadcast orange, a silver S). Idle: the logo as it is.
@@ -95,23 +86,52 @@ MUTED_RED = "#ef4444"
 DISCONNECTED_GREY = "#8a94a3"
 
 
-TRAY_CROP = (4.0, 120.0)  # the logo's round badge: from 4, 120 units wide (of its 128)
+# 0.15.0-beta.19: the tray icon looked smaller than the others: it was the whole logo, a dark round badge with a thin ring,
+# and on a dark panel the badge vanished and only the ring showed. Now a glyph made for the tray: no badge, the ring and S
+# bolder and filling the square as the other tray icons do, in three styles: the logo's colours, white (for dark panels)
+# and dark (for light panels), as Settings › Your desktop › Tray icon chooses.
+TRAY_STYLES = {"colour": None, "light": "#f4f6fa", "dark": "#1d2230"}
+TRAY_PX = 128  # (drawn large and shrunk by the panel: it stays sharp on high-resolution screens and large panels)
 
 
-def tray_pixmap(state: str, px: int, dot: Optional[str] = None, dark_panel: bool = True):
-    """The logo for the system tray, on a transparent background like the logo itself (Sluice's tray is the House Standard's
-    reference):
+def tray_glyph_svg(state: str, style: str = "colour", dark_panel: bool = True) -> str:
+    """The tray glyph as SVG text in a 128-unit square: the ring (radius 52, 16 wide) and the S (14 wide), with no badge."""
+    import math
 
-    - idle: the logo as it is; talking: the ring closes and lights up in full bright green (the dark or light variant, to
-      suit the panel) (0.15.0-beta.16: the new logo);
-    - muted (on purpose): the whole logo fades, the ring turns red, and a red badge sits in the bottom-right corner;
-    - disconnected (0.13.1): the whole logo in grey, faded (the microphone cannot be read, so it never shows talking);
-    - ``dot`` (0.13.1): "warning" (amber) or "problem" (red), a small dot in the bottom-right corner, or the top-right while
-      the mute badge has the bottom-right.
+    mono = TRAY_STYLES.get(style)
+    r, ring_w, s_w = 51.0, 17.0, 14.0
+    start, end = math.radians(135), math.radians(405)
+    x1, y1 = 64 + r * math.cos(start), 64 + r * math.sin(start)
+    x2, y2 = 64 + r * math.cos(end), 64 + r * math.sin(end)
+    talking = TALKING_DARK if (dark_panel or style == "light") else TALKING_LIGHT
+    ring = {"talking": talking, "muted": MUTED_RED, "disconnected": DISCONNECTED_GREY}.get(state, mono or "url(#ring)")
+    s_colour = DISCONNECTED_GREY if state == "disconnected" else (mono or "#f2f4f8")
+    if state == "talking":
+        ring_part = f'<circle cx="64" cy="64" r="{r}" fill="none" stroke="{ring}" stroke-width="{ring_w}"/>'
+    else:
+        ring_part = (
+            f'<path d="M{x1:.2f} {y1:.2f} A{r} {r} 0 1 1 {x2:.2f} {y2:.2f}" fill="none" stroke="{ring}" '
+            f'stroke-width="{ring_w}" stroke-linecap="round"/>'
+        )
+    # (a thin dark outline under the colour S, so it shows on light panels too)
+    outline = (
+        f'<path d="{s_path(57.5 * 0.80)}" fill="none" stroke="#10131a" stroke-opacity="0.55" stroke-width="{s_w + 5}" '
+        'stroke-linecap="round" stroke-linejoin="round"/>'
+        if mono is None and state != "disconnected"
+        else ""
+    )
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+<defs><linearGradient id="ring" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2a7dff"/><stop offset="1" stop-color="#ff7414"/></linearGradient></defs>
+{ring_part}
+{outline}
+<path d="{s_path(57.5 * 0.80)}" fill="none" stroke="{s_colour}" stroke-width="{s_w}" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+"""
 
-    The picture is cropped to the logo so it fills the tray slot like the other icons there, and drawn at the exact pixel
-    size so it stays sharp."""
-    from PySide6.QtCore import QPointF, QRectF, Qt
+
+def tray_glyph(state: str, px: int, dot: Optional[str] = None, style: str = "colour"):
+    """The tray glyph as a picture: faded when muted or disconnected, a red mute badge and the status dot as before."""
+    from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
     from PySide6.QtSvg import QSvgRenderer
 
@@ -119,30 +139,18 @@ def tray_pixmap(state: str, px: int, dot: Optional[str] = None, dark_panel: bool
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    origin, size = TRAY_CROP
-    k = px / size
+    k = px / 128.0
     painter.scale(k, k)
-    painter.translate(-origin, -origin)  # from here on everything is drawn in the logo's own 128-unit picture
-    talking = TALKING_DARK if dark_panel else TALKING_LIGHT
-    if state == "talking":  # the ring closes and lights up
-        text = _logo_svg(px, talking, "", True)
-    elif state == "muted":
-        text = _logo_svg(px, MUTED_RED)
-    elif state == "disconnected":  # all grey: the ring and the S
-        text = _logo_svg(px, DISCONNECTED_GREY, DISCONNECTED_GREY)
-    else:
-        text = _logo_svg(px)
-    renderer = QSvgRenderer(text)
+    renderer = QSvgRenderer(QByteArray(tray_glyph_svg(state, style).encode("utf-8")))
     if state in ("muted", "disconnected"):
-        painter.setOpacity(0.45)
-    if renderer.isValid():
-        renderer.render(painter, QRectF(origin, origin, size, size))
+        painter.setOpacity(0.55)
+    renderer.render(painter, QRectF(0, 0, 128, 128))
     painter.setOpacity(1.0)
-    end = origin + size
+    rim = QColor("#10131a") if style != "dark" else QColor("#f4f6fa")
     if state == "muted":
-        radius = 0.234 * size  # the badge keeps its share of the icon
-        centre = QPointF(end - radius - 1.0, end - radius - 1.0)
-        painter.setPen(QPen(QColor("#10131a"), max(1.0 / k, 3.0)))  # a dark rim so the badge stands out on any tray
+        radius = 30.0
+        centre = QPointF(128 - radius - 1.0, 128 - radius - 1.0)
+        painter.setPen(QPen(rim, 6.0))
         painter.setBrush(QColor(MUTED_RED))
         painter.drawEllipse(centre, radius, radius)
         painter.setPen(Qt.PenStyle.NoPen)
@@ -150,10 +158,10 @@ def tray_pixmap(state: str, px: int, dot: Optional[str] = None, dark_panel: bool
         bar_w, bar_h = radius * 1.0, radius * 0.3
         painter.drawRoundedRect(QRectF(centre.x() - bar_w / 2, centre.y() - bar_h / 2, bar_w, bar_h), bar_h / 2, bar_h / 2)
     if dot in TRAY_DOTS:
-        radius = 0.17 * size
-        y = origin + radius + 1.0 if state == "muted" else end - radius - 1.0  # the badge keeps the bottom-right
-        centre = QPointF(end - radius - 1.0, y)
-        painter.setPen(QPen(QColor("#10131a"), max(1.0 / k, 3.0)))
+        radius = 22.0
+        y = radius + 1.0 if state == "muted" else 128 - radius - 1.0
+        centre = QPointF(128 - radius - 1.0, y)
+        painter.setPen(QPen(rim, 6.0))
         painter.setBrush(QColor(TRAY_DOTS[dot]))
         painter.drawEllipse(centre, radius, radius)
     painter.end()

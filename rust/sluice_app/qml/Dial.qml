@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A mix's dial in either look (ui_dial.Dial in the Python window), with the 0.15.0-beta.16 depth and silver.
 //   Console: a rendered well and raised bezel, 40 segments lit by the sound, the set level as an arc with a polished
-//   silver needle and bead, the colour glowing in the well, a brushed silver lip on the bezel.
+//   silver needle and bead, a brushed silver lip on the bezel.
 //   Clean: a rendered dip with the arc in a soft channel (silver rim), the level as a smooth arc with a silver bead, the
-//   sound as a brighter inner arc.
+//   sound as a brighter inner arc. (No coloured glow in the middle since 0.15.0-beta.19.)
 // Drag up or down (or the wheel, or the arrow keys) to set the level.
 import QtQuick
 import Sluice
@@ -17,6 +17,7 @@ Item {
     property bool muted: false
     property bool linked: false
     property string caption: ""
+    property bool editing: false     // typing a level (Enter or a right-click)
     property string readout: ""     // the Console look's readout style under the number ("" for none)
     readonly property bool showsReadout: !Theme.clean && readout !== ""
     signal moved(real db)
@@ -101,12 +102,8 @@ Item {
             var g = getContext("2d"); g.reset()
             var k = root.k, cx = width / 2, cy = height / 2
             var level = root.muted ? 0 : Math.max(0, Math.min(1, root.live))
-            var glowR = (Theme.clean ? 40 : 39) * k
-            var strength = Theme.clean ? 0.04 + 0.10 * level : (root.muted ? 0.06 : 0.10 + 0.22 * level)
-            var rg = g.createRadialGradient(cx, cy, 0, cx, cy, glowR)
+            // (no coloured glow in the middle any more, 0.15.0-beta.19: the ring shows the sound)
             var c = Qt.color(root.shown)
-            rg.addColorStop(0, Qt.rgba(c.r, c.g, c.b, strength)); rg.addColorStop(1, Qt.rgba(c.r, c.g, c.b, 0))
-            if (!Theme.reduce) { g.fillStyle = rg; g.beginPath(); g.arc(cx, cy, glowR, 0, 2 * Math.PI); g.fill() }
             if (level <= 0.004) return
             if (Theme.clean) {
                 g.lineCap = "round"; g.lineWidth = 3 * k
@@ -231,9 +228,57 @@ Item {
         cursorShape: Qt.SizeVerCursor
         property real startY: 0
         property real startPos: 0
-        onPressed: function(e) { startY = e.y; startPos = root.pos; root.forceActiveFocus() }
-        onPositionChanged: function(e) { if (pressed) root.moved(Theme.posToDb(startPos + (startY - e.y) / 220)) }
-        onWheel: function(w) { root.moved(Math.max(Theme.minDb, Math.min(Theme.maxDb, root.db + (w.angleDelta.y > 0 ? 1 : -1)))) }
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onPressed: function(e) { startY = e.y; startPos = root.pos; root.forceActiveFocus(); if (e.button === Qt.RightButton) root.typeLevel() }
+        onDoubleClicked: function(e) { if (e.button === Qt.LeftButton) root.moved(0) }
+        onPositionChanged: function(e) { if (pressed && pressedButtons & Qt.LeftButton) root.moved(Theme.posToDb(startPos + (startY - e.y) / 220)) }
+        // one notch is one dB, on whole numbers (0.15.0-beta.19). Smooth-scrolling wheels and touchpads send a notch as many
+        // small steps, which used to move a dB each; they are added up here. The level the steps start from is kept
+        // until the change has come back, so quick notches are not lost or doubled.
+        property real rest: 0
+        property real target: NaN
+        onWheel: function(w) {
+            w.accepted = true                     // (the page behind does not scroll while the dial turns)
+            rest += w.angleDelta.y !== 0 ? w.angleDelta.y : w.pixelDelta.y * 4
+            var notches = rest > 0 ? Math.floor(rest / 120) : Math.ceil(rest / 120)
+            if (notches === 0) return
+            rest -= notches * 120
+            var from = isNaN(target) ? Math.round(root.db) : target
+            target = Math.max(Theme.minDb, Math.min(Theme.maxDb, from + notches))
+            settle.restart()
+            root.moved(target)
+        }
+        Timer { id: settle; interval: 400; onTriggered: { parent.target = NaN; parent.rest = 0 } }
+    }
+    // Home puts it back to 0 dB; Enter (or a right-click) lets you type a level: "-6" or "-6 dB" in dB, "80%" in percent
+    // (0.15.0-beta.19: the README promised these, but the Rust dial had lost them)
+    Keys.onPressed: function(e) {
+        if (e.key === Qt.Key_Home) { root.moved(0); e.accepted = true }
+        else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && !root.editing) { root.typeLevel(); e.accepted = true }
+    }
+    function typeLevel() { typing.text = Theme.levelUnits === "percent" ? Theme.levelText(root.db) : (Math.round(root.db * 10) / 10).toString(); root.editing = true; typing.selectAll(); typing.forceActiveFocus() }
+    function typed(text) {
+        var t = text.trim().toLowerCase(), v = parseFloat(t.replace("db", "").replace("%", "").replace("−", "-"))
+        if (!isNaN(v)) root.moved(Math.max(Theme.minDb, Math.min(Theme.maxDb, t.indexOf("%") >= 0 ? Theme.pctToDb(v) : v)))
+        root.editing = false
+        root.forceActiveFocus()
+    }
+    Rectangle {
+        visible: root.editing
+        anchors.centerIn: parent
+        width: 76 * root.k; height: 26 * root.k; radius: Theme.clean ? 6 : 0
+        color: Theme.clean ? "#2a2d35" : "#0e1218"; border.color: Theme.accent
+        z: 5
+        TextInput {
+            id: typing
+            anchors.fill: parent; anchors.margins: 4
+            horizontalAlignment: TextInput.AlignHCenter; verticalAlignment: TextInput.AlignVCenter
+            color: Theme.text; selectionColor: Theme.listen; font.family: Theme.monoFamily; font.pixelSize: 14 * root.k
+            onAccepted: root.typed(text)
+            onActiveFocusChanged: if (!activeFocus) root.editing = false
+            Keys.onEscapePressed: { root.editing = false; root.forceActiveFocus() }
+            Accessible.name: root.caption + " level: type a number of dB, or a percentage"
+        }
     }
     Keys.onUpPressed: function(e) { root.moved(Math.min(Theme.maxDb, root.db + ((e.modifiers & Qt.ShiftModifier) ? 0.1 : 1))) }
     Keys.onDownPressed: function(e) { root.moved(Math.max(Theme.minDb, root.db - ((e.modifiers & Qt.ShiftModifier) ? 0.1 : 1))) }

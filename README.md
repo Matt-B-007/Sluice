@@ -40,39 +40,42 @@ An open-source virtual audio mixer for Linux (PipeWire). Put your mic, games, mu
   "Sluice: Music for OBS", ...), so a recorder can capture it on its own track. See *What the devices are called*.
 - **Apps set themselves up**: leave every app's speaker and microphone on *Default*. Sluice puts each app on its channel,
   switches voice apps (Discord, Zoom, Teams, browser calls) that use your microphone directly to Sluice: Mic, and gives OBS's
-  Desktop Audio all your channels except your mic. *Settings › Set up your apps* shows how each app is set up right now.
+  Desktop Audio all your channels except your mic. *Help (?) › Set up your apps* shows how each app is set up right now.
 - **Effects on every channel**: gain, high-pass, echo reducer, noise reducer, noise gate, 3-band EQ, compressor and limiter.
   The built-in ones always run in the best order, and their starting values are chosen for a voice in an ordinary,
   noisy, echoing room (fan, air conditioner, TV, traffic), not a studio. A **Measure my room** button sets the noise
   gate for your room and microphone. See *Effects*.
-- **A launcher for the desktop**: *Settings › General › Add Sluice to the applications menu* (or `sluice --install-desktop`) gives
+- **A launcher for the desktop**: *Settings › Your desktop › Applications menu* (or `sluice --install-desktop`) gives
   Sluice an icon and an entry in your launcher, so you can start it like any other app.
 - **Hardware control**: drive faders and mutes from a **Stream Deck** (or any button that can run a command) and from
-  **MIDI** faders, knobs and pads. See *Controllers* below (*Settings › Controllers*).
+  **MIDI** faders, knobs and pads. See *Controllers* below (*Settings › Your desktop › Controllers*).
 - **Hear what your audience hears**: the *Hear my stream* button under Headphones plays the Broadcast mix in your
   own output so you can check it, and *Listen* returns when you turn it off. It always starts off.
 - Peak meters everywhere, a limiter on each mix, and your layout is saved to `~/.config/sluice/config.json`.
 
 ![Effects window: the Noise Gate's sliders and graph, with your voice live](docs/effects.png)
 
-The On Air panel (the On Air button in the top bar, Ctrl+Shift+O, or a middle-click on the tray icon), and Settings › Appearance (the accent colour and the sixteen dial readouts):
+The On Air panel (the On Air button in the top bar, Ctrl+Shift+O, or a middle-click on the tray icon), and Settings › Look (the accent colour and the sixteen dial readouts):
 
 ![On Air panel](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.15.0-beta.18
-- **Measure my room** can no longer wait for ever when PipeWire's recorder stops answering.
-- **The checks** can no longer hang for hours on GitHub: a stuck step now fails in minutes and says where it stopped.
+## What's new in 0.15.0-beta.19
+- **Audio health shows real numbers again**, with crackles counted, a strip of the last ten minutes, and when the last one
+  was. **Delay** (PipeWire's buffer) is a click away there, with a **Fix** button after crackles. Crackles go in the log.
+- **Settings in four clear sections**: Look, Your desktop, Updates, Your settings. It shows only the choices for your look.
+  The same design everywhere (the separate KDE page is gone).
+- **Help (?) is a panel**, grouped by what you want to do, instead of a long menu.
+- **Dials**: one notch of the wheel is 1 dB again; Home or a double-click goes back to 100%; Enter or a right-click types a
+  level. No coloured glow in the middle.
+- **A tray icon that fills its space**, in colour, white or dark (Settings › Your desktop › Tray icon), with a dot for
+  crackles or an update; a sharp window icon at every size.
+- **Fits small windows**: dialogs scroll instead of running off the window, and nothing overlaps in the top bar or the cards.
+- **Fixes**: Hide it in the tray on minimize works; the log and bug report say what happened again; the old Python
+  environment (several hundred MB) is removed by itself.
 
-### In beta.17
-- **Rust only**: Sluice is two Rust programs, the window and a new command-line program; installing it needs no Python.
-  The command line works even where the window cannot start, and then says what to install.
-- **In Help**: *Check my setup*, *Start Sluice when I log in*, *Add Sluice to the applications menu* and *Uninstall Sluice*.
-- **Everything the Python window had is in the Rust window**: the buffer, smoothness, accent colours and your own
-  background picture; export, import and restore settings; *Measure my room*, its echo and *Check my voice level*;
-  *Set up your apps* (OBS and voice apps set themselves up again); *Skip this version*; *Hear my stream* and the rest of
-  the Help menu, and the Console look's sixteen dial readouts.
-- **Installed before beta.17?** It updates as before; a few lines of Python stay only to hand over to the new programs.
+### In beta.18
+- **Measure my room** can no longer wait for ever when PipeWire's recorder stops answering.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 
@@ -103,7 +106,7 @@ yay -S sluice        # or: paru -S sluice
 The package builds Sluice's two programs on your computer, puts Sluice in your applications menu and installs what it
 needs from Arch's own repositories. It is updated with the rest of your system (`yay -Syu`); Sluice's own updater says so
 and leaves it to your package manager. (Settings stay in `~/.config/sluice` either way. If you used `install.sh` before,
-uninstall that copy first (**Help (?) › Uninstall Sluice**), so there is one Sluice.)
+uninstall that copy first (**Settings › Your settings › Uninstall Sluice**), so there is one Sluice.)
 
 ### The easiest way on any distribution: one command
 
@@ -214,7 +217,7 @@ game's settings.
 Every app lists every recording device (Linux cannot show one to OBS and hide it from Discord), so the channels' own devices
 end in "for OBS": in Discord, pick Default or **Sluice: Mic**. A channel with a microphone keeps the plain name.
 
-*Settings › Set up your apps* lists them, with a **Copy name** button each and who records them right now. Record **either**
+*Help (?) › Set up your apps* lists them, with a **Copy name** button each and who records them right now. Record **either**
 Sluice: Broadcast **or** the channels' own devices in OBS, not both: what Broadcast carries would be in the recording
 twice (Sluice warns in the top bar if it is).
 
@@ -226,7 +229,7 @@ remembers are the same as in 0.14 (`sluice_stream_mic`, `sluice_solo_game_mic`),
 ## Setting up your apps
 
 **Leave every app's speaker and microphone on *Default*.** Sluice is the default output and microphone while it runs, so
-that is all most apps need. *Settings › Set up your apps* starts with what needs a look, each with a button that fixes it or shows how, then has a
+that is all most apps need. *Help (?) › Set up your apps* starts with what needs a look, each with a button that fixes it or shows how, then has a
 card per app with numbered steps in that app's own words and a checklist that ticks itself. Two things Sluice sets up by itself (both can be switched off on that page):
 
 - **OBS gets all your channels.** A fresh OBS records *Desktop Audio* and *Mic/Aux*. Desktop is Sluice: Desktop, which only
@@ -264,7 +267,7 @@ plays into is in Broadcast, *Needs a look* says so, with a button that mutes it 
 ## Starting Sluice from the desktop
 
 `install.sh` adds Sluice to the applications menu (since 0.12.0; `--no-desktop` skips it). To add it later, use
-*Settings › General › Add Sluice to the applications menu* or run `sluice --install-desktop`. It writes a
+*Settings › Your desktop › Applications menu* or run `sluice --install-desktop`. It writes a
 launcher and an icon into your own folders (`~/.local/share/applications` and `~/.local/share/icons`), and nothing needs
 root. Then search for **Sluice** in your launcher. `sluice --uninstall-desktop` removes both again.
 
@@ -277,39 +280,37 @@ launcher left from an older version or a deleted folder: run `sluice --diagnose`
 ## Saving
 
 Your layout (channels, levels, effects, devices) saves itself a few seconds after every change, and again when you
-quit, so a crash or a power cut loses almost nothing. *File › Save settings* (Ctrl+S) saves right now. *File › Import settings*
-is the one exception: after an import, Sluice keeps the imported file until you save or restart.
+quit, so a crash or a power cut loses almost nothing. *Settings › Your settings* has **Export** and **Import** (a file to
+keep or to move to another computer), **Go back to earlier settings** and **Reset all settings**.
 
 **Earlier versions.** Before a save replaces the settings file, Sluice keeps the old one in
 `~/.config/sluice/backups/`, at most one new version every 15 minutes and only if something actually changed. It keeps
 the **last 5** and deletes older ones by itself; the copy made just before 0.15 first saved your settings is kept as well,
-marked *before 0.15*. *File › Restore earlier settings* lists them by time and number of
-channels; choosing one makes it the saved settings (your current ones go to `config.before-import.json`) and takes
-effect the next time Sluice starts. *File › Export settings* never makes backups.
+marked *before 0.15*. *Settings › Your settings › Go back to earlier settings* lists them by time; **Restore these** uses
+the one you chose (your current ones are kept as a copy). Exporting never makes backups.
 
 ## Running in the background
 
-*Settings › General* holds these choices in one place.
+*Settings › Your desktop* holds these choices in one place.
 
-**When I close the window:** **Quit Sluice** (the default; the virtual devices are removed and your own devices are the
-defaults again), **Keep running in the taskbar**, so the mixer keeps working while the window is out of the way (click it in the
-taskbar to bring it back), or **Keep running in the tray**. In tray mode Sluice puts an icon in the system tray; closing *or
-minimizing* (if you choose it) the window hides it there. Starting Sluice a second time also brings the window back. *File › Quit* (Ctrl+Q)
-always quits. If your desktop has no system tray (some GNOME setups need an
-extension for it), the menu says so and Sluice minimizes to the taskbar instead, so the window can never get lost.
+**Start Sluice when I log in:** No, Yes with its window, or Yes in the tray (`sluice --autostart window|minimized|off` does
+the same).
 
-**When I minimize the window:** **Keep it in the taskbar** (the default since 0.15.0-beta.3, as in any app) or **Hide it in
-the tray** (with the tray icon on).
+**When I close the window:** **Keep Sluice running in the tray** (the default when your desktop has a tray: the mixer keeps
+working and the tray icon brings the window back) or **Quit Sluice** (the virtual devices are removed and your own devices
+are the defaults again). Starting Sluice a second time also brings the window back, and Ctrl+Q always quits. If your
+desktop has no system tray (some GNOME setups need an extension for it), closing quits, so the window can never get lost.
 
-**A click on the tray icon** opens the window; a middle-click opens the **On Air panel** (your microphone, what OBS hears
-with a slider per channel, Hear my stream and Mute stream). *Settings › General › Tray icon click* swaps the two. The panel
-also opens from the **On Air** button in the top bar, *Window › On Air panel* and Ctrl+Shift+O (while Sluice's window is in
-front), tray or not. From anywhere, even inside a game, the desktop runs it: KDE lists **On Air panel** (Meta+Shift+O) and
-**Mute my microphone** (Meta+Shift+M) under *System Settings › Keyboard › Shortcuts › Sluice* (log out and in once if they
-are not there; Sluice must be in the applications menu). On other desktops, give a key to the commands `sluice --on-air`
-and `sluice --mute-mic`. The tray icon is
-there whenever your desktop has a tray. Drag the panel anywhere: it
-opens there next time (on each screen). **Pin** keeps it open when you click elsewhere; × or Escape puts it back in the tray.
+**When I minimize the window:** **Keep it in the taskbar** (the default, as in any app) or **Hide it in the tray**.
+
+**The tray icon:** a click shows or hides the window, a middle-click mutes or unmutes your microphone, and its menu has the
+**On Air panel** and Quit. It closes its ring in green while you talk, turns red while your microphone is muted and grey
+while the audio is not running; a dot shows crackles (amber, red while it breaks up) or an update (blue). *Settings › Your
+desktop › Tray icon* draws it in colour, in white (for a dark panel) or dark (for a light panel), to match the other icons.
+
+The **On Air panel** (your microphone, Broadcast, and what OBS records) also opens from the **On Air** button in the top bar
+and Ctrl+Shift+O. From anywhere, even inside a game, give a key to the commands `sluice --on-air` and `sluice --mute-mic`
+(on KDE: *System Settings › Keyboard › Shortcuts*).
 If the panel cannot stay open on your desktop, the click opens the window instead, so the icon always opens something.
 
 **The tray icon shows what is going on.** It is the Sluice logo; while you talk its ring closes in a lighter teal
@@ -377,29 +378,27 @@ To watch what it is doing while you test: `tail -f ~/.local/state/sluice/sluice.
   left behind by 0.14 and by the old name (pwmix).
 - **Audio still odd?** `systemctl --user restart pipewire pipewire-pulse wireplumber` resets PipeWire's running
   state (all audio is interrupted for a moment; none of your files are touched).
-- **Uninstall:** **Help (?) › Uninstall Sluice** or `./uninstall.sh` (see *Uninstalling* below). It removes everything Sluice put on your computer and tells you when nothing is left.
+- **Uninstall:** **Settings › Your settings › Uninstall Sluice** or `./uninstall.sh` (see *Uninstalling* below). It removes everything Sluice put on your computer and tells you when nothing is left.
 
-## The menus
+## Settings and Help
 
-**File**, **Settings** and **?** (Help) sit together at the top left; the update button is at the top right (only when there is
-an update). Everything works from the keyboard (the arrow keys or Tab to move, Enter or Space to use, Escape to close), and
-**Ctrl+K** searches every command Sluice has: type a few letters ("mute mic", "accent") and press Enter. **?** opens the
-keyboard shortcuts.
+**Settings** and **?** (Help) sit at the top left; an update button appears at the top when there is one. Everything works
+from the keyboard (Tab to move, Enter or Space to use, Escape to close).
 
 | Where | What is in it |
 |---|---|
-| **File** | Save settings (Ctrl+S), Import settings, Export settings, Restore earlier settings, Reset all settings, Open folder, Refresh devices and apps (F5), Desktop widgets, Full screen (F11), Hide to tray (Ctrl+W), Quit (Ctrl+Q) |
-| **Settings** (Ctrl+,) | *General* (starting at login, closing the window, the tray icon, the applications menu), *Audio* (the buffer, your default devices, what Sluice needs), *Streaming* (what OBS can record, read only), *Appearance* (the look, glass and its background, the accent colour, the dial readout, smoothness, reduce effects, how levels are shown), *Controllers* (MIDI, Stream Deck, a mute key anywhere), *Updates* (looking for new versions, the notification, updating automatically, which versions, going back, the engine) and *Help & about* (reports, privacy, about, what's new, and the red Uninstall box, last) |
-| **? (Help)** | Report a problem, What's new, Keyboard shortcuts (F1 or ?), Show the tour, About Sluice; then I heard a glitch (Ctrl+Shift+G), the Discord and the GitHub page |
+| **Settings** (Ctrl+,) | *Look* (the look, the background for Glass, the accent colour and dial readouts for Console, how levels are shown, smoothness, text size, reduce effects), *Your desktop* (starting at log-in, closing and minimizing the window, the tray icon, the applications menu, desktop widgets, controllers, the window's size), *Updates* (checking, putting updates in by themselves, the channel, skipping a version, going back) and *Your settings* (export, import, earlier settings, the folders, resetting, uninstalling) |
+| **? (Help)** | *Get going* (Set up your apps, the tour, what's new, keyboard shortcuts), *Something wrong?* (Check my setup, I heard a glitch, look at devices and apps again, report a problem), *While you stream* (Hear my stream, On Air) and *Sluice* (about, the project page, the Discord) |
 
-The quick mutes have keys everywhere in the window: Mute my mic (Ctrl+M), Listen (Ctrl+Shift+L), Broadcast (Ctrl+Shift+B),
-Hear my stream (Ctrl+H), On Air panel (Ctrl+Shift+O), Add channel (Ctrl+N). Settings are saved automatically a few seconds after every change and when
-you quit (see *Saving*). **Import settings** checks the file, keeps your current settings as `config.before-import.json`, and
-takes effect the next time Sluice starts; quitting does not overwrite the imported file.
+The delay (PipeWire's buffer) is in **Audio health** in the main window (see *Crackles*).
+
+Keys anywhere in the window: Mute my mic (Ctrl+M), Hear my stream (Ctrl+H), On Air panel (Ctrl+Shift+O), I heard a glitch
+(Ctrl+Shift+G), Settings (Ctrl+,), full screen (F11), the keyboard shortcuts (F1), Quit (Ctrl+Q). Settings are saved
+automatically a few seconds after every change and when you quit (see *Saving*).
 
 ## Uninstalling
 
-**Help (?) › Uninstall Sluice** lists exactly what it will remove: the applications-menu entry and its icons, the
+**Settings › Your settings › Uninstall Sluice** lists exactly what it will remove: the applications-menu entry and its icons, the
 start-at-login entry, the `sluice` command (only the one Sluice's installer wrote), your settings and logs, the lock and
 socket files, and the install folder (`~/.local/share/sluice/program`); anything Sluice still had changed (your default
 devices, PipeWire's buffer, WirePlumber's memory) is put back. Tick *Keep my settings...* to keep your settings and logs.
@@ -412,8 +411,9 @@ From a terminal: `sluice --uninstall [--keep-settings] [--clear-caches] [--remov
 
 ## Desktop widgets
 
-*File › Desktop widgets* puts small windows on your desktop, so the big window can stay closed: a microphone mute button, a volume dial
-for each mix, a list of every channel, one mix (its slider, Mute and the Limiter) or one channel (a slider and a mute for each mix).
+A channel's **⋯** menu (*Put Listen on the desktop*, *Put Broadcast on the desktop*) and the button beside the microphone put small
+windows on your desktop, so the big window can stay closed: a microphone mute button, or one channel's dial for a mix.
+*Settings › Your desktop › Desktop widgets* hides and shows them all, or closes them.
 Drag a widget by its edge to move it; drag or scroll a slider to change a level; right-click for its menu. Widgets snap to the screen's
 edges and to each other, and remember where they were on each screen. They follow the window's look, with an outline in your
 accent colour.
@@ -426,45 +426,46 @@ on top. *Help (?) › Report a problem* says which of the two your widgets use, 
 top without either.
 
 **Moving widgets.** Drag a widget by any part that is not a slider or a button (the pointer shows an open hand). It snaps to the screen's
-edges and to other widgets when you let go. *Ctrl+Shift+W* puts all your widgets away and brings the same ones back, even after a restart.
+edges and to other widgets when you let go.
 
-**Taskbar and tray.** With *When I close the window: keep running in the tray*, minimizing Sluice hides it into the tray too. On Wayland
-the desktop never tells an app it was minimized, so Sluice watches for KWin suspending the window instead; *Ctrl+W* (or *File ›
-Hide to tray*) always works. Desktop widgets stay out of the taskbar and Alt-Tab.
+**Taskbar and tray.** With *Settings › Your desktop › When I minimize the window: Hide it in the tray*, minimizing Sluice hides it in
+the tray; closing the window keeps it running there unless you chose *Quit Sluice*. Desktop widgets stay out of the taskbar and Alt-Tab.
 
 ## Appearance
 
-Sluice has two looks. *Settings › Appearance* has their choices:
+Sluice has two looks. *Settings › Look* has their choices (only those for the look in use are shown):
 
 - **Look**: **Console** (cut corners, capitals and glowing dials: the default) or **Clean** (rounded panels, plain type and
   round mute buttons). They do exactly the same things, and the change shows at once.
-- **Glass** (the Clean look): 0% is solid panels. Higher shows a background behind the window's content, frosted under every
-  panel; a dark tint stays behind the words, so they read at every strength.
-- **Background** (under the glass): Aurora, Midnight, Graphite or your own picture, which Sluice darkens and softens (the
+- **Glass**: the Clean look over a background, frosted under every panel; a dark tint stays behind the words, so they read
+  clearly.
+- **Background** (Glass): Aurora, Midnight, Graphite or your own picture, which Sluice darkens and softens (the
   file is not changed).
-- **Accent colour**: Plasma (violet, the default), Arc (cyan), Nebula (pink), Toxic (lime), Solar (yellow) or Chrome (silver).
+- **Accent colour** (Console): Plasma (violet, the default), Arc (cyan), Nebula (pink), Toxic (lime), Solar (yellow) or Chrome (silver).
   The colours that mean something never change: Listen blue, Broadcast orange, muted red, live green.
-- **Dial readout** (the Console look): the small live display under the number in every dial, sixteen styles from pulse bars to a turning atom. One
-  on every channel, each channel its own, or *Auto by type* (a heartbeat for voices, warp rings for games, a spectrum for music).
+- **Dial readouts** (Console): the small live display under the number in every dial, sixteen styles from pulse bars to a turning atom. One
+  on every channel, each channel its own, or *By each channel's kind* (a heartbeat for voices, warp rings for games, a spectrum for music).
 - **Reduce effects**: no glow, grid, scan lines or turning rings, and the readouts hold still.
 
 The dials: drag up or down (Shift: finer), or select one and use the mouse
 wheel or the arrow keys; Home or a double-click puts it back to 0 dB; Enter or a right-click lets you type a level. The window is
-at least 1000 × 680 pixels.
+at least 1000 × 640 pixels.
 
 The skins (Calm, Tile), the layouts (Columns, Rows, the compact list) and the themes of 0.13 were replaced by these in 0.14.0.
 
-## Dropouts
+## Crackles (Audio health)
 
-The status bar counts *dropouts*: moments when the audio could not keep up, which sound like a click or a gap. A few while Sluice starts or while
-you add effects are normal and are not counted. If the number keeps climbing, choose a larger buffer in *Settings › Audio* (it changes at once),
-or check that nothing else is hogging the CPU.
+**Audio health**, at the top right of the window, says whether the sound is healthy, **crackling** or **breaking up**,
+with the **Delay**, the **Quality** (the sample rate) and how many **crackles** Sluice has counted, and a strip of the last
+ten minutes with a mark where it crackled. A crackle (a dropout, an "xrun") is a moment the audio was late once, which
+sounds like a click or a gap; any program can cause one, not only Sluice, and the line under the strip says how many came
+while Sluice itself ran late.
 
-A dropout (an "xrun") means the audio was late once. Any program can cause one, not only Sluice. After three or more,
-the status bar says whether Sluice's own processing was close to the time it has ("mostly Sluice") or not ("mostly
-elsewhere"). To see who is responsible, run `pw-top` in a terminal while it happens, or raise the buffer in *Settings › Audio*
-to Large (1024 frames). *Save bug report* includes the PipeWire buffer settings and a `pw-top` snapshot that lists the
-programs with dropouts first, plus the CPU and USB details that often explain a USB audio interface that drops out.
+**Delay** (click it) sets PipeWire's buffer while Sluice runs, for every program: 5, 11, 21 or 43 ms (256 to 2048 frames;
+11 ms is the usual). A larger one is lighter on the computer and stops crackles, with a little more delay; it changes at
+once, and yours goes back when Sluice quits. After crackles, a **Fix** button offers the next size up. To see who is
+responsible, run `pw-top` in a terminal while it happens. *Help (?) › I heard a glitch* (Ctrl+Shift+G) puts a mark in the
+log, and the bug report includes the crackles, the buffer and a `pw-top` snapshot.
 
 ## OBS levels
 
@@ -480,8 +481,8 @@ Gain effect. A Compressor whose threshold is above your voice shows "not doing a
 
 ## Version and updates
 
-The version is in the window title, at the right of the status bar and in **Help (?) › About Sluice**. Please include it
-in bug reports. **Settings › Updates › Check now** runs when you click it: it asks GitHub for the newest release
+The version is next to Sluice's name in the top bar (in a wide enough window) and in **Help (?) › About Sluice**. Please include it
+in bug reports. **Settings › Updates › Check for updates** runs when you click it: it asks GitHub for the newest release
 on your channel and tells you whether yours is current. If a newer one exists it shows **what that version
 changes** (its release notes) with an **Update now** button and a button to open the download page. Nothing is sent
 except that request. For a different release feed, set `SLUICE_UPDATE_URL`.
@@ -489,18 +490,18 @@ except that request. For a different release feed, set `SLUICE_UPDATE_URL`.
 **Update now** downloads the release zip and its `.sha256` file from github.com over https and stops unless they match,
 unpacks it into a `.update` folder inside the Sluice folder, starts the new code once to see that it loads, and then
 asks you to restart. *Later* installs it the next time you close Sluice; Sluice never swaps its own files while it runs.
-The old files are kept in `.previous`, and **Settings › Updates › Go back to the previous version** (or `sluice --rollback`) restores
+The old files are kept in `.previous`, and **Settings › Updates › Go back to …** (or `sluice --rollback`) restores
 them. Your settings are not touched. The checksum catches a damaged or cut-off download; it cannot catch a release that was
 tampered with on GitHub itself. A copy that is a git checkout (update it with `git pull`) or sits in a folder Sluice
 cannot write to is never changed by the updater, and versions before 0.9.1 cannot update themselves: install 0.9.1 from the
 zip once.
 
-**Stable or Beta** (since 0.12.2): *Settings › Updates › Which versions* chooses what Sluice looks for. **Stable** (the
+**Stable or Beta** (since 0.12.2): *Settings › Updates › Channel* chooses what Sluice looks for. **Stable** (the
 default) gets only tested releases. **Beta** also gets test versions (pre-releases such as `0.13.0-beta.1`) before they are
 released. Switching from Beta back to Stable while running a test version asks whether to **go to the latest stable now**
 (an older version number, but tested) or **stay until stable is newer**, when the normal update simply carries on.
 
-**Settings › Updates › Update automatically when a new version is found** is off by default. When it is on, Sluice asks GitHub
+**Settings › Updates › Put updates in by themselves** is off by default. When it is on, Sluice asks GitHub
 20 seconds after it starts and then every hour, and downloads and checks a newer version in the background; it is installed when you close
 Sluice, never while you are in a call or a game.
 
@@ -525,7 +526,7 @@ self-check results, versions, Sluice's devices and connections, your settings, C
 Sluice itself uses (see below), and this session's log (with the end of the one before it). It
 contains device names, app names and plugin paths, so look it over before sharing. Please also say what you did,
 what you expected, and what happened (silence, crackling, the wrong output...). If a plugin crashed it, send
-`crash.log` too. **File › Open folder › Logs** opens the folder.
+`crash.log` too. **Settings › Your settings › Logs folder** opens the folder.
 
 **Sluice's own efficiency.** The first lines of the report carry a one-line summary (for example *Efficiency: CPU 1.2% of one core
 on average, RAM 180 MB (peak 210), audio load 4% average, 18% worst, no flags.*) and a section further down gives the detail: CPU
@@ -594,7 +595,7 @@ dial or touch strip on newer models can repeat a command depends on that program
 with 0 on success, 1 if Sluice refused it (the reason is printed), and 2 if Sluice is not running. It talks to a private
 socket in `$XDG_RUNTIME_DIR` that only your user can open, and it needs no extra packages.
 
-**MIDI faders, knobs and pads.** Open **Settings › Controllers**, choose what the control
+**MIDI faders, knobs and pads.** Open **Settings › Your desktop › Controllers**, choose what the control
 should do, press **Learn**, and then move the fader, turn the knob or press the button on your device. Fader/knob
 bindings use an audio taper (top = 0 dB). Endless encoders send "turn" steps, with a configurable dB per click.
 Buttons toggle a mute when pressed. Bindings are saved in `~/.config/sluice/controls.json`.
@@ -713,7 +714,7 @@ on the mix faders' readouts and on each channel's level readout.
 
 ## Recording one channel on its own
 
-Every channel has its own device for recorders: **Sluice: Mic**, **Sluice: Game for OBS** and so on (*Settings › Set up
+Every channel has its own device for recorders: **Sluice: Mic**, **Sluice: Game for OBS** and so on (*Help (?) › Set up
 your apps* lists them). In OBS, set Desktop Audio and Mic/Auxiliary Audio to *Disabled* first. In OBS add one *Audio Input Capture* per channel and pick the matching device, then record them as separate tracks.
 Don't also record Sluice: Broadcast, or those channels are in the recording twice (Sluice warns in the top bar).
 
@@ -758,8 +759,8 @@ Everything Sluice creates is named `sluice_*` or `sluice`. `sluice --cleanup` pu
 
 ## Known limitations
 
-- **The buffer is PipeWire's.** *Settings › Audio* sets PipeWire's buffer (512 frames, about 10 ms, by default) for the whole
-  graph while Sluice runs, and puts it back when it quits. If you hear crackles, watch the *dropouts* counter and try 1024.
+- **The buffer is PipeWire's.** *Delay* in Audio health sets PipeWire's buffer (512 frames, about 11 ms, by default) for the
+  whole graph while Sluice runs, and puts it back when it quits. If you hear crackles, Audio health offers a larger one.
 - Added latency is about two blocks, fine for streaming, noticeable if you monitor your own mic through it.
 - The mix limiter is a simple peak limiter; there is no lookahead, so very large overloads sound harsh.
 - Renaming a channel briefly re-creates its own device (OBS keeps it: the node name stays the same).
@@ -775,7 +776,7 @@ Everything Sluice creates is named `sluice_*` or `sluice`. `sluice --cleanup` pu
 - **Chat is muted on Broadcast by default.** If a voice-chat app (Discord, etc.) plays into *Chat* and records from
   *Sluice: Broadcast*, un-muting Chat on Broadcast would send people their own voice back to them.
 - **Mute and push-to-talk.** *Mute my microphone* (button, Ctrl+M) works inside the Sluice window and the On Air panel. A key
-  that works while a game has focus must come from your desktop: bind `sluice ctl mic-mute toggle` (*Settings › Controllers*
+  that works while a game has focus must come from your desktop: bind `sluice ctl mic-mute toggle` (*Settings › Your desktop › Controllers*
   shows the command with a Copy button). Real
   push-to-talk (open only while a key is held) needs a desktop that can run a command on key press *and* on release:
   sway (`bindsym` and `bindsym --release`) and Hyprland (`bind` and `bindr`) can; KDE and GNOME shortcuts cannot. Bind
@@ -787,14 +788,14 @@ Everything Sluice creates is named `sluice_*` or `sluice`. `sluice --cleanup` pu
   settings and starts itself again (the window closes and reopens). If only **WirePlumber** restarts, Sluice takes the
   default devices again and moves the apps back by itself (tested against a real WirePlumber 0.4).
 - If something keeps moving an app away from its channel, Sluice notices, leaves that app alone for a minute and says so in
-  the status bar and log.
+  the window and the log.
 
 ## Troubleshooting
 
 ```bash
 sluice --diagnose                    # checks the engine, PipeWire, WirePlumber, sound card inputs and the launcher
 sluice --debug                       # log every connection and command
-sluice --report                      # save a bug report file (also in the Help menu)
+sluice --report                      # save a bug report file (also Help (?) › Report a problem)
 sluice --cleanup                     # put back what a crash left changed (default devices, buffer, WirePlumber's memory)
 sluice --reset                       # ignore the saved layout
 wpctl status | grep -i sluice        # are Sluice's devices there?
@@ -823,7 +824,7 @@ window uses roughly 1% of one core while visible and about 0.1% hidden, and the 
 memory, most of it Qt and the effects engine (measured with the Python window). Meters stop redrawing when the window is minimised or hidden, a
 channel with no sound for 6 seconds stops running its effects, and the controller reader sleeps unless a controller is
 plugged in.
-What you can tune: the buffer in *Settings › Audio* (larger = lighter on the CPU, a little more delay; 512 is the default, 1024
+What you can tune: the *Delay* in Audio health (larger = lighter on the CPU, a little more delay; 512 is the default, 1024
 is fine for listening only) and fewer effects on channels you do not use.
 Background work is a 2-second device check and a 0.5-second rules check; the connections are checked when PipeWire reports a
 change, which Sluice hears on its own connection (0.15.0: no helper programs run in the background).

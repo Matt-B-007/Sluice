@@ -135,7 +135,7 @@ ApplicationWindow {
                     spacing: 6
                     RowLayout {
                         width: parent.width
-                        Switch {
+                        SluiceSwitch {
                             checked: !modelData.bypass
                             onToggled: root.mixer.set_effect_bypass(root.channel.id, modelData.id, !checked)
                             Accessible.name: modelData.name + (checked ? " on" : " off")

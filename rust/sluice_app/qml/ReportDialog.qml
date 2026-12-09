@@ -15,7 +15,7 @@ SluiceDialog {
     function start() { saved = ""; text = mixer.report_text(); open() }
     Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); text: "This is everything the report holds. Your user name, computer name, home folder and addresses are already taken out. OBS's password is never in it." }
     ScrollView {
-        width: parent.width; height: 360
+        width: parent.width; height: Math.min(area.implicitHeight + 4, Math.max(160, root.height - 260))
         clip: true
         TextArea {
             id: area

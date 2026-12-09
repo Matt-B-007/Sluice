@@ -14,7 +14,7 @@ Panel {
     signal menuRequested(Item from)
     tone: channel.color || Theme.live
     padding: 14
-    implicitHeight: 238
+    implicitHeight: 252   // (0.15.0-beta.19: 238 left the mute buttons on the card's bottom edge)
     readonly property var mixIds: showing === "both" ? ["monitor", "stream"] : [showing]
     readonly property string what: {
         var parts = []

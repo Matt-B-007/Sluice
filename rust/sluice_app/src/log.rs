@@ -78,7 +78,9 @@ pub fn write(line: &str) {
             .append(true)
             .open(log_path())
             .ok();
-        if let Some(f) = file.as_mut() {
+        // only the window starts a session in the log; the command line (bin/sluice-cli, which shares this file) marks
+        // its lines instead (0.15.0-beta.19: both wrote "session started", so one start showed two sessions)
+        if let (Some(f), true) = (file.as_mut(), env!("CARGO_PKG_NAME") == "sluice_app") {
             let _ = writeln!(
                 f,
                 "--- sluice session started {} (Rust window {})",
@@ -88,7 +90,12 @@ pub fn write(line: &str) {
         }
     }
     if let Some(f) = file.as_mut() {
-        let _ = writeln!(f, "{} {line}", stamp());
+        let from = if env!("CARGO_PKG_NAME") == "sluice_app" {
+            ""
+        } else {
+            " (command line)"
+        };
+        let _ = writeln!(f, "{}{from} {line}", stamp());
     }
 }
 

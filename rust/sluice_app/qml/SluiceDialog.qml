@@ -11,7 +11,10 @@ FocusScope {
     property alias buttons: buttonRow.data
     property real dialogWidth: 460
     property real padding: 22
-    readonly property real availableWidth: dialogWidth - 2 * padding
+    // never wider or taller than the window (0.15.0-beta.19: a tall dialog ran off a small window): what does not fit
+    // scrolls, with the title and the buttons kept in view
+    readonly property real shownWidth: Math.min(dialogWidth, width - 32)
+    readonly property real availableWidth: shownWidth - 2 * padding
     signal closed()
     anchors.fill: parent
     visible: false
@@ -23,29 +26,52 @@ FocusScope {
     Rectangle {
         id: panel
         anchors.centerIn: parent
-        width: root.dialogWidth
-        height: column.implicitHeight + 2 * root.padding
+        width: root.shownWidth
+        height: Math.min(titleText.implicitHeight + 14 + body.implicitHeight + (buttonRow.children.length ? 14 + buttonRow.implicitHeight : 0) + 2 * root.padding,
+                         root.height - 32)
         color: Theme.clean ? "#2a2d35" : "#0e1218"
         radius: Theme.clean ? 18 : 0
         border.color: Theme.clean ? Theme.edgeHi : Theme.accent
         MouseArea { anchors.fill: parent }  // (a click inside does not close it)
         Accessible.role: Accessible.Dialog
         Accessible.name: root.title
-        Column {
-            id: column
+        Text {
+            id: titleText
             x: root.padding; y: root.padding
             width: root.availableWidth
-            spacing: 14
-            Text {
-                text: Theme.cased(root.title)
-                color: Theme.text
-                font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily
-                font.pixelSize: Theme.px(17); font.weight: Font.DemiBold; font.letterSpacing: Theme.clean ? 0 : 2
-                width: parent.width; wrapMode: Text.WordWrap
-                Accessible.role: Accessible.Heading
+            text: Theme.cased(root.title)
+            color: Theme.text
+            font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily
+            font.pixelSize: Theme.px(17); font.weight: Font.DemiBold; font.letterSpacing: Theme.clean ? 0 : 2
+            wrapMode: Text.WordWrap
+            Accessible.role: Accessible.Heading
+        }
+        Flickable {
+            id: scroller
+            x: root.padding
+            anchors.top: titleText.bottom; anchors.topMargin: 14
+            anchors.bottom: buttonRow.children.length ? buttonRow.top : parent.bottom
+            anchors.bottomMargin: buttonRow.children.length ? 14 : root.padding
+            width: root.availableWidth + 10
+            contentHeight: body.implicitHeight
+            clip: contentHeight > height
+            interactive: contentHeight > height
+            boundsBehavior: Flickable.StopAtBounds
+            Column { id: body; spacing: 10; width: root.availableWidth }
+            // (a thin bar on the right while there is more to scroll)
+            Rectangle {
+                visible: scroller.contentHeight > scroller.height
+                x: scroller.width - 4; width: 3; radius: 1.5
+                y: scroller.contentY + scroller.height * scroller.visibleArea.yPosition
+                height: Math.max(20, scroller.height * scroller.visibleArea.heightRatio)
+                color: Theme.edgeHi
             }
-            Column { id: body; spacing: 10; width: parent.width }
-            Row { id: buttonRow; spacing: 8; anchors.right: parent.right }
+        }
+        Row {
+            id: buttonRow
+            spacing: 8
+            anchors.right: parent.right; anchors.rightMargin: root.padding
+            anchors.bottom: parent.bottom; anchors.bottomMargin: root.padding
         }
     }
 }

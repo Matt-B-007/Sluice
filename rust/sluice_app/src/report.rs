@@ -173,15 +173,24 @@ pub fn build(settings: &Value, live: &Live, qt_version: &str) -> String {
 
 /// Only the links to and from Sluice (the rest of the audio graph is the person's own business).
 fn sluice_links(text: &str) -> String {
+    // a port of something else linked to Sluice keeps its name above the link (0.15.0-beta.19: the name was left out, so
+    // "|<- sluice:out_monitor_L" stood under nothing and the report did not say it was your headphones)
     let mut out = Vec::new();
     let mut keep = false;
+    let mut header: Option<&str> = None;
     for line in text.lines() {
         if !line.starts_with(' ') {
             keep = line.contains("sluice");
+            header = Some(line);
             if keep {
                 out.push(line.to_string());
             }
-        } else if keep || line.contains("sluice") {
+        } else if keep {
+            out.push(line.to_string());
+        } else if line.contains("sluice") {
+            if let Some(h) = header.take() {
+                out.push(h.to_string());
+            }
             out.push(line.to_string());
         }
     }
@@ -211,6 +220,13 @@ mod tests {
         assert!(kept.contains("sluice:out_monitor_L"));
         assert!(kept.contains("sluice_ch_browser"));
         assert!(!kept.contains("other:in"));
+        assert!(!kept.contains("alsa:out"));
+        // (the app's port is named above its link into Sluice: no link stands under nothing)
+        assert!(
+            kept.contains("firefox:out\n  |-> sluice_ch_browser:in"),
+            "{kept}"
+        );
+        assert!(!kept.starts_with(' '));
     }
 
     #[test]

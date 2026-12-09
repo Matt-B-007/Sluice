@@ -13,6 +13,7 @@ mod chain;
 mod control;
 mod edit;
 mod engine;
+mod health;
 mod measure;
 mod midi;
 mod mixer;
@@ -139,8 +140,8 @@ fn main() {
     }
     mixer::configure_from_args(&args);
     mixer::install_quit_signals();
-    // the window's icon: the rendered logo at large sizes (sluice/data/png)
-    let icon = mixer::data_path("png/sluice-256.png");
+    // the window's icon: every size in sluice/data/png (the rendered logo at large sizes, bolder flat ones at small sizes)
+    let icon = mixer::data_path("png");
     let icon = std::ffi::CString::new(icon.to_string_lossy().as_bytes()).unwrap_or_default();
     let app = unsafe { sluice_app_new(icon.as_ptr()) };
     let mut engine = QQmlApplicationEngine::new();
