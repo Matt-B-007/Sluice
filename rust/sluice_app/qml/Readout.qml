@@ -115,8 +115,16 @@ Canvas {
         // (and nothing is drawn while the window is hidden in the tray or minimized)
         running: root.running && root.visible && root.style !== "" && !Theme.reduce && root.Window.window !== null
                  && root.Window.window.visible && root.Window.window.visibility !== Window.Minimized
-        onTriggered: root.step(root.level)
+        // (0.15.0-beta.22) a channel with no sound: once its readout has settled (about three seconds, when its history has
+        // emptied) it holds still until the sound comes back. Most channels are silent most of the time, and their readouts
+        // kept drawing 15 times a second.
+        onTriggered: {
+            if (root.level > 0.004) root.quiet = 0
+            else if (root.quiet < 48) root.quiet++
+            if (root.quiet < 48) root.step(root.level)
+        }
     }
+    property int quiet: 0
     Component.onCompleted: step(level)
     onStyleChanged: step(level)
 

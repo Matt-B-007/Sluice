@@ -164,7 +164,7 @@ pub fn read_settings(home: &Path) -> ServerSettings {
 /// What the window shows of OBS.
 #[derive(Clone, Debug, Default)]
 pub struct State {
-    /// off, no-obs, disabled, connecting, connected, wrong-password, failed
+    /// off, no-obs, disabled, not-running, connecting, connected, wrong-password, failed
     pub status: String,
     pub detail: String,
     pub version: String,
@@ -273,6 +273,12 @@ fn run(state: Arc<Mutex<State>>, rx: Receiver<Ask>) {
         };
         match outcome {
             Err(Some(stop)) if stop == "stop" => return,
+            Err(Some(e)) if e == CLOSED => set(&state, |s| {
+                s.status = "not-running".into();
+                s.detail = "OBS was closed (Sluice connects again when it opens)".into();
+                s.streaming = false;
+                s.recording = false;
+            }),
             Err(Some(e)) => set(&state, |s| {
                 if s.status != "wrong-password" {
                     s.status = "failed".into();
@@ -288,6 +294,9 @@ fn run(state: Arc<Mutex<State>>, rx: Receiver<Ask>) {
         }
     }
 }
+
+/// What a connection that OBS ended (OBS quit) reads as.
+const CLOSED: &str = "OBS closed the connection";
 
 struct Conn {
     stream: TcpStream,
@@ -319,7 +328,7 @@ impl Conn {
     fn read(&mut self) -> Result<Vec<(u64, Value)>, String> {
         let mut buf = [0u8; 65536];
         match self.stream.read(&mut buf) {
-            Ok(0) => Err("OBS closed the connection".into()),
+            Ok(0) => Err(CLOSED.into()),
             Ok(n) => {
                 let mut out = Vec::new();
                 for (opcode, payload) in self.reader.feed(&buf[..n]) {
@@ -333,7 +342,7 @@ impl Conn {
                         return Err(if code == 4009 {
                             "wrong-password".into()
                         } else {
-                            "OBS closed the connection".into()
+                            CLOSED.into()
                         });
                     }
                     if opcode != 0x1 {
@@ -395,11 +404,18 @@ fn session(
 ) -> Result<(), Option<String>> {
     set(state, |s| s.status = "connecting".into());
     let addr = format!("127.0.0.1:{}", settings.port);
-    let stream = TcpStream::connect_timeout(
+    let Ok(stream) = TcpStream::connect_timeout(
         &addr.parse().map_err(|_| Some("bad address".to_string()))?,
         Duration::from_secs(2),
-    )
-    .map_err(|_| Some("OBS is not running (or its WebSocket server is off)".to_string()))?;
+    ) else {
+        // (not a failure: OBS is closed, and Sluice looks again in ten seconds. 0.15.0-beta.22: this was "failed", and the
+        // bug report left out why)
+        set(state, |s| {
+            s.status = "not-running".into();
+            s.detail = "OBS is not open (Sluice connects when it opens)".into();
+        });
+        return Ok(());
+    };
     stream
         .set_read_timeout(Some(Duration::from_millis(200)))
         .ok();
@@ -684,6 +700,29 @@ fn session(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn obs_closed_is_not_open_not_failed() {
+        // a port nothing listens on: OBS is closed (0.15.0-beta.22: this was "failed", with no reason in the bug report)
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        let settings = ServerSettings {
+            found: true,
+            place: String::new(),
+            known: true,
+            enabled: true,
+            port,
+            auth: false,
+            password: String::new(),
+        };
+        let state = Arc::new(Mutex::new(State::default()));
+        let (_tx, rx) = std::sync::mpsc::channel();
+        assert!(session(&state, &settings, &rx).is_ok());
+        let s = state.lock().unwrap();
+        assert_eq!(s.status, "not-running");
+        assert!(s.detail.contains("not open"), "{}", s.detail);
+    }
 
     #[test]
     fn obs_settings_are_read_from_obs_files_and_the_password_never_shows() {

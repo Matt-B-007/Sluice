@@ -148,31 +148,34 @@ pub fn state(
         .iter()
         .filter(|r| !r.source.is_empty())
         .collect();
+    let seen = Seen {
+        chs: &chs,
+        live,
+        recs: &recs,
+        mic_target,
+        raw: raw_mics,
+    };
     let cards = vec![
         voice_card(
-            &chs,
-            "discord",
-            "Discord",
-            "chat",
-            &DISCORD,
-            live,
-            &recs,
-            mic_target,
-            raw_mics,
+            &seen,
+            &VoiceApps {
+                key: "discord",
+                title: "Discord",
+                icon: "chat",
+                group: &DISCORD,
+            },
             &mut problems,
         ),
         obs_card(settings, &recs, live, mic_target, obs),
         apps_card(&chs, live),
         voice_card(
-            &chs,
-            "calls",
-            "Zoom, Teams and other calls",
-            "camera",
-            &calls(),
-            live,
-            &recs,
-            mic_target,
-            raw_mics,
+            &seen,
+            &VoiceApps {
+                key: "calls",
+                title: "Zoom, Teams and other calls",
+                icon: "camera",
+                group: &calls(),
+            },
             &mut problems,
         ),
     ];
@@ -183,19 +186,37 @@ pub fn state(
     json!({"problems": problems, "cards": cards})
 }
 
-#[allow(clippy::too_many_arguments)]
-fn voice_card(
-    chs: &[Ch],
-    key: &str,
-    title: &str,
-    icon: &str,
-    group: &[&str],
-    live: &Live,
-    recs: &[&Recording],
-    mic_target: &str,
-    raw: &BTreeSet<String>,
-    problems: &mut Vec<Value>,
-) -> Value {
+/// What the cards are made from (0.15.0-beta.22: one value, not five arguments each, which needed a lint switched off).
+struct Seen<'a> {
+    chs: &'a [Ch],
+    live: &'a Live,
+    recs: &'a [&'a Recording],
+    mic_target: &'a str,
+    raw: &'a BTreeSet<String>,
+}
+
+/// A voice-app card: its key, title, icon and the apps it covers.
+struct VoiceApps<'a> {
+    key: &'a str,
+    title: &'a str,
+    icon: &'a str,
+    group: &'a [&'a str],
+}
+
+fn voice_card(seen: &Seen, apps: &VoiceApps, problems: &mut Vec<Value>) -> Value {
+    let Seen {
+        chs,
+        live,
+        recs,
+        mic_target,
+        raw,
+    } = *seen;
+    let VoiceApps {
+        key,
+        title,
+        icon,
+        group,
+    } = *apps;
     let mine: Vec<&(String, String)> = live
         .apps
         .iter()

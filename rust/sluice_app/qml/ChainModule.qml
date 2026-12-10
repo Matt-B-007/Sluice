@@ -2,6 +2,7 @@
 // One effect of the voice chain: an arc that fills with how hard it works, its name and its value, sitting in a rendered
 // seat (Console) or on a raised frosted tile (Clean), with silver (Console: a lip round the arc; Clean: a bead at its end).
 import QtQuick
+import QtQuick.Controls
 import Sluice
 
 Item {
@@ -82,6 +83,10 @@ Item {
         y: 6 + 32 + 3
         width: parent.width - 12; x: 6
         horizontalAlignment: Text.AlignHCenter
+        // a long name gets smaller to fit its module, down to about three quarters of its size, before it ends in "…"
+        // (0.15.0-beta.22: "ECHO REDUC…" in a narrower window); its whole name shows when you point at it
+        fontSizeMode: Text.HorizontalFit
+        minimumPixelSize: Math.round(font.pixelSize * 0.74)
         elide: Text.ElideRight
         text: Theme.cased(root.name)
         color: root.on ? Theme.text : Theme.dim
@@ -104,4 +109,7 @@ Item {
     onActiveFocusChanged: c.requestPaint()
     Connections { target: Theme; function onLookChanged() { c.requestPaint() } }
     MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onContainsMouseChanged: c.requestPaint(); onClicked: root.clicked() }
+    ToolTip.visible: mouse.containsMouse && nameText.truncated
+    ToolTip.text: root.name
+    ToolTip.delay: 500
 }

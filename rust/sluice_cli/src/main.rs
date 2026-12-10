@@ -24,6 +24,8 @@ mod edit;
 mod engine;
 #[path = "../../sluice_app/src/measure.rs"]
 mod measure;
+#[path = "../../sluice_app/src/paths.rs"]
+mod paths;
 #[path = "../../sluice_app/src/report.rs"]
 mod report;
 #[path = "../../sluice_app/src/update.rs"]
@@ -75,31 +77,10 @@ removing Sluice:
 remote control (Stream Deck buttons, scripts): sluice ctl --help";
 
 /// Sluice's data folder (the pictures and icons): $SLUICE_DATA, then beside the program, then the source tree.
-pub fn data_dir() -> PathBuf {
-    if let Ok(dir) = std::env::var("SLUICE_DATA") {
-        return PathBuf::from(dir);
-    }
-    let mut candidates = vec![];
-    if let Ok(exe) = std::env::current_exe() {
-        let exe = exe.canonicalize().unwrap_or(exe);
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("../share/sluice/data"));
-            candidates.push(dir.join("../sluice/data"));
-            candidates.push(dir.join("../../../../sluice/data"));
-        }
-    }
-    candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../sluice/data"));
-    candidates
-        .into_iter()
-        .find(|d| d.join("look").is_dir())
-        .map(|d| d.canonicalize().unwrap_or(d))
-        .unwrap_or_default()
-}
+pub use paths::data_dir;
 
 /// The settings file (the window's).
-pub fn config_path() -> PathBuf {
-    desktop::config_home().join("sluice").join("config.json")
-}
+pub use paths::config_path;
 
 fn settings() -> serde_json::Value {
     std::fs::read_to_string(config_path())

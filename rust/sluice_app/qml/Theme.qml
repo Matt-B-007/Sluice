@@ -66,8 +66,6 @@ QtObject {
 
     readonly property color bg: clean ? "#16181d" : "#07090c"
     readonly property color panel: clean ? (frosted ? "#1affffff" : "#22252c") : "#0b0e13"
-    readonly property color cleanPanel: "#22252c"
-    readonly property color deep: clean ? "#2e000000" : "#080a0e"
     readonly property color edge: clean ? "#2effffff" : "#26303d"
     readonly property color edgeHi: clean ? "#47ffffff" : "#3a4a5e"
     readonly property color text: clean ? "#ffffff" : "#eef2f7"

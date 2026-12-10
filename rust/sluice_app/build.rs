@@ -54,6 +54,8 @@ fn sluice_version() -> String {
 
 fn main() {
     println!("cargo:rustc-env=SLUICE_VERSION={}", sluice_version());
+    // (set only by rust/sluice_cli, for the parts of engine.rs only it uses)
+    println!("cargo:rustc-check-cfg=cfg(sluice_cli)");
     println!("cargo:rerun-if-changed=../../sluice/__init__.py");
     let mut module = QmlModule::new("Sluice");
     for file in QML {

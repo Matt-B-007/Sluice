@@ -334,18 +334,17 @@ impl Effect for Limiter {
             10f64.powf(10.0 * (1.0 - 0.25) / 40.0) * db_to_gain(-self.threshold_db.max(-100.0));
         let mut g = self.gain.unwrap_or(target);
         let step = (target - g) / (sr as f64 * 0.001).max(1.0);
-        let frames = audio[0].len();
-        #[allow(clippy::needless_range_loop)]
-        // frame by frame across both channels: one gain step per frame, applied to both
-        for i in 0..frames {
+        // frame by frame across both channels: one gain step per frame, applied to both (0.15.0-beta.22: walks the two
+        // channels together instead of by index, which needed a lint switched off)
+        let [left, right] = audio;
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             if (target - g).abs() > step.abs() {
                 g += step;
             } else {
                 g = target;
             }
-            for c in 0..2 {
-                audio[c][i] = ((audio[c][i] as f64 * g) as f32).clamp(-1.0, 1.0);
-            }
+            *l = ((*l as f64 * g) as f32).clamp(-1.0, 1.0);
+            *r = ((*r as f64 * g) as f32).clamp(-1.0, 1.0);
         }
         self.gain = Some(g);
     }

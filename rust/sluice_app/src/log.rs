@@ -10,16 +10,7 @@ const MAX_BYTES: u64 = 512 * 1024;
 const BACKUPS: u32 = 3;
 static FILE: Mutex<Option<std::fs::File>> = Mutex::new(None);
 
-pub fn state_dir() -> PathBuf {
-    let base = std::env::var("XDG_STATE_HOME")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".local/state")
-        });
-    base.join("sluice")
-}
+pub use crate::paths::state_dir;
 
 pub fn log_path() -> PathBuf {
     state_dir().join("sluice.log")

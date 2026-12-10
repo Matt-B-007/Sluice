@@ -12,7 +12,7 @@ Item {
     property real outDb: -90
     property bool muted: false
     property color tint: Theme.live
-    property var activity: ({})    // per effect: dB it takes off now (the engine's), for the de-esser's arc
+    property var activity: ({})    // per effect: dB it takes off now (the engine's, 0 or less)
     signal openEffects()
     readonly property real floorDb: -48
     function frac(db) { return Math.max(0, Math.min(1, (db - floorDb) / -floorDb)) }
@@ -20,16 +20,23 @@ Item {
 
     // how hard an effect works with this level coming into it (ui_console.effect_state)
     function param(e, key, fallback) { var v = e.params ? e.params[key] : undefined; return v === undefined ? fallback : v }
+    // (0.15.0-beta.22: the gate, compressor and limiter say what the engine says they do now. They used to be worked out from
+    // the microphone's raw level, before Gain and the reducers, so the gate said "Open · talking" while nothing came out.
+    // The worked-out guess is kept for when there is no engine: the demo.)
+    function taken(e) { var a = root.activity[e.id]; return a === undefined ? undefined : Math.max(0, -a) }
     function state(e, level) {
         if (e.bypass) return { work: 0, taken: 0, value: "Off" }
+        var real = taken(e)
         switch (e.type) {
         case "noise_gate":
-            return level > param(e, "threshold_db", -40) ? { work: 1, taken: 0, value: "Open · talking" } : { work: 0, taken: param(e, "depth_db", 24), value: "Closed" }
+            var depth = Math.max(1, param(e, "depth_db", 24))
+            var open = real !== undefined ? real < depth / 2 : level > param(e, "threshold_db", -40)
+            return open ? { work: 1, taken: 0, value: "Open · talking" } : { work: 0, taken: depth, value: "Closed" }
         case "compressor":
-            var gr = Math.max(0, (level - param(e, "threshold_db", -18)) * (1 - 1 / Math.max(1, param(e, "ratio", 3))))
+            var gr = real !== undefined ? real : Math.max(0, (level - param(e, "threshold_db", -18)) * (1 - 1 / Math.max(1, param(e, "ratio", 3))))
             return { work: Math.min(1, gr / 12), taken: gr, value: "−" + gr.toFixed(1) + " dB" }
         case "limiter":
-            var ceiling = param(e, "threshold_db", -2), over = Math.max(0, level - ceiling)
+            var ceiling = param(e, "threshold_db", -2), over = real !== undefined ? real : Math.max(0, level - ceiling)
             return { work: Math.min(1, over / 6), taken: over, value: ceiling.toFixed(1).replace("-", "−") + " dB" }
         case "eq":
             var lo = param(e, "low_db", -2), mid = param(e, "mid_db", -4), hi = param(e, "high_db", 1)
@@ -41,6 +48,11 @@ Item {
             if (param(e, "ai", 0) >= 0.5) return { work: 0.4, taken: 0.5, value: "AI" }
         }
         return { work: 0.4, taken: 0.5, value: "On" }
+    }
+    readonly property bool gateClosed: {
+        for (var i = 0; i < effects.length; i++)
+            if (effects[i].type === "noise_gate" && !effects[i].bypass && state(effects[i], inDb).value === "Closed") return true
+        return false
     }
     readonly property int fit: Math.max(1, Math.floor((width - 36 - 44 - 12) / 98))
     readonly property var shownEffects: effects.slice(0, Math.min(effects.length, fit))
@@ -83,14 +95,34 @@ Item {
         y: modules.y + 86 + 1
         height: 30
         readonly property real midY: 23
+        readonly property string inWords: Theme.clean ? "In · your microphone" : "IN · YOUR MIC"
+        readonly property string outWords: Theme.clean ? "What people hear · Out" : "WHAT PEOPLE HEAR · OUT"
+        // the words and both numbers ("−60" at their widest), with a gap between the two sides
+        readonly property bool wordsFit: wordsWidth.advanceWidth + numberWidth.advanceWidth * 2 + 12 + 40 <= width - 8
+        TextMetrics { id: wordsWidth; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(Theme.clean ? 11 : 10); font.weight: Theme.clean ? Font.DemiBold : Font.Medium; text: bar.inWords + bar.outWords }
+        TextMetrics { id: numberWidth; font.family: Theme.monoFamily; font.pixelSize: Theme.px(10); text: "−60" }
         readonly property real gh: 14
-        Image {   // the rendered groove, cut so its slot is the bar's width
+        Item {   // the rendered groove, cut so its slot is the bar's width
+            id: rail
             x: (parent.width - width) / 2
             y: bar.midY - height / 2
             width: (parent.width - 8) * 18 / 17.2
             height: bar.gh * 1.6 / 0.84
-            source: Theme.dataDir ? Theme.look_("chain_rail") : ""
-            smooth: true
+            // its left half twice, the second mirrored (0.15.0-beta.22). The picture was lit by one light, right for a round
+            // dial but not for something eighteen times as long as it is high: from about two thirds along, its shading
+            // turned round and the groove looked flat and dark on the right.
+            Repeater {
+                model: 2
+                Image {
+                    required property int index
+                    x: index * rail.width / 2
+                    width: rail.width / 2; height: rail.height
+                    source: Theme.dataDir ? Theme.look_("chain_rail") : ""
+                    sourceClipRect: Qt.rect(0, 0, 600, 107)
+                    mirror: index === 1
+                    smooth: true
+                }
+            }
         }
         Canvas {
             id: fills
@@ -124,7 +156,8 @@ Item {
         Row {
             x: 4; y: bar.midY - bar.gh / 2 - 17 + 1
             spacing: 6
-            Text { text: Theme.clean ? "In" : "IN"; color: Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(Theme.clean ? 11 : 10); font.weight: Theme.clean ? Font.DemiBold : Font.Medium }
+            // (0.15.0-beta.22: what each half is, in words, when there is room for them beside the numbers)
+            Text { text: bar.wordsFit ? bar.inWords : Theme.cased("In"); color: Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(Theme.clean ? 11 : 10); font.weight: Theme.clean ? Font.DemiBold : Font.Medium }
             Text { text: root.muted ? "−∞" : root.dbWords(root.inDb); color: Theme.text2; font.family: Theme.monoFamily; font.pixelSize: Theme.px(10)}
         }
         Row {
@@ -132,13 +165,27 @@ Item {
             y: bar.midY - bar.gh / 2 - 17 + 1
             spacing: 6
             Text { text: root.muted ? "−∞" : root.dbWords(root.outDb); color: Theme.text2; font.family: Theme.monoFamily; font.pixelSize: Theme.px(10)}
-            Text { text: Theme.clean ? "Out" : "OUT"; color: Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(Theme.clean ? 11 : 10); font.weight: Theme.clean ? Font.DemiBold : Font.Medium }
+            Text { text: bar.wordsFit ? bar.outWords : Theme.cased("Out"); color: Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(Theme.clean ? 11 : 10); font.weight: Theme.clean ? Font.DemiBold : Font.Medium }
+        }
+        Text {   // the gate closed between words: why the right half is empty
+            x: bar.width * 0.75 - width / 2; y: bar.midY - height / 2
+            visible: root.gateClosed && !root.muted && root.frac(root.outDb) < 0.2
+            text: Theme.cased("gate closed")
+            color: Theme.dim; opacity: 0.7
+            font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(9); font.letterSpacing: Theme.clean ? 0 : 1
         }
         Accessible.role: Accessible.Indicator
         Accessible.name: "Your voice: in " + root.dbWords(root.inDb) + " dB, out " + root.dbWords(root.outDb) + " dB"
     }
-    onInDbChanged: fills.requestPaint()
-    onOutDbChanged: fills.requestPaint()
+    // (0.15.0-beta.22: drawn again only when a fill's end moves by a pixel or more, not for every reading)
+    property string fillsShown: ""
+    function fillsMoved() {
+        var px = Math.max(1, (width - 16) / 2)
+        var key = Math.round(frac(inDb) * px) + "/" + Math.round(frac(outDb) * px) + "/" + gateClosed
+        if (key !== fillsShown) { fillsShown = key; fills.requestPaint() }
+    }
+    onInDbChanged: fillsMoved()
+    onOutDbChanged: fillsMoved()
     onMutedChanged: fills.requestPaint()
     onWidthChanged: fills.requestPaint()
     Connections { target: Theme; function onLookChanged() { fills.requestPaint() } }

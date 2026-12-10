@@ -59,19 +59,18 @@ The On Air panel (the On Air button in the top bar, Ctrl+Shift+O, or the tray ic
 ![On Air panel](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.15.0-beta.21
-- **Apps that go silent are caught**: two seconds after Sluice moves an app (Chrome when a video starts), it checks the
-  app really plays into its channel, asks again, and links it itself if needed.
-- **Everything the Python window had is back**: the searchable *App or game* list with installed programs and Steam
-  games; the Effects window's *Room* and *Voice style* choices, *My presets*, *Hear my original microphone* and *Compare*;
-  OBS sources' faders, levels and "I hear it", and *Give OBS a channel*; *Undo* for voice apps; a warning when OBS
-  records something twice; KDE's layer-shell for desktop widgets; and a notice for a plugin that was taken off.
-- **Fuller bug reports**: every app playing, where Sluice asked it to go and where it plays, each channel's levels and
-  mutes, WirePlumber's version and OBS; each link listed once.
-- **The microphone's name fits its button**, and devices and apps show by name on the channel cards.
+## What's new in 0.15.0-beta.22
+- **Under a third of the processor time**: with the window open Sluice uses under a third of what beta.21 did. The dial readouts
+  draw only their own strip, and a silent channel's holds still; meters are drawn again only when they visibly move; the
+  window is told when there is something to do instead of asking 27 times a second.
+- **Dials no longer flicker**: while you drag or turn one, the sound follows at once and the change is saved when you let go.
+- **The voice chain tells the truth**: the gate, compressor and limiter show what the audio engine says they do (the gate
+  said "Open · talking" while nothing came out); the bar's halves say what they are, and *gate closed* when it is; its
+  groove looks the same along its whole length; long effect names fit.
+- **The bug report** says why OBS is not connected, where Broadcast really goes, and PipeWire's version in words.
 
-### In beta.20
-- Dragging a dial works again; the wheel moves the number you see by one; long names wrap; lists hold still.
+### In beta.21
+- Apps that go silent are caught; everything the Python window had is back; fuller bug reports.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 
@@ -172,7 +171,7 @@ The bug report and `install.sh` run the same check.
 | PipeWire | needed | the sound system Sluice works inside (Sluice's audio engine is part of Sluice) |
 | WirePlumber | needed | PipeWire's helper that connects apps to devices |
 | pipewire-pulse | needed | how your apps reach PipeWire |
-| KDE layer-shell (LayerShellQt) | optional, Plasma on Wayland | desktop widgets and the On Air panel that place themselves and stay on top |
+| KDE layer-shell (LayerShellQt, its Qt 6 build) | optional, Plasma on Wayland | desktop widgets and the On Air panel that place themselves and stay on top |
 | kwriteconfig6 (KConfig) | optional, Plasma | the KWin rule that keeps widgets on top without layer-shell |
 | a system tray | optional | keeping Sluice in the tray when its window is closed |
 
@@ -441,6 +440,7 @@ Sluice has two looks. *Settings › Look* has their choices (only those for the 
   The colours that mean something never change: Listen blue, Broadcast orange, muted red, live green.
 - **Dial readouts** (Console): the small live display under the number in every dial, sixteen styles from pulse bars to a turning atom. One
   on every channel, each channel its own, or *By each channel's kind* (a heartbeat for voices, warp rings for games, a spectrum for music).
+  A channel with no sound holds its readout still after a few seconds, until the sound comes back.
 - **Reduce effects**: no glow, grid, scan lines or turning rings, and the readouts hold still.
 
 The dials: drag up or down (Shift: finer), or select one and use the mouse
@@ -723,7 +723,13 @@ running.
 A dial has more travel where you actually mix: 100% (0 dB) sits three quarters of the way round, and the top goes to +12 dB.
 Drag up or down (the drag stays on the dial even in a page that scrolls); one notch of the wheel or an arrow key moves the
 number you see by one, 1% or 1 dB as *Settings › Look › Show levels as* says (Shift: 0.1 dB); Home or a double-click
-returns to 100%; Enter or a right-click lets you type a level. The ring around the dial shows the sound right now.
+returns to 100%; Enter or a right-click lets you type a level. The ring around the dial shows the sound right now. While
+you drag or turn a dial, the sound follows at once and the change is saved when you let go (or stop turning the wheel).
+
+The **voice chain** at the top shows the microphone channel's effects, each with how hard it works right now (the gate
+says *Open · talking* or *Closed*, the compressor and the limiter how much they take off; these come from the audio engine
+itself), and under them your voice as one bar: *In*, your microphone as it arrives, fills from the left; *Out*, what people
+hear after the effects, fills from the right. Between words the gate closes and Out empties; the bar says *gate closed*.
 
 ## VST3 plugins
 

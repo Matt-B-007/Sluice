@@ -109,6 +109,7 @@ Window {
                 color: Theme.mixColor(root.mixId)
                 muted: parent.isMix ? !!parent.mixData.mute : !!(root.channel.mutes && root.channel.mutes[root.mixId])
                 caption: Theme.mixName(root.mixId)
+                mixer: root.mixer
                 onMoved: function(db) {
                     if (parent.isMix) root.edit("set_master", [root.mixId, db])
                     else root.mixer.set_level(root.channel.id, root.mixId, db)
@@ -138,6 +139,7 @@ Window {
                         color: Theme.mixColor(root.mixId)
                         muted: !!(ch.mutes && ch.mutes[root.mixId])
                         caption: ch.label
+                        mixer: root.mixer
                         onMoved: function(db) { root.mixer.set_level(ch.id, root.mixId, db) }
                     }
                     Text { anchors.horizontalCenter: parent.horizontalCenter; text: ch.label; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(10) }

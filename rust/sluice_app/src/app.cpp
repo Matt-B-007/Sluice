@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The application object: a full Qt application (with Qt Widgets), so the tray icon works on every desktop that has a tray
 // (Qt's platform module needs it where there is no native tray of its own). The window itself is Qt Quick.
+#include <cmath>
 #include <QApplication>
 #include <QFile>
 #include <QIcon>
@@ -112,6 +113,14 @@ extern "C" void sluice_test_drag(void *app, const char *name)
         for (int i = 1; i <= 12; i++) {
             send(QEvent::MouseMove, centre - QPointF(0, 5 * i), Qt::NoButton, Qt::LeftButton);
         }
+        // (0.15.0-beta.22) while it is held the dial shows the new level, but the settings change only when it is let go
+        const double shownHeld = dial->property("shownDb").toDouble(), savedHeld = dial->property("db").toDouble();
+        if (!(shownHeld > before + 1.0) || savedHeld != before) {
+            std::fprintf(stderr, "sluice-test: while held the dial showed %.2f dB and the settings had %.2f dB (expected the new level shown, %.2f dB kept)\n",
+                         shownHeld, savedHeld, before);
+            QCoreApplication::exit(1);
+            return;
+        }
         send(QEvent::MouseButtonRelease, centre - QPointF(0, 60), Qt::LeftButton, Qt::NoButton);
         QPointer<QQuickItem> kept(dial);  // (a dial made again during the drag is gone: that fails the test, it does not crash)
         QTimer::singleShot(600, [kept, before]() {
@@ -121,6 +130,11 @@ extern "C" void sluice_test_drag(void *app, const char *name)
                 return;
             }
             const double after = kept->property("db").toDouble();
+            if (!std::isnan(kept->property("heldDb").toDouble())) {
+                std::fprintf(stderr, "sluice-test: the dial still held its level after it was let go\n");
+                QCoreApplication::exit(1);
+                return;
+            }
             std::fprintf(stderr, "sluice-test: dragged the dial up 60 pixels: %.2f dB -> %.2f dB\n", before, after);
             QCoreApplication::exit(after > before + 1.0 ? 0 : 1);
         });
@@ -157,14 +171,11 @@ struct LayerShell {
             reason = "not KDE Plasma under Wayland";
             return false;
         }
-        void *lib = nullptr;
-        for (const char *name : {"libLayerShellQtInterface.so.6", "libLayerShellQtInterface.so.5", "libLayerShellQtInterface.so"}) {
-            if ((lib = dlopen(name, RTLD_NOW | RTLD_LOCAL))) {
-                break;
-            }
-        }
+        // Only the Qt 6 build (0.15.0-beta.22). The ".so.5" build, and an unversioned name that can point to it, is for Qt 5:
+        // loaded into this Qt 6 program it brings Qt 5 in beside it, which can crash. Plasma 6 ships the Qt 6 one.
+        void *lib = dlopen("libLayerShellQtInterface.so.6", RTLD_NOW | RTLD_LOCAL);
         if (!lib) {
-            reason = "KDE's layer-shell library (LayerShellQt) is not installed";
+            reason = "KDE's layer-shell library for Qt 6 (LayerShellQt, libLayerShellQtInterface.so.6) is not installed";
             return false;
         }
         auto need = [&](const char *symbol) { return dlsym(lib, symbol); };
@@ -177,8 +188,14 @@ struct LayerShell {
         setWantsToBeOnActiveScreen = reinterpret_cast<void (*)(void *, bool)>(need("_ZN12LayerShellQt6Window26setWantsToBeOnActiveScreenEb"));
         setActivateOnShow = reinterpret_cast<void (*)(void *, bool)>(need("_ZN12LayerShellQt6Window17setActivateOnShowEb"));
         if (!get || !setLayer || !setAnchors || !setMargins) {
+            // (say which, so a bug report shows what a new LayerShellQt changed)
+            std::string missing;
+            if (!get) missing += " Window::get";
+            if (!setLayer) missing += " setLayer";
+            if (!setAnchors) missing += " setAnchors";
+            if (!setMargins) missing += " setMargins";
             get = nullptr;
-            reason = "LayerShellQt is missing a function Sluice needs";
+            reason = "LayerShellQt is missing what Sluice needs:" + missing;
             return false;
         }
         reason = "in use";

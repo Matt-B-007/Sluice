@@ -76,11 +76,8 @@ pub fn build(settings: &Value, live: &Live, qt_version: &str, obs: Option<&Value
         ),
     ));
     let pw = run("pw-cli", &["info", "0"]);
-    let pw_version: Vec<&str> = pw
-        .lines()
-        .filter(|l| l.contains("version") || l.contains("core.name"))
-        .take(4)
-        .collect();
+    // (0.15.0-beta.22: "PipeWire 1.6.12", not pw-cli's raw lines)
+    let pw_version = pipewire_version(&pw);
     // (0.15.0-beta.21: WirePlumber's version, not only its name; of pactl's lines only those that matter)
     let wp = run("wireplumber", &["--version"]);
     let wp_line = wp
@@ -108,8 +105,7 @@ pub fn build(settings: &Value, live: &Live, qt_version: &str, obs: Option<&Value
     out.push_str(&section(
         "Audio",
         &format!(
-            "{}\nWirePlumber: {wp_line}\n{}",
-            pw_version.join("\n"),
+            "{pw_version}\nWirePlumber: {wp_line}\n{}",
             pactl_kept.join("\n")
         ),
     ));
@@ -181,13 +177,11 @@ pub fn build(settings: &Value, live: &Live, qt_version: &str, obs: Option<&Value
         .into_iter()
         .flatten()
         .map(|m| {
+            let id = m["id"].as_str().unwrap_or("?");
             format!(
                 "{} to {}{}",
-                m["id"].as_str().unwrap_or("?"),
-                m["device"]
-                    .as_str()
-                    .filter(|d| !d.is_empty())
-                    .unwrap_or("the default output"),
+                id,
+                mix_destination(id, m["device"].as_str(), settings),
                 if m["muted"].as_bool().unwrap_or(false) {
                     " (muted)"
                 } else {
@@ -311,6 +305,40 @@ fn streams(dump: &str) -> String {
 }
 
 /// OBS as Sluice sees it (never the password: Sluice does not keep it).
+/// "PipeWire 1.6.12" from pw-cli's info about the server (its "version:" line), or what it said.
+fn pipewire_version(info: &str) -> String {
+    let version = info.lines().find_map(|l| {
+        let l = l.trim().trim_start_matches('*').trim();
+        l.strip_prefix("version:")
+            .map(|v| v.trim().trim_matches('"').to_string())
+    });
+    match version {
+        Some(v) if !v.is_empty() => format!("PipeWire {v}"),
+        _ if info.trim().is_empty() => "PipeWire: pw-cli did not answer".into(),
+        _ => "PipeWire: version not found".into(),
+    }
+}
+
+/// Where a mix really plays. Broadcast always goes to Sluice: Broadcast (OBS records it); a person hears it only with
+/// "Hear my stream", through the Listen mix's output. (0.15.0-beta.22: the report said "the default output")
+fn mix_destination(id: &str, device: Option<&str>, settings: &Value) -> String {
+    if id == "stream" {
+        let heard = settings["hear_broadcast"].as_bool().unwrap_or(false);
+        return format!(
+            "Sluice: Broadcast (sluice_stream_mic){}",
+            if heard {
+                ", and you hear it (Hear my stream)"
+            } else {
+                ""
+            }
+        );
+    }
+    device
+        .filter(|d| !d.is_empty())
+        .unwrap_or("the default output")
+        .to_string()
+}
+
 fn obs_text(o: &Value) -> String {
     let sources: Vec<String> = o["sources"]
         .as_array()
@@ -334,9 +362,15 @@ fn obs_text(o: &Value) -> String {
             )
         })
         .collect();
+    // (0.15.0-beta.22: why it is not connected, too; a report said only "failed")
+    let status = o["status"].as_str().unwrap_or("?");
+    let why = o["detail"]
+        .as_str()
+        .filter(|d| !d.is_empty() && status != "connected");
     format!(
-        "{} {}{}{}\nsources: {}",
-        o["status"].as_str().unwrap_or("?"),
+        "{}{} {}{}{}\nsources: {}",
+        status,
+        why.map(|d| format!(": {d}")).unwrap_or_default(),
         o["version"].as_str().unwrap_or(""),
         if o["streaming"].as_bool().unwrap_or(false) {
             ", streaming"
@@ -397,6 +431,45 @@ pub fn save(text: &str) -> Result<std::path::PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pipewire_is_named_with_its_version() {
+        let info = "\tid: 0\n\tpermissions: rwxm\n\ttype: PipeWire:Interface:Core/4\n\tcookie: 1\n\tuser-name: \"m\"\n\thost-name: \"pc\"\n\tversion: \"1.6.12\"\n\tname: \"pipewire-0\"\n*\tproperties:\n*\t\tcore.name = \"pipewire-0\"\n";
+        assert_eq!(pipewire_version(info), "PipeWire 1.6.12");
+        assert_eq!(pipewire_version(""), "PipeWire: pw-cli did not answer");
+    }
+
+    #[test]
+    fn broadcast_goes_to_its_own_device() {
+        let off = serde_json::json!({});
+        assert_eq!(
+            mix_destination("stream", None, &off),
+            "Sluice: Broadcast (sluice_stream_mic)"
+        );
+        let on = serde_json::json!({"hear_broadcast": true});
+        assert!(mix_destination("stream", Some(""), &on).contains("you hear it"));
+        assert_eq!(
+            mix_destination("monitor", Some("stereo_elgato"), &off),
+            "stereo_elgato"
+        );
+        assert_eq!(mix_destination("monitor", None, &off), "the default output");
+    }
+
+    #[test]
+    fn obs_says_why_it_is_not_connected() {
+        let o = serde_json::json!({"status": "not-running", "detail": "OBS is not open (Sluice connects when it opens)"});
+        assert!(
+            obs_text(&o).starts_with("not-running: OBS is not open"),
+            "{}",
+            obs_text(&o)
+        );
+        let c = serde_json::json!({"status": "connected", "detail": "", "version": "31.0"});
+        assert!(
+            obs_text(&c).starts_with("connected 31.0"),
+            "{}",
+            obs_text(&c)
+        );
+    }
 
     #[test]
     fn only_sluices_links_are_kept() {

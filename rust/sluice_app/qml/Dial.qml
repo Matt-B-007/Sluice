@@ -21,17 +21,35 @@ Item {
     property string readout: ""     // the Console look's readout style under the number ("" for none)
     readonly property bool showsReadout: !Theme.clean && readout !== ""
     signal moved(real db)
+    // (0.15.0-beta.22) While you drag or turn it, the dial shows its own number at once and tells the mixer it is held, so
+    // the sound follows at once and the settings are saved once, when you let go (see HOLD in mixer.rs).
+    property var mixer: null
+    property real heldDb: NaN          // the level while held
+    property real outsideHeld: NaN     // a linked dial's level while that one is held
+    readonly property real shownDb: !isNaN(heldDb) ? heldDb : !isNaN(outsideHeld) ? outsideHeld : db
+    property bool holding: false
+    signal held(bool on)
+    function begin() { if (!holding) { holding = true; if (mixer) mixer.hold(true); held(true) } }
+    function finish() {
+        if (!holding) return
+        holding = false
+        if (mixer) mixer.hold(false)   // (saves and shows the change: db is the new level before heldDb lets go)
+        heldDb = NaN
+        held(false)
+    }
+    function setHeld(v) { begin(); heldDb = v; moved(v) }
+    Component.onDestruction: finish()
     implicitWidth: 120
     implicitHeight: 120
     activeFocusOnTab: true
     Accessible.role: Accessible.Dial
     Accessible.name: caption + " level"
-    Accessible.description: muted ? "muted" : Theme.levelText(db)
+    Accessible.description: muted ? "muted" : Theme.levelText(shownDb)
 
     readonly property real side: Math.min(width, height)
     readonly property real k: side / 120
     readonly property color shown: muted ? muteColor : color
-    readonly property real pos: Theme.dbToPos(db)
+    readonly property real pos: Theme.dbToPos(shownDb)
 
     function pt(r, p) { var a = (135 + 270 * p) * Math.PI / 180; return [width / 2 + r * Math.cos(a), height / 2 + r * Math.sin(a)] }
     function rad(p) { return (135 + 270 * p) * Math.PI / 180 }
@@ -139,8 +157,6 @@ Item {
                         g.beginPath(); g.arc(cx, cy, 48 * k, root.rad(Theme.normalAt), root.rad(p)); g.stroke()
                     }
                 }
-                var d = root.pt(48 * k, p)
-                root.bead(g, d[0], d[1], 5.6 * k)
                 return
             }
             var rArc = 39 * k
@@ -160,24 +176,61 @@ Item {
                     g.beginPath(); g.arc(cx, cy, rArc, root.rad(Theme.normalAt), root.rad(p)); g.stroke()
                 }
             }
-            var s = root.pt(rArc - 3 * k, p), t = root.pt(58 * k, p)
+        }
+    }
+    // the needle (Console), drawn once pointing at the bottom of the scale and turned to the level (0.15.0-beta.22: it was
+    // drawn again for every step of a drag, with the arc)
+    Canvas {
+        id: needle
+        anchors.fill: parent
+        visible: !Theme.clean
+        renderStrategy: Canvas.Cooperative
+        rotation: 270 * root.pos
+        onPaint: {
+            var g = getContext("2d"); g.reset()
+            if (Theme.clean) return
+            var k = root.k
+            var s = root.pt(36 * k, 0), t = root.pt(58 * k, 0)
             var lin = g.createLinearGradient(s[0], s[1], t[0], t[1])
             lin.addColorStop(0, "#969ca8"); lin.addColorStop(0.5, "#f6f8fc"); lin.addColorStop(1, "#aab0bc")
             g.lineCap = "round"; g.lineWidth = 1.7 * k; g.strokeStyle = lin
             g.beginPath(); g.moveTo(s[0], s[1]); g.lineTo(t[0], t[1]); g.stroke()
+        }
+    }
+    // the bead at the needle's tip (Console) or the arc's end (Clean): drawn once and moved, so its light stays top left
+    Canvas {
+        id: beadLayer
+        readonly property real r: (Theme.clean ? 5.6 : 2.9) * root.k
+        readonly property real glow: Theme.clean ? 0 : 4.5 * root.k
+        readonly property var at: root.pt((Theme.clean ? 48 : 58) * root.k, root.pos)
+        width: Math.ceil(2 * Math.max(r * 1.3, glow)) + 4; height: width
+        x: at[0] - width / 2; y: at[1] - height / 2
+        renderStrategy: Canvas.Cooperative
+        onPaint: {
+            var g = getContext("2d"); g.reset()
+            var c = width / 2
             var sc = Qt.color(root.shown)
-            if (!Theme.reduce) { g.fillStyle = Qt.rgba(sc.r, sc.g, sc.b, 0.35); g.beginPath(); g.arc(t[0], t[1], 4.5 * k, 0, 2 * Math.PI); g.fill() }
-            root.bead(g, t[0], t[1], 2.9 * k)
+            if (glow > 0 && !Theme.reduce) { g.fillStyle = Qt.rgba(sc.r, sc.g, sc.b, 0.35); g.beginPath(); g.arc(c, c, glow, 0, 2 * Math.PI); g.fill() }
+            root.bead(g, c, c, r)
         }
     }
     Readout {
-        anchors.fill: parent
+        // only as large as the strip it draws in (0.15.0-beta.22: it covered the whole dial, so 15 times a second every dial
+        // cleared and sent a picture eleven times the size; the readouts were most of what the window cost). Style L, the
+        // code rain, fills the dial's centre and keeps the whole dial.
+        readonly property bool wholeDial: root.readout === "L"
+        readonly property real margin: 5 * root.k
+        readonly property rect strip: Qt.rect(root.width / 2 - 28 * root.k, root.height / 2 + 12 * root.k, 56 * root.k, 17.5 * root.k)
+        x: wholeDial ? 0 : strip.x - margin
+        y: wholeDial ? 0 : strip.y - margin
+        width: wholeDial ? root.width : strip.width + 2 * margin
+        height: wholeDial ? root.height : strip.height + 2 * margin
         visible: root.showsReadout
         style: root.showsReadout ? root.readout : ""
         level: root.live
         color: root.color
         light: Theme.mixTextColor(root.color === Theme.cast ? "stream" : "monitor")
-        box: Qt.rect(root.width / 2 - 28 * root.k, root.height / 2 + 12 * root.k, 56 * root.k, 17.5 * root.k)
+        box: wholeDial ? strip : Qt.rect(margin, margin, strip.width, strip.height)
         fieldRadius: 30 * root.k
     }
     Column {
@@ -186,7 +239,7 @@ Item {
         spacing: 0
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: root.muted ? Theme.cased("Muted") : Theme.levelUnits === "db" ? Theme.dbText(root.db) : Theme.levelText(root.db)
+            text: root.muted ? Theme.cased("Muted") : Theme.levelUnits === "db" ? Theme.dbText(root.shownDb) : Theme.levelText(root.shownDb)
             color: root.muted ? (root.muteColor === Theme.mute ? Theme.muteText : Theme.text2) : Theme.text
             font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily
             font.pixelSize: (root.muted ? 13 : (Theme.clean ? 21 : 20)) * root.k
@@ -195,7 +248,7 @@ Item {
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             visible: !root.muted && Theme.levelUnits === "both"
-            text: Theme.cased(Theme.dbText(root.db))
+            text: Theme.cased(Theme.dbText(root.shownDb))
             color: Theme.dim
             font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily
             font.pixelSize: Math.max(10, 9 * root.k)
@@ -209,17 +262,26 @@ Item {
         property bool focusByKeys: false
     }
 
-    onDbChanged: setLayer.requestPaint()
-    onLiveChanged: liveLayer.requestPaint()
+    onShownDbChanged: setLayer.requestPaint()
+    // (0.15.0-beta.22) the sound's ring is drawn again only when what it shows changes: in the Console look one of its 40
+    // segments, in the Clean look a step of half a percent. It used to be drawn again for every reading, 30 times a second
+    // for every dial, whether anything on it changed or not.
+    property int liveShown: -1
+    onLiveChanged: {
+        var level = muted ? 0 : Math.max(0, Math.min(1, live))
+        var shown = level <= 0.004 ? 0 : Theme.clean ? Math.round(level * 200) : Math.round(level * 40)
+        if (shown !== liveShown) { liveShown = shown; liveLayer.requestPaint() }
+    }
     onMutedChanged: { base.requestPaint(); liveLayer.requestPaint(); setLayer.requestPaint() }
+    function paintFixed() { needle.requestPaint(); beadLayer.requestPaint() }
     onLinkedChanged: setLayer.requestPaint()
-    onShownChanged: { liveLayer.requestPaint(); setLayer.requestPaint() }
-    onWidthChanged: { base.requestPaint(); liveLayer.requestPaint(); setLayer.requestPaint() }
-    onHeightChanged: { base.requestPaint(); liveLayer.requestPaint(); setLayer.requestPaint() }
+    onShownChanged: { liveLayer.requestPaint(); setLayer.requestPaint(); paintFixed() }
+    onWidthChanged: { base.requestPaint(); liveLayer.requestPaint(); setLayer.requestPaint(); paintFixed() }
+    onHeightChanged: { base.requestPaint(); liveLayer.requestPaint(); setLayer.requestPaint(); paintFixed() }
     Connections {
         target: Theme
-        function onLookChanged() { base.requestPaint(); liveLayer.requestPaint(); setLayer.requestPaint() }
-        function onReduceChanged() { liveLayer.requestPaint(); setLayer.requestPaint() }
+        function onLookChanged() { base.requestPaint(); liveLayer.requestPaint(); setLayer.requestPaint(); root.paintFixed() }
+        function onReduceChanged() { liveLayer.requestPaint(); setLayer.requestPaint(); root.paintFixed() }
     }
 
     // drag up or down; the wheel; the arrow keys (Shift: fine steps)
@@ -232,9 +294,11 @@ Item {
         property real startY: 0
         property real startPos: 0
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onPressed: function(e) { startY = e.y; startPos = root.pos; root.forceActiveFocus(); if (e.button === Qt.RightButton) root.typeLevel() }
+        onPressed: function(e) { startY = e.y; startPos = root.pos; root.forceActiveFocus(); if (e.button === Qt.RightButton) root.typeLevel(); else root.begin() }
+        onReleased: root.finish()
+        onCanceled: root.finish()
         onDoubleClicked: function(e) { if (e.button === Qt.LeftButton) root.moved(0) }
-        onPositionChanged: function(e) { if (pressed && pressedButtons & Qt.LeftButton) root.moved(Theme.posToDb(startPos + (startY - e.y) / 220)) }
+        onPositionChanged: function(e) { if (pressed && pressedButtons & Qt.LeftButton) root.setHeld(Theme.posToDb(startPos + (startY - e.y) / 220)) }
         // one notch is one step of the number shown (see stepped below). Smooth-scrolling wheels and touchpads send a notch as many
         // small steps, which used to move a dB each; they are added up here. The level the steps start from is kept
         // until the change has come back, so quick notches are not lost or doubled.
@@ -246,11 +310,12 @@ Item {
             var notches = rest > 0 ? Math.floor(rest / 120) : Math.ceil(rest / 120)
             if (notches === 0) return
             rest -= notches * 120
-            target = root.stepped(isNaN(target) ? root.db : target, notches, false)
+            target = root.stepped(isNaN(target) ? root.shownDb : target, notches, false)
             settle.restart()
-            root.moved(target)
+            root.setHeld(target)
         }
-        Timer { id: settle; interval: 400; onTriggered: { parent.target = NaN; parent.rest = 0 } }
+        // (the wheel stopped: saved, and the next turn starts from the saved level)
+        Timer { id: settle; interval: 400; onTriggered: { root.finish(); parent.target = NaN; parent.rest = 0 } }
     }
     // Home puts it back to 0 dB; Enter (or a right-click) lets you type a level: "-6" or "-6 dB" in dB, "80%" in percent
     // (0.15.0-beta.19: the README promised these, but the Rust dial had lost them)

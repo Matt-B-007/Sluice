@@ -35,7 +35,9 @@ Item {
         font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily
         font.pixelSize: Theme.px(15); font.weight: Font.DemiBold; font.letterSpacing: Theme.clean ? 0 : 2
     }
-    onLevelChanged: c.requestPaint()
+    // (0.15.0-beta.22: drawn again only when the ring moves by a visible step, half a percent)
+    property int shownStep: -1
+    onLevelChanged: { var st = Math.round(Math.max(0.02, Math.min(1, level)) * 200); if (st !== shownStep) { shownStep = st; c.requestPaint() } }
     onMutedChanged: c.requestPaint()
     Connections { target: Theme; function onLookChanged() { c.requestPaint() } }
     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.clicked() }

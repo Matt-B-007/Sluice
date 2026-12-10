@@ -22,25 +22,15 @@ pub const GLOBAL_KEYS: [(&str, &str, &str, &str); 2] = [
     ),
 ];
 
-fn env_dir(var: &str, fallback: &str) -> PathBuf {
-    std::env::var(var)
-        .ok()
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home().join(fallback))
-}
+use crate::paths::env_dir;
 
-pub fn home() -> PathBuf {
-    PathBuf::from(std::env::var("HOME").unwrap_or_default())
-}
+pub use crate::paths::home;
 
 pub fn data_home() -> PathBuf {
     env_dir("XDG_DATA_HOME", ".local/share")
 }
 
-pub fn config_home() -> PathBuf {
-    env_dir("XDG_CONFIG_HOME", ".config")
-}
+pub use crate::paths::config_home;
 
 pub fn bin_home() -> PathBuf {
     env_dir("XDG_BIN_HOME", ".local/bin")
@@ -52,11 +42,7 @@ pub fn launcher_path() -> PathBuf {
         .join(format!("{APP_ID}.desktop"))
 }
 
-pub fn autostart_path() -> PathBuf {
-    config_home()
-        .join("autostart")
-        .join(format!("{APP_ID}.desktop"))
-}
+pub use crate::paths::autostart_path;
 
 /// Sluice's own folder in your data folder: the program (install.sh puts it in program/) and the start script.
 pub fn sluice_home() -> PathBuf {
@@ -257,13 +243,7 @@ pub fn is_installed() -> bool {
 }
 
 /// "off", "window" or "minimized": what logging in does now.
-pub fn autostart_state() -> &'static str {
-    match std::fs::read_to_string(autostart_path()) {
-        Ok(text) if text.contains("--minimized") => "minimized",
-        Ok(_) => "window",
-        Err(_) => "off",
-    }
-}
+pub use crate::paths::autostart_state;
 
 pub fn set_autostart(mode: &str) -> Result<(), String> {
     if !AUTOSTART_MODES.contains(&mode) {

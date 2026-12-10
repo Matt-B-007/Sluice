@@ -43,6 +43,7 @@ Panel {
         color: Theme.mixColor(root.mix.id)
         muted: !!root.mix.mute
         caption: Theme.mixName(root.mix.id)
+        mixer: root.mixer
         onMoved: function(db) { if (root.mixer) root.mixer.edit("set_master", JSON.stringify([root.mix.id, db])) }
     }
     HudButton {

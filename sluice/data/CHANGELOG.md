@@ -1,5 +1,70 @@
 # Changelog
 
+## 0.15.0-beta.22
+**Cleaner, faster and steadier: no new features** (from a tester's report: the dials flickered while being dragged or
+turned, the voice chain's bar went dark on the right, and the gate said "Open · talking" while nothing came out).
+
+**Processor time** (`tools/measure-cpu.sh`, new: the window against a private PipeWire with sound playing, drawn without a
+screen, so for comparing versions on one computer)
+- Window open: 21.4% of one processor in beta.21, 6.2% now. Hidden in the tray: 1.9% in both (that is the sound itself).
+- The Console look's dial readouts were most of it. Each covered its whole dial, so 15 times a second every dial cleared
+  and sent a picture eleven times larger than the strip it draws in; now each is only as large as its strip (style L, the
+  code rain, still fills the dial's centre). A channel with no sound holds its readout still once it has settled (about
+  three seconds) until the sound comes back.
+- The sound's ring on each dial, the microphone's ring and the voice chain's bar are drawn again only when what they show
+  changes (a segment, half a percent, a pixel), not for every reading.
+- The window used three timers to ask 20 times a second whether the control socket had a request, 5 times whether to quit
+  and twice whether the updater had news. A thread of the mixer's own now waits on the socket and tells the window when
+  there is something to do. (It still asks every 50 ms while a program watches the meters or a MIDI controller is plugged
+  in, and once a second otherwise, to notice a controller.)
+- The demo's pretend sound stops while nothing shows it. On Air, Controllers and Set up your apps keep their own timers:
+  they run only while their panel is open, so sharing one would save nothing.
+
+**Dials**
+- While you drag or turn a dial it shows its own level at once and the sound follows at once, but the settings are saved,
+  and given to the rest of the window, once, when you let go (or stop turning the wheel). Every step used to write the
+  settings file and make the whole window read every setting again, dozens of times a second: the dials flickered. A
+  linked dial follows the one you hold.
+- The needle and its bead are drawn once and turned or moved; only the arc is drawn again.
+
+**The voice chain**
+- The gate, the compressor and the limiter show what the audio engine says they do now. They were worked out from the
+  microphone's raw level, before Gain and the reducers, so the gate could say "Open · talking" while nothing came out. (The
+  demo, which has no engine, still works them out.)
+- The bar's halves say what they are ("In · your mic", "What people hear · Out") when there is room beside the numbers,
+  and the empty Out half says *gate closed* when it is.
+- The groove under the bar was one picture lit by one light, right for a round dial but not for something eighteen times
+  as long as it is high: from about two thirds along its shading turned round, and it looked flat and dark on the right.
+  It is now its evenly lit left half twice, the second mirrored.
+- A long effect name gets smaller to fit its module ("ECHO REDUC…" in a narrower window), and shows whole when you point
+  at it.
+
+**The bug report**
+- OBS closed reads "not-running: OBS is not open (Sluice connects when it opens)"; it was "failed", with no reason. A
+  connection OBS ends (OBS quit) is the same, and Sluice connects again when OBS opens, as before.
+- Mixes: Broadcast goes to Sluice: Broadcast (and to your ears only with Hear my stream). It said "the default output".
+- Audio: "PipeWire 1.6.12", not pw-cli's raw lines.
+
+**Cleaner code**
+- engine.rs (2,700 lines) and mixer.rs (2,200) are split by area into `engine/` (settings, links, apps, giving back) and
+  `mixer/` (the control socket and the pulse, OBS and apps, effects and measuring, the report, updates and files). The code
+  is moved, not changed.
+- Where Sluice keeps things (the settings file, the log's folder, the pictures, the login entry) is one file, `paths.rs`,
+  for both programs; each had its own copy, written slightly differently. What's new uses the text dialog it was a copy of.
+- Lints no longer switched off: `plan_moves` and the voice-app cards take one value instead of eight and ten arguments; the
+  limiter walks both channels together instead of by index; the two clean-up functions only the command line uses are
+  compiled only into it (a `sluice_cli` cfg its build sets). The one left, `manual_clamp` in the echo reducer, is on purpose
+  (a NaN becomes silence) and says so.
+- Removed what nothing used: the `update_notify` setting, two theme colours.
+- KDE's layer-shell: only its Qt 6 build is loaded. The Qt 5 build (".so.5", or an unversioned name that can point to it)
+  loaded into this Qt 6 program brings Qt 5 in beside it, which can crash. When a function is missing, the report names it.
+
+**Tests**
+- New: the report's PipeWire version, where Broadcast goes and why OBS is not connected; OBS closed is not-running; the
+  shared folders follow XDG.
+- The drag test also checks that while a dial is held it shows the new level but the settings keep the old one, and that
+  it lets go when released. No test was loosened.
+
 ## 0.15.0-beta.21
 **Apps that go silent are caught, and everything the Python window had is back** (from a tester's report: YouTube in
 Chrome went silent until the page was reloaded).

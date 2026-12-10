@@ -51,21 +51,13 @@ impl Plan {
     }
 }
 
-fn env_dir(var: &str, fallback: &str) -> PathBuf {
-    std::env::var(var)
-        .ok()
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| desktop::home().join(fallback))
-}
+use crate::paths::env_dir;
 
 pub fn settings_dir() -> PathBuf {
     desktop::config_home().join("sluice")
 }
 
-pub fn state_dir() -> PathBuf {
-    env_dir("XDG_STATE_HOME", ".local/state").join("sluice")
-}
+pub use crate::paths::state_dir;
 
 fn legacy_dirs() -> Vec<PathBuf> {
     vec![

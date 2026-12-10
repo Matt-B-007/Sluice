@@ -9,6 +9,7 @@ Panel {
     required property var channel
     property var levels: ({})        // the sound now: { "monitor": 0..1, "stream": 0..1 }
     property var mixer: null
+    property real heldDb: NaN        // the level of a dial being held (for its linked partner)
     property string showing: "both"   // the top bar's Show switch: "monitor", "stream" or "both"
     signal effectsRequested()
     signal menuRequested(Item from)
@@ -72,7 +73,10 @@ Panel {
                     linked: !!root.channel.linked
                     caption: Theme.mixName(modelData)
                     readout: Theme.styleFor(root.channel)
-                    onMoved: function(db) { if (root.mixer) root.mixer.set_level(root.channel.id, modelData, db) }
+                    mixer: root.mixer
+                    outsideHeld: root.channel.linked ? root.heldDb : NaN   // (a linked partner follows while one is held)
+                    onMoved: function(db) { root.heldDb = db; if (root.mixer) root.mixer.set_level(root.channel.id, modelData, db) }
+                    onHeld: function(on) { if (!on) root.heldDb = NaN }
                 }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; text: Theme.cased(Theme.mixName(modelData)); color: Theme.mixTextColor(modelData); font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily; font.pixelSize: Theme.px(Theme.clean ? 12 : 10.5); font.weight: Font.DemiBold; font.letterSpacing: Theme.clean ? 0 : 2 }
                 Item { width: 1; height: 6 }

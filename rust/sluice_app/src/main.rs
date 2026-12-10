@@ -19,6 +19,7 @@ mod measure;
 mod midi;
 mod mixer;
 mod obs;
+mod paths;
 mod presets;
 mod report;
 mod update;

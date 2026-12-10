@@ -135,8 +135,10 @@ ApplicationWindow {
     property var levels: ({})
     property real phase: 0
     readonly property var demoSound: ({ game: 0.7, chat: 0.45, music: 0.55, browser: 0.3, mic: 0.6, system: 0.1, desktop: 0.35 })
+    // something on screen shows the sound: the window, or widgets on the desktop
+    readonly property bool showingSound: (win.visible && win.visibility !== Window.Minimized) || (win.widgetsShown && (win.settings.desktop_widgets || []).length > 0)
     Timer {
-        interval: Theme.frameMs; repeat: true; running: mixer.demo && mixer.snapshot === ""
+        interval: Theme.frameMs; repeat: true; running: mixer.demo && mixer.snapshot === "" && win.showingSound
         onTriggered: { win.phase += 0.05; win.levels = win.demoLevels(win.phase) }
     }
     function demoLevels(t) {
@@ -152,6 +154,8 @@ ApplicationWindow {
     Component.onCompleted: {
         syncLists()
         loadAppNames()
+        readUpdate()
+        mixer.start_pulse()
         if (mixer.demo) { levels = demoLevels(0.6); keepDevices(demoDevices) }
         // (the drawing test: SLUICE_SNAPSHOT_VIEW=view@WIDTHxHEIGHT draws the window at that size, to find what does not fit)
         var at = mixer.snapshot_view.split("@")[1]
@@ -626,10 +630,8 @@ ApplicationWindow {
 
     // updates: checked once a day at start (Settings › Updates), shown as a pill in the top bar
     property var update: ({})
-    Timer {
-        interval: 500; repeat: true; running: true
-        onTriggered: { var t = mixer.update_state(); if (t) win.update = JSON.parse(t) }
-    }
+    // (0.15.0-beta.22: told when there is news, not asked twice a second)
+    function readUpdate() { var t = mixer.update_state(); if (t) win.update = JSON.parse(t) }
     Timer {
         interval: 15000; running: !mixer.demo && mixer.snapshot === "" && !!win.settings.check_daily
         onTriggered: mixer.check_daily(!!win.settings.auto_update)
@@ -710,25 +712,25 @@ ApplicationWindow {
         }
     }
 
-    // the control socket: sluice ctl, Stream Deck buttons (answered here; "show" raises the window, "on-air" opens On Air)
-    Timer {
-        interval: 50; repeat: true; running: true
-        onTriggered: {
-            var asked = mixer.poll_control()
+    // The control socket (sluice ctl, Stream Deck buttons: answered in the mixer; "show" raises the window, "on-air" opens On
+    // Air), a signal (logout, kill, Ctrl+C) or SLUICE_QUIT_AFTER (quit as if closed: the engine gives back what it changed)
+    // and the updater's news. The mixer's pulse says when; these were three timers asking 27 times a second (0.15.0-beta.22).
+    Connections {
+        target: mixer
+        function onControl_asked(asked) {
             if (asked.indexOf("show") >= 0) { win.show(); win.raise(); win.requestActivate() }
             if (asked.indexOf("on-air") >= 0) { if (onAirPanel.visible) onAirPanel.close(); else onAirPanel.open() }
         }
+        function onQuit_asked() { Qt.quit() }
+        function onUpdate_changed() { win.readUpdate() }
     }
-
-    // a signal (logout, kill, Ctrl+C) or SLUICE_QUIT_AFTER: quit as if closed (the engine gives back what it changed)
-    Timer { interval: 200; repeat: true; running: true; onTriggered: if (mixer.should_quit()) Qt.quit() }
 
     // the engine's levels, 20 times a second (the demo has its own movement)
     property var engineLive: ({})
     Timer {
         // as often as Smoothness says while something shows the sound; four times a second while Sluice is only in the tray
         // (the tray's talking light and Audio health still follow it) (0.15.0-beta.19)
-        interval: (win.visible && win.visibility !== Window.Minimized) || (win.widgetsShown && (win.settings.desktop_widgets || []).length > 0) ? Theme.frameMs : 250
+        interval: win.showingSound ? Theme.frameMs : 250
         repeat: true; running: !mixer.demo
         onTriggered: {
             var text = mixer.live()
