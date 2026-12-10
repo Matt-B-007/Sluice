@@ -55,6 +55,7 @@ Panel {
                 spacing: 2
                 readonly property bool muted: !!(root.channel.mutes && root.channel.mutes[modelData])
                 Dial {
+                    objectName: "dial-" + root.channel.id + "-" + modelData   // (the drag test finds it by this)
                     width: 112; height: 112
                     anchors.horizontalCenter: parent.horizontalCenter
                     db: root.channel.levels ? (root.channel.levels[modelData] !== undefined ? root.channel.levels[modelData] : 0) : 0

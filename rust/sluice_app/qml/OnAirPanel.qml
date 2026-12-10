@@ -12,7 +12,8 @@ SluiceDialog {
     readonly property var stream: (settings.mixes || []).find(function(m) { return m.id === "stream" }) || null
     readonly property bool micMuted: !!live.mic_muted
     property var obs: ({})
-    Timer { interval: 500; repeat: true; running: root.visible; triggeredOnStart: true; onTriggered: { var t = root.mixer.obs_state(); root.obs = t ? JSON.parse(t) : ({}) } }
+    Timer { interval: 500; repeat: true; running: root.visible; triggeredOnStart: true; onTriggered: { var t = root.mixer.obs_state() || "{}"; if (t !== root.obsText) { root.obsText = t; root.obs = JSON.parse(t) } } }
+    property string obsText: ""   // (kept until OBS's state changes: its mute buttons were made again twice a second, 0.15.0-beta.20)
     title: "On air"
     dialogWidth: 420
     Column {

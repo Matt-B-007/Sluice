@@ -16,6 +16,12 @@ Window {
     property var levels: ({})
     property bool micMuted: false
     readonly property var channel: channels.find(function(c) { return c.id === spec.channel }) || null
+    property var channelIds: []
+    onChannelsChanged: {
+        var ids = channels.map(function(c) { return c.id })
+        if (ids.length !== channelIds.length || ids.some(function(x, i) { return x !== channelIds[i] })) channelIds = ids
+    }
+    Component.onCompleted: channelsChanged()
     readonly property string mixId: spec.mix || "stream"
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     color: "transparent"
@@ -94,19 +100,21 @@ Window {
         Row {
             spacing: 4
             Repeater {
-                model: root.channels
+                // (made from the channels' ids, so a dial keeps its drag: see Main.qml's channelIds, 0.15.0-beta.20)
+                model: root.channelIds
                 Column {
-                    required property var modelData
+                    required property string modelData
+                    readonly property var ch: root.channels.find(function(c) { return c.id === modelData }) || ({ id: modelData, label: "", levels: {} })
                     Dial {
                         width: 74; height: 74
-                        db: modelData.levels[root.mixId] || 0
-                        live: root.levels[modelData.id] ? root.levels[modelData.id][root.mixId] || 0 : 0
+                        db: (ch.levels || {})[root.mixId] || 0
+                        live: root.levels[ch.id] ? root.levels[ch.id][root.mixId] || 0 : 0
                         color: Theme.mixColor(root.mixId)
-                        muted: !!(modelData.mutes && modelData.mutes[root.mixId])
-                        caption: modelData.label
-                        onMoved: function(db) { root.mixer.set_level(modelData.id, root.mixId, db) }
+                        muted: !!(ch.mutes && ch.mutes[root.mixId])
+                        caption: ch.label
+                        onMoved: function(db) { root.mixer.set_level(ch.id, root.mixId, db) }
                     }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.label; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(10) }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: ch.label; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(10) }
                 }
             }
         }

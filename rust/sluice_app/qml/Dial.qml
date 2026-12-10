@@ -226,13 +226,16 @@ Item {
     MouseArea {
         anchors.fill: parent
         cursorShape: Qt.SizeVerCursor
+        // (the cards sit in a page that scrolls: without this, a drag up or down on a dial scrolled the page instead and the
+        // dial did not move, 0.15.0-beta.20)
+        preventStealing: true
         property real startY: 0
         property real startPos: 0
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onPressed: function(e) { startY = e.y; startPos = root.pos; root.forceActiveFocus(); if (e.button === Qt.RightButton) root.typeLevel() }
         onDoubleClicked: function(e) { if (e.button === Qt.LeftButton) root.moved(0) }
         onPositionChanged: function(e) { if (pressed && pressedButtons & Qt.LeftButton) root.moved(Theme.posToDb(startPos + (startY - e.y) / 220)) }
-        // one notch is one dB, on whole numbers (0.15.0-beta.19). Smooth-scrolling wheels and touchpads send a notch as many
+        // one notch is one step of the number shown (see stepped below). Smooth-scrolling wheels and touchpads send a notch as many
         // small steps, which used to move a dB each; they are added up here. The level the steps start from is kept
         // until the change has come back, so quick notches are not lost or doubled.
         property real rest: 0
@@ -243,8 +246,7 @@ Item {
             var notches = rest > 0 ? Math.floor(rest / 120) : Math.ceil(rest / 120)
             if (notches === 0) return
             rest -= notches * 120
-            var from = isNaN(target) ? Math.round(root.db) : target
-            target = Math.max(Theme.minDb, Math.min(Theme.maxDb, from + notches))
+            target = root.stepped(isNaN(target) ? root.db : target, notches, false)
             settle.restart()
             root.moved(target)
         }
@@ -280,6 +282,21 @@ Item {
             Accessible.name: root.caption + " level: type a number of dB, or a percentage"
         }
     }
-    Keys.onUpPressed: function(e) { root.moved(Math.min(Theme.maxDb, root.db + ((e.modifiers & Qt.ShiftModifier) ? 0.1 : 1))) }
-    Keys.onDownPressed: function(e) { root.moved(Math.max(Theme.minDb, root.db - ((e.modifiers & Qt.ShiftModifier) ? 0.1 : 1))) }
+    // One step of the wheel or an arrow key moves the number you see by one (0.15.0-beta.20; beta.19 moved 1 dB, which is
+    // about 4% near 100%): 1% when the dial shows percent, 1 dB when it shows dB (Settings › Look › Show levels as).
+    // Shift: a fine step of 0.1 dB.
+    function stepped(fromDb, steps, fine) {
+        var to
+        if (fine) to = Math.round(fromDb * 10) / 10 + 0.1 * steps
+        else if (Theme.levelUnits === "db") to = Math.round(fromDb) + steps
+        else {
+            var pct = Math.round(Theme.dbToPct(fromDb)) + steps
+            var lowest = Math.round(Theme.dbToPct(Theme.minDb + 0.001)) + 1   // (just above silence, 0%, is 11%)
+            if (pct < lowest) to = steps > 0 ? Theme.pctToDb(lowest) : Theme.minDb
+            else to = Theme.pctToDb(Math.min(pct, Math.floor(Theme.dbToPct(Theme.maxDb))))
+        }
+        return Math.max(Theme.minDb, Math.min(Theme.maxDb, to))
+    }
+    Keys.onUpPressed: function(e) { root.moved(root.stepped(root.db, 1, (e.modifiers & Qt.ShiftModifier) !== 0)) }
+    Keys.onDownPressed: function(e) { root.moved(root.stepped(root.db, -1, (e.modifiers & Qt.ShiftModifier) !== 0)) }
 }

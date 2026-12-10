@@ -23,7 +23,7 @@ failed=0
 count=0
 for pair in "console 0" "clean 0" "clean 1"; do
     read -r look glass <<<"$pair"
-    for view in "" effects settings settings-desktop settings-updates settings-yours help onair inputs apps tour add uninstall setup measure appsetup readouts; do
+    for view in "" effects settings settings-desktop settings-updates settings-yours help onair inputs apps tour add uninstall setup measure appsetup readouts "@1000x640" "inputs@1000x640" "effects@1000x640"; do
         name="${look}-${glass}-${view:-main}"
         log="$out/$name.log"
         code=0
@@ -45,7 +45,16 @@ for pair in "console 0" "clean 0" "clean 1"; do
         count=$((count + 1))
     done
 done
+# 0.15.0-beta.20: drag a dial with real mouse events, in a window small enough that the cards' page scrolls. Beta.16 to 19
+# made every card again on each change, so a dragged dial was destroyed after its first step and stopped moving.
+for look in console clean; do
+    log="$out/drag-$look.log"
+    if ! SLUICE_SNAPSHOT_VIEW="@1000x640" SLUICE_TEST_DRAG=dial-mic-stream timeout -s KILL 30 "$window" --demo --look "$look" >"$log" 2>&1; then
+        echo "FAILED: dragging a dial ($look): $(grep "sluice-test" "$log" || tail -n 3 "$log")"
+        failed=1
+    fi
+done
 if [ "$failed" = 0 ]; then
-    echo "The Rust window drew all $count parts and looks without a QML error${SLUICE_QT_LIBS:+ (with the Qt in $SLUICE_QT_LIBS)}."
+    echo "The Rust window drew all $count parts and looks without a QML error, and a dragged dial follows the drag${SLUICE_QT_LIBS:+ (with the Qt in $SLUICE_QT_LIBS)}."
 fi
 exit "$failed"

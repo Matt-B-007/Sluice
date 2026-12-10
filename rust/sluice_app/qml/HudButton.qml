@@ -66,6 +66,10 @@ Item {
     Text {
         id: label
         anchors.centerIn: parent
+        // (a button made narrower than its words shortens them with "…"; at its own width nothing is cut)
+        readonly property bool squeezed: root.width < implicitWidth + 20
+        width: squeezed ? root.width - 16 : implicitWidth + 2
+        elide: squeezed ? Text.ElideRight : Text.ElideNone
         text: Theme.cased(root.text)
         color: root.checked ? (Theme.clean ? "#ffffff" : "#0b0e13") : (root.tone === Theme.text || (Theme.clean && root.height > 30) ? Theme.text : root.tone)
         font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily

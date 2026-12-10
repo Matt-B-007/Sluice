@@ -36,6 +36,8 @@ const QML: &[&str] = &[
     "qml/ReadoutGallery.qml",
     "qml/HelpPanel.qml",
     "qml/SluiceSwitch.qml",
+    "qml/SluiceCheck.qml",
+    "qml/SluiceCombo.qml",
 ];
 
 fn sluice_version() -> String {

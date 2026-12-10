@@ -6,4 +6,4 @@ for copies installed before then: their Python updater reads the version from th
 importing a few modules, and starts it again with Python. The bridge passes everything on to bin/sluice. Nothing else of
 Sluice is Python, and the bridge goes in a later version."""
 
-__version__ = "0.15.0-beta.19"
+__version__ = "0.15.0-beta.20"

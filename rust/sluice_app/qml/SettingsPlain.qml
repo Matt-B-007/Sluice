@@ -121,7 +121,7 @@ Item {
         }
     }
     // (narrow windows: the sections as a list at the top)
-    ComboBox {
+    SluiceCombo {
         id: narrowPick
         visible: !root.wide
         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 12
@@ -162,10 +162,10 @@ Item {
                 note: "Behind the Glass look."
                 RowLayout {
                     spacing: 8
-                    ComboBox {
+                    SluiceCombo {
                         Layout.fillWidth: true
                         model: ["Aurora", "Midnight", "Graphite", "Your picture"]
-                        currentIndex: Math.max(0, ["aurora", "midnight", "graphite", "picture"].indexOf(root.settings.wallpaper))
+                        selected: Math.max(0, ["aurora", "midnight", "graphite", "picture"].indexOf(root.settings.wallpaper))
                         onActivated: function(i) {
                             if (i === 3 && !root.settings.wallpaper_picture) pictureDialog.open()
                             else if (root.mixer) root.mixer.choose_wallpaper(["aurora", "midnight", "graphite", "picture"][i])
@@ -187,10 +187,10 @@ Item {
                 visible: root.console_
                 name: "Accent colour"
                 note: "Buttons, outlines and highlights."
-                ComboBox {
+                SluiceCombo {
                     Layout.fillWidth: true
                     model: Theme.accentNames.map(function(a) { return a[1] })
-                    currentIndex: Math.max(0, Theme.accentNames.map(function(a) { return a[0] }).indexOf(root.settings.accent || "plasma"))
+                    selected: Math.max(0, Theme.accentNames.map(function(a) { return a[0] }).indexOf(root.settings.accent || "plasma"))
                     onActivated: function(i) { root.set("accent", Theme.accentNames[i][0]) }
                     Accessible.name: "Accent colour"
                 }
@@ -203,18 +203,18 @@ Item {
                     : (root.settings.readout_mode || "auto") === "auto"
                     ? "A heartbeat for voices, warp rings for games, a spectrum for music, pulse bars for the rest."
                     : "The small live display under each dial's number."
-                ComboBox {
+                SluiceCombo {
                     Layout.fillWidth: true
                     model: ["By each channel's kind", "The same on every dial", "Each channel its own"]
-                    currentIndex: Math.max(0, ["auto", "all", "each"].indexOf(root.settings.readout_mode || "auto"))
+                    selected: Math.max(0, ["auto", "all", "each"].indexOf(root.settings.readout_mode || "auto"))
                     onActivated: function(i) { root.set("readout_mode", ["auto", "all", "each"][i]) }
                     Accessible.name: "Dial readouts"
                 }
-                ComboBox {
+                SluiceCombo {
                     visible: (root.settings.readout_mode || "auto") === "all"
                     Layout.fillWidth: true
                     model: Theme.readoutStyles.map(function(r) { return r[0] + "  " + r[1] })
-                    currentIndex: Math.max(0, "ABCDEFGHIJKLMNOP".indexOf(root.settings.readout_all || "A"))
+                    selected: Math.max(0, "ABCDEFGHIJKLMNOP".indexOf(root.settings.readout_all || "A"))
                     onActivated: function(i) { root.set("readout_all", Theme.readoutStyles[i][0]) }
                     Accessible.name: "Readout on every dial"
                 }
@@ -225,10 +225,10 @@ Item {
                         Layout.fillWidth: true
                         spacing: 8
                         Label { text: modelData.label; color: Theme.text2; font.family: Theme.textFamily; Layout.preferredWidth: 90; elide: Text.ElideRight }
-                        ComboBox {
+                        SluiceCombo {
                             Layout.fillWidth: true
                             model: Theme.readoutStyles.map(function(r) { return r[0] + "  " + r[1] })
-                            currentIndex: Math.max(0, "ABCDEFGHIJKLMNOP".indexOf(Theme.styleFor(modelData)))
+                            selected: Math.max(0, "ABCDEFGHIJKLMNOP".indexOf(Theme.styleFor(modelData)))
                             onActivated: function(i) {
                                 var each = JSON.parse(JSON.stringify(root.settings.readout_each || {}))
                                 each[modelData.id] = Theme.readoutStyles[i][0]
@@ -241,10 +241,10 @@ Item {
             }
             Line {
                 name: "Show levels as"
-                ComboBox {
+                SluiceCombo {
                     Layout.fillWidth: true
                     model: ["Percent and dB", "Percent", "dB"]
-                    currentIndex: Math.max(0, ["both", "percent", "db"].indexOf(root.settings.level_units || "both"))
+                    selected: Math.max(0, ["both", "percent", "db"].indexOf(root.settings.level_units || "both"))
                     onActivated: function(i) { root.set("level_units", ["both", "percent", "db"][i]) }
                     Accessible.name: "Show levels as"
                 }
@@ -252,10 +252,10 @@ Item {
             Line {
                 name: "Smoothness"
                 note: "How often the dials and meters redraw. Light uses the least power."
-                ComboBox {
+                SluiceCombo {
                     Layout.fillWidth: true
                     model: ["Light (15 a second)", "Smooth (30 a second)", "Max (follows the audio)"]
-                    currentIndex: Math.max(0, ["light", "smooth", "max"].indexOf(root.settings.smoothness || "smooth"))
+                    selected: Math.max(0, ["light", "smooth", "max"].indexOf(root.settings.smoothness || "smooth"))
                     onActivated: function(i) { root.set("smoothness", ["light", "smooth", "max"][i]) }
                     Accessible.name: "Smoothness"
                 }
@@ -263,10 +263,10 @@ Item {
             Gap {}
             Line {
                 name: "Text size"
-                ComboBox {
+                SluiceCombo {
                     Layout.fillWidth: true
                     model: ["Normal", "Large", "Larger"]
-                    currentIndex: Math.max(0, ["normal", "large", "larger"].indexOf(root.settings.text_size))
+                    selected: Math.max(0, ["normal", "large", "larger"].indexOf(root.settings.text_size))
                     onActivated: function(i) { root.set("text_size", ["normal", "large", "larger"][i]) }
                     Accessible.name: "Text size"
                 }
@@ -287,10 +287,10 @@ Item {
             Heading { text: "Your desktop" }
             Line {
                 name: "Start Sluice when I log in"
-                ComboBox {
+                SluiceCombo {
                     Layout.fillWidth: true
                     model: ["No", "Yes, with its window", "Yes, in the tray"]
-                    currentIndex: Math.max(0, ["off", "window", "minimized"].indexOf(root.autostart))
+                    selected: Math.max(0, ["off", "window", "minimized"].indexOf(root.autostart))
                     onActivated: function(i) {
                         if (root.mixer) root.mixer.cli(JSON.stringify(["--autostart", ["off", "window", "minimized"][i]]))
                         root.refreshAutostart()
@@ -300,20 +300,20 @@ Item {
             }
             Line {
                 name: "When I close the window"
-                ComboBox {
+                SluiceCombo {
                     Layout.fillWidth: true
                     model: ["Keep Sluice running in the tray", "Quit Sluice"]
-                    currentIndex: root.settings.close_action === "quit" ? 1 : 0
+                    selected: root.settings.close_action === "quit" ? 1 : 0
                     onActivated: function(i) { root.set("close_action", i ? "quit" : "tray") }
                     Accessible.name: "When I close the window"
                 }
             }
             Line {
                 name: "When I minimize the window"
-                ComboBox {
+                SluiceCombo {
                     Layout.fillWidth: true
                     model: ["Keep it in the taskbar", "Hide it in the tray"]
-                    currentIndex: root.settings.minimize_to_tray ? 1 : 0
+                    selected: root.settings.minimize_to_tray ? 1 : 0
                     onActivated: function(i) { root.set("minimize_to_tray", i === 1) }
                     Accessible.name: "When I minimize the window"
                 }
@@ -321,10 +321,10 @@ Item {
             Line {
                 name: "Tray icon"
                 note: "White or dark matches the other icons on your panel."
-                ComboBox {
+                SluiceCombo {
                     Layout.fillWidth: true
                     model: ["In colour", "White (for a dark panel)", "Dark (for a light panel)"]
-                    currentIndex: Math.max(0, ["colour", "light", "dark"].indexOf(root.settings.tray_style || "colour"))
+                    selected: Math.max(0, ["colour", "light", "dark"].indexOf(root.settings.tray_style || "colour"))
                     onActivated: function(i) { root.set("tray_style", ["colour", "light", "dark"][i]) }
                     Accessible.name: "Tray icon"
                 }
@@ -414,10 +414,10 @@ Item {
             Line {
                 name: "Channel"
                 note: "Beta gets test versions before everyone else."
-                ComboBox {
+                SluiceCombo {
                     Layout.fillWidth: true
                     model: ["Stable", "Beta"]
-                    currentIndex: root.settings.update_channel === "beta" ? 1 : 0
+                    selected: root.settings.update_channel === "beta" ? 1 : 0
                     onActivated: function(i) { root.set("update_channel", i ? "beta" : "stable") }
                     Accessible.name: "Update channel"
                 }
@@ -439,7 +439,7 @@ Item {
             Line {
                 name: "Go back to earlier settings"
                 note: "Sluice keeps the last few, and a copy before each new version."
-                ComboBox {
+                SluiceCombo {
                     id: backupList
                     Layout.fillWidth: true
                     property var items: []

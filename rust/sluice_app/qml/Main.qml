@@ -34,6 +34,45 @@ ApplicationWindow {
     readonly property var settings: mixer.state ? JSON.parse(mixer.state) : ({})
     readonly property var channels: settings.channels || []
     readonly property var mixes: (settings.mixes || []).filter(function(m) { return m.id === "monitor" || m.id === "stream" })
+    // The cards, the outputs and the desktop widgets are made from these names, which change only when a channel, a mix or a
+    // widget is added, removed or moved (0.15.0-beta.20). They were made from the settings themselves, so every change (a
+    // level, a mute) made them all again: a dial being dragged was destroyed after its first step and the drag stopped.
+    property var channelIds: []
+    property var mixIds: []
+    property var widgetKeys: []
+    function sameList(a, b) { return a.length === b.length && a.every(function(x, i) { return x === b[i] }) }
+    function syncLists() {
+        var c = channels.map(function(x) { return x.id }), m = mixes.map(function(x) { return x.id })
+        var w = (settings.desktop_widgets || []).map(function(x) { return JSON.stringify(x) })
+        if (!sameList(c, channelIds)) channelIds = c
+        if (!sameList(m, mixIds)) mixIds = m
+        if (!sameList(w, widgetKeys)) widgetKeys = w
+    }
+    onSettingsChanged: syncLists()
+    // (while a channel or mix is being added or taken away its card can briefly have no settings: an empty one, not an error)
+    function channelById(id) { return channels.find(function(x) { return x.id === id }) || ({ id: id, label: "", levels: {}, mutes: {}, effects: [], apps: [], devices: [] }) }
+    function mixById(id) { return mixes.find(function(x) { return x.id === id }) || ({ id: id }) }
+    // your outputs and inputs, kept until they really change: the engine's numbers come many times a second, and lists made
+    // from them each time remade the Headphones list and the inputs' checkboxes under the mouse (0.15.0-beta.20)
+    property var sinkList: []
+    property var sourceList: []
+    property var appList: []
+    function keepDevices(live) {
+        var k = JSON.stringify(live.sinks || []), q = JSON.stringify(live.sources || []), a = JSON.stringify(live.apps || [])
+        if (k !== JSON.stringify(sinkList)) sinkList = live.sinks || []
+        if (q !== JSON.stringify(sourceList)) sourceList = live.sources || []
+        if (a !== JSON.stringify(appList)) appList = live.apps || []
+    }
+    // the demo's devices, with names as long as real ones (the inputs dialog ran past its edge with a real Elgato's names)
+    readonly property var demoDevices: ({
+        sinks: [["alsa_output.usb-Elgato_Systems_Elgato_Wave_XLR_Pro.analog-stereo", "Elgato Wave XLR Pro Analog Stereo"],
+                ["alsa_output.pci-0000_0b_00.4.analog-stereo", "Family 17h/19h/1ah HD Audio Controller Analog Stereo"],
+                ["bluez_output.AC_80_0A_12_34_56.1", "Sony WH-1000XM5 Wireless Noise Cancelling Headphones"]],
+        sources: [["alsa_input.usb-Elgato_Systems_Elgato_Wave_XLR_Pro.multichannel-input", "Elgato Wave XLR Pro Multichannel Input"],
+                  ["alsa_input.usb-046d_HD_Pro_Webcam_C920.analog-stereo", "HD Pro Webcam C920 Analog Stereo"],
+                  ["alsa_output.usb-Elgato_Systems_Elgato_Wave_XLR_Pro.analog-stereo.monitor", "What Elgato Wave XLR Pro Analog Stereo plays"],
+                  ["alsa_output.pci-0000_0b_00.4.analog-stereo.monitor", "What Family 17h/19h/1ah HD Audio Controller Analog Stereo plays"]],
+        apps: [["spotify", "Spotify"], ["vlc", "VLC media player (LibVLC 3.0.24)"], ["chrome", "Google Chrome"], ["steam_app_1086940", "Baldur's Gate 3 (Vulkan) — steam_app_1086940"]] })
     readonly property var micChannel: channels.find(function(c) { return (c.devices || []).length > 0 }) || null
     property string showing: "both"
     Binding { target: Theme; property: "look"; value: mixer.look }
@@ -103,10 +142,11 @@ ApplicationWindow {
         return out
     }
     Component.onCompleted: {
-        if (mixer.demo) levels = demoLevels(0.6)
+        syncLists()
+        if (mixer.demo) { levels = demoLevels(0.6); keepDevices(demoDevices) }
         // (the drawing test: SLUICE_SNAPSHOT_VIEW=view@WIDTHxHEIGHT draws the window at that size, to find what does not fit)
         var at = mixer.snapshot_view.split("@")[1]
-        if (mixer.snapshot !== "" && at) { var wh = at.split("x"); win.width = parseInt(wh[0]); win.height = parseInt(wh[1]) }
+        if (at) { var wh = at.split("x"); win.width = parseInt(wh[0]); win.height = parseInt(wh[1]) }
     }
 
     Item {   // everything in the window (a snapshot is taken of this)
@@ -229,30 +269,33 @@ ApplicationWindow {
                     Row {
                         width: parent.width
                         Repeater {
-                            model: [[healthPanel.h.delay, "Delay ▾", "delay"], [healthPanel.h.quality, "Quality", ""], [String(healthPanel.h.total || 0), "Crackles", "crackles"]]
+                            // (a fixed list, with the numbers bound inside: a list made from the numbers was made again many times
+                            // a second, with the Delay button in it, 0.15.0-beta.20)
+                            model: ["delay", "quality", "crackles"]
                             Item {
-                                required property var modelData
+                                required property string modelData
+                                readonly property var entry: modelData === "delay" ? [healthPanel.h.delay, "Delay ▾", "delay"] : modelData === "quality" ? [healthPanel.h.quality, "Quality", ""] : [String(healthPanel.h.total || 0), "Crackles", "crackles"]
                                 width: parent.width / 3; height: 40
                                 Rectangle {
                                     anchors.fill: parent; radius: 8
-                                    visible: modelData[2] === "delay" && delayMouse.containsMouse
+                                    visible: entry[2] === "delay" && delayMouse.containsMouse
                                     color: Qt.rgba(1, 1, 1, 0.06)
                                 }
                                 Column {
                                     anchors.centerIn: parent
-                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData[0]; color: modelData[2] === "crackles" && healthPanel.h.state !== "ok" ? healthPanel.stateColor : Theme.text; font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily; font.pixelSize: Theme.px(17); font.weight: Font.DemiBold }
-                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: Theme.cased(modelData[1]); color: modelData[2] === "delay" ? Theme.listenText : Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(10) }
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: entry[0]; color: entry[2] === "crackles" && healthPanel.h.state !== "ok" ? healthPanel.stateColor : Theme.text; font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily; font.pixelSize: Theme.px(17); font.weight: Font.DemiBold }
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: Theme.cased(entry[1]); color: entry[2] === "delay" ? Theme.listenText : Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(10) }
                                 }
                                 MouseArea {
                                     id: delayMouse
                                     anchors.fill: parent
-                                    enabled: modelData[2] === "delay" && !mixer.demo
+                                    enabled: entry[2] === "delay" && !mixer.demo
                                     hoverEnabled: true
                                     cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                                     onClicked: delayMenu.popup(parent, 0, parent.height)
                                 }
-                                Accessible.role: modelData[2] === "delay" ? Accessible.Button : Accessible.StaticText
-                                Accessible.name: modelData[1].replace(" ▾", "") + ": " + modelData[0]
+                                Accessible.role: entry[2] === "delay" ? Accessible.Button : Accessible.StaticText
+                                Accessible.name: entry[1].replace(" ▾", "") + ": " + entry[0]
                             }
                         }
                     }
@@ -300,13 +343,13 @@ ApplicationWindow {
                     id: delayMenu
                     MenuItem { enabled: false; text: "Delay: how much sound PipeWire holds" }
                     Repeater {
-                        model: healthPanel.h.choices || []
+                        model: [256, 512, 1024, 2048]
                         MenuItem {
-                            required property var modelData
+                            required property int modelData
                             checkable: true
-                            checked: modelData[0] === healthPanel.h.frames
-                            text: modelData[1] + "  (" + modelData[0] + " frames)" + (modelData[0] === 256 ? " · least delay" : modelData[0] === 512 ? " · the usual" : modelData[0] === 1024 ? " · steadier" : " · steadiest")
-                            onTriggered: mixer.choose_setting("buffer_frames", JSON.stringify(modelData[0]))
+                            checked: modelData === healthPanel.h.frames
+                            text: Math.round(1000 * modelData / (healthPanel.h.rate || 48000)) + " ms  (" + modelData + " frames)" + (modelData === 256 ? " · least delay" : modelData === 512 ? " · the usual" : modelData === 1024 ? " · steadier" : " · steadiest")
+                            onTriggered: mixer.choose_setting("buffer_frames", JSON.stringify(modelData))
                         }
                     }
                     MenuSeparator {}
@@ -336,17 +379,17 @@ ApplicationWindow {
                 columns: Math.max(1, Math.floor(width / 340))
                 spacing: 14
                 Repeater {
-                    model: win.channels
+                    model: win.channelIds
                     delegate: ChannelCard {
-                        required property var modelData
-                        channel: modelData
+                        required property string modelData
+                        channel: win.channelById(modelData)
                         width: (grid.width - (grid.columns - 1) * grid.spacing) / grid.columns
-                        levels: win.levels[modelData.id] || ({})
+                        levels: win.levels[modelData] || ({})
                         mixer: theMixer
                         backdrop: theBackdrop
                         showing: win.showing
-                        onEffectsRequested: win.openEffects(modelData)
-                        onMenuRequested: function(from) { cardMenu.channel = modelData; cardMenu.popup(from, 0, from.height) }
+                        onEffectsRequested: win.openEffects(channel)
+                        onMenuRequested: function(from) { cardMenu.channel = channel; cardMenu.popup(from, 0, from.height) }
                     }
                 }
                 Item {
@@ -368,15 +411,15 @@ ApplicationWindow {
             width: 300
             spacing: 14
             Repeater {
-                model: win.mixes
+                model: win.mixIds
                 OutputBlock {
-                    required property var modelData
-                    mix: modelData
+                    required property string modelData
+                    mix: win.mixById(modelData)
                     width: outputs.width
                     mixer: theMixer
                     backdrop: theBackdrop
-                    sinks: win.engineLive.sinks || []
-                    live: mixer.demo ? 0.6 : (win.levels.__mixes && win.levels.__mixes[modelData.id] !== undefined && win.levels.__mixes[modelData.id] > -60 ? Theme.dbToPos(win.levels.__mixes[modelData.id]) : 0)
+                    sinks: win.sinkList
+                    live: mixer.demo ? 0.6 : (win.levels.__mixes && win.levels.__mixes[modelData] !== undefined && win.levels.__mixes[modelData] > -60 ? Theme.dbToPos(win.levels.__mixes[modelData]) : 0)
                 }
             }
         }
@@ -425,7 +468,7 @@ ApplicationWindow {
     }
 
     function sourceName(name) {
-        var list = win.engineLive.sources || []
+        var list = win.sourceList
         for (var i = 0; i < list.length; i++) if (list[i][0] === name) return list[i][1]
         return name
     }
@@ -437,7 +480,7 @@ ApplicationWindow {
         channel: win.channels.find(function(c) { return c.id === win.effectsChannel }) || null
         activity: win.engineLive.activity || ({})
     }
-    ChannelDialogs { id: dialogs; parent: shell; anchors.fill: parent; mixer: theMixer; live: win.engineLive; channels: win.channels }
+    ChannelDialogs { id: dialogs; parent: shell; anchors.fill: parent; mixer: theMixer; live: win.engineLive; sources: win.sourceList; apps: win.appList; channels: win.channels }
     Menu {
         id: cardMenu
         property var channel: null
@@ -532,10 +575,10 @@ ApplicationWindow {
 
     // widgets left on the desktop (not in a snapshot)
     Instantiator {
-        model: mixer.snapshot === "" ? (win.settings.desktop_widgets || []) : []
+        model: mixer.snapshot === "" ? win.widgetKeys : []
         delegate: DesktopWidget {
-            required property var modelData
-            spec: modelData
+            required property string modelData
+            spec: JSON.parse(modelData)
             mixer: theMixer
             channels: win.channels
             mixes: win.mixes
@@ -592,6 +635,7 @@ ApplicationWindow {
             if (!text) return
             var l = JSON.parse(text)
             win.engineLive = l
+            win.keepDevices(l)
             var out = {}
             for (var i = 0; i < win.channels.length; i++) {
                 var c = win.channels[i], pair = l.channels[c.id] || [-90, -90]
@@ -620,7 +664,11 @@ ApplicationWindow {
         interval: 100; running: mixer.snapshot !== "" && win.snapView !== ""; repeat: false
         onTriggered: {
             var v = win.snapView, mic = win.micChannel
-            if (v === "effects" && mic) win.openEffects(mic)
+            if (v === "effects" && mic) {
+                win.openEffects(mic)
+                // (with a size given, the effects window is drawn at its smallest)
+                if (mixer.snapshot_view.indexOf("@") >= 0) { effectsWindow.width = effectsWindow.minimumWidth; effectsWindow.height = effectsWindow.minimumHeight }
+            }
             else if (v.indexOf("settings") === 0) { settingsWindow.section = Math.max(0, ["settings", "settings-desktop", "settings-updates", "settings-yours"].indexOf(v)); settingsWindow.show() }
             else if (v === "onair") onAirPanel.open()
             else if (v === "help") helpPanel.open()

@@ -32,10 +32,10 @@ SluiceDialog {
     Row {
         visible: !!root.state.learned
         spacing: 8
-        ComboBox { id: control; width: 110; model: ["fader", "encoder", "button"]; currentIndex: root.state.learned && root.state.learned.kind !== "cc" ? 2 : 0 }
-        ComboBox { id: action; width: 130; model: ["level", "mute", "master", "master-mute"] }
-        ComboBox { id: channel; width: 120; enabled: action.currentIndex < 2; model: root.channels.map(function(c) { return c.id }) }
-        ComboBox { id: mix; width: 110; model: ["listen", "broadcast"] }
+        SluiceCombo { id: control; width: 110; model: ["fader", "encoder", "button"]; currentIndex: root.state.learned && root.state.learned.kind !== "cc" ? 2 : 0 }
+        SluiceCombo { id: action; width: 130; model: ["level", "mute", "master", "master-mute"] }
+        SluiceCombo { id: channel; width: 120; enabled: action.currentIndex < 2; model: root.channels.map(function(c) { return c.id }) }
+        SluiceCombo { id: mix; width: 110; model: ["listen", "broadcast"] }
         HudButton {
             text: "Keep"
             tone: Theme.listen

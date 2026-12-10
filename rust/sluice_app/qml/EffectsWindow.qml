@@ -64,6 +64,14 @@ ApplicationWindow {
     readonly property var kinds: [["gain", "Gain"], ["highpass", "High-pass"], ["echo_reducer", "Echo Reducer"],
         ["noise_reducer", "Noise Reducer"], ["noise_gate", "Noise Gate"], ["eq", "3-Band EQ"], ["deesser", "De-esser"],
         ["compressor", "Compressor"], ["limiter", "Limiter"]]
+    // the effects' ids: the list is made again only when one is added, removed or moved (0.15.0-beta.20: it was made again
+    // on every change, so a slider being dragged was destroyed after its first step)
+    property var effectIds: []
+    onChannelChanged: {
+        var ids = channel ? (channel.effects || []).map(function(e) { return e.id }) : []
+        if (ids.length !== effectIds.length || ids.some(function(x, i) { return x !== effectIds[i] })) effectIds = ids
+    }
+    function effectById(id) { return (channel ? (channel.effects || []) : []).find(function(e) { return e.id === id }) || ({ params: {} }) }
     function edit(op, args) { if (mixer) return mixer.edit(op, JSON.stringify(args)); return "" }
     function value(e, spec) { return e.params && e.params[spec[0]] !== undefined ? e.params[spec[0]] : spec[4] }
     function shown(v, spec) {
@@ -115,19 +123,20 @@ ApplicationWindow {
             Layout.fillHeight: true
             clip: true
             spacing: 10
-            model: root.channel ? (root.channel.effects || []) : []
+            model: root.effectIds
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
             delegate: Rectangle {
                 id: card
-                required property var modelData
+                required property string modelData   // the effect's id (the list changes only when effects are added, removed or moved)
                 required property int index
+                readonly property var fx: root.effectById(modelData)
                 width: list.width - 12
                 height: column.implicitHeight + 24
                 radius: Theme.clean ? 12 : 0
                 color: Theme.clean ? "#22252c" : "#0f141b"
                 border.color: Theme.edge
-                opacity: modelData.bypass ? 0.6 : 1
+                opacity: fx.bypass ? 0.6 : 1
                 Column {
                     id: column
                     x: 12; y: 12
@@ -136,36 +145,36 @@ ApplicationWindow {
                     RowLayout {
                         width: parent.width
                         SluiceSwitch {
-                            checked: !modelData.bypass
-                            onToggled: root.mixer.set_effect_bypass(root.channel.id, modelData.id, !checked)
-                            Accessible.name: modelData.name + (checked ? " on" : " off")
+                            checked: !fx.bypass
+                            onToggled: root.mixer.set_effect_bypass(root.channel.id, fx.id, !checked)
+                            Accessible.name: fx.name + (checked ? " on" : " off")
                         }
-                        Text { text: modelData.name; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(15); font.weight: Font.DemiBold; Layout.fillWidth: true }
+                        Text { text: fx.name; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(15); font.weight: Font.DemiBold; Layout.fillWidth: true }
                         Text {
-                            property real taken: root.activity[modelData.id] || 0
+                            property real taken: root.activity[fx.id] || 0
                             visible: taken < -0.5
                             text: taken.toFixed(1).replace("-", "−") + " dB now"
                             color: Theme.live; font.family: Theme.monoFamily; font.pixelSize: Theme.px(11)
                         }
-                        HudButton { text: "↑"; width: 32; enabled: index > 0; onClicked: root.edit("move_effect", [root.channel.id, modelData.id, -1]); Accessible.name: "Move " + modelData.name + " up" }
-                        HudButton { text: "↓"; width: 32; onClicked: root.edit("move_effect", [root.channel.id, modelData.id, 1]); Accessible.name: "Move " + modelData.name + " down" }
-                        HudButton { text: "Remove"; tone: Theme.mute; onClicked: root.edit("remove_effect", [root.channel.id, modelData.id]) }
+                        HudButton { text: "↑"; width: 32; enabled: index > 0; onClicked: root.edit("move_effect", [root.channel.id, fx.id, -1]); Accessible.name: "Move " + fx.name + " up" }
+                        HudButton { text: "↓"; width: 32; onClicked: root.edit("move_effect", [root.channel.id, fx.id, 1]); Accessible.name: "Move " + fx.name + " down" }
+                        HudButton { text: "Remove"; tone: Theme.mute; onClicked: root.edit("remove_effect", [root.channel.id, fx.id]) }
                     }
-                    Text { width: parent.width; wrapMode: Text.WordWrap; text: root.hints[modelData.type] || ""; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
+                    Text { width: parent.width; wrapMode: Text.WordWrap; text: root.hints[fx.type] || ""; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
                     // Measure my room (the gate and the Noise Reducer), its echo (the Echo Reducer), and the voice level
                     Flow {
                         width: parent.width
                         spacing: 8
-                        visible: ["noise_gate", "echo_reducer", "compressor"].indexOf(modelData.type) >= 0
-                        HudButton { visible: modelData.type === "noise_gate"; text: "Measure my room…"; tone: Theme.listen; onClicked: measureDialog.begin("room", root.channel) }
-                        HudButton { visible: modelData.type === "echo_reducer"; text: "Measure my room's echo…"; tone: Theme.listen; onClicked: measureDialog.begin("echo", root.channel) }
-                        HudButton { visible: modelData.type === "noise_gate" || modelData.type === "compressor"; text: "Check my voice level…"; onClicked: measureDialog.begin("voice", root.channel) }
+                        visible: ["noise_gate", "echo_reducer", "compressor"].indexOf(fx.type) >= 0
+                        HudButton { visible: fx.type === "noise_gate"; text: "Measure my room…"; tone: Theme.listen; onClicked: measureDialog.begin("room", root.channel) }
+                        HudButton { visible: fx.type === "echo_reducer"; text: "Measure my room's echo…"; tone: Theme.listen; onClicked: measureDialog.begin("echo", root.channel) }
+                        HudButton { visible: fx.type === "noise_gate" || fx.type === "compressor"; text: "Check my voice level…"; onClicked: measureDialog.begin("voice", root.channel) }
                     }
                     Repeater {
-                        model: root.specs[modelData.type] || []
+                        model: root.specs[fx.type] || []
                         RowLayout {
                             required property var modelData
-                            property var effect: card.modelData
+                            property var effect: card.fx
                             width: column.width
                             Text { text: modelData[1]; color: Theme.text2; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); Layout.preferredWidth: 130 }
                             Slider {
@@ -174,7 +183,8 @@ ApplicationWindow {
                                 from: modelData[2]; to: modelData[3]
                                 stepSize: modelData[5] === "choice" ? 1 : 0
                                 snapMode: modelData[5] === "choice" ? Slider.SnapAlways : Slider.NoSnap
-                                value: root.value(effect, modelData)
+                                // (kept to the setting except while you drag it: the card is no longer made again on every change)
+                                Binding on value { when: !slider.pressed; value: root.value(effect, modelData); restoreMode: Binding.RestoreNone }
                                 onMoved: root.edit("set_effect_param", [root.channel.id, effect.id, modelData[0], value])
                                 Accessible.name: effect.name + " " + modelData[1]
                             }

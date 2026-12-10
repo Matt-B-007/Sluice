@@ -8,6 +8,10 @@ Item {
     id: root
     property var mixer: null
     property var live: ({})       // the engine's lists: sinks, sources, apps
+    property var apps: []         // what plays now, kept until it changes (Main.qml)
+    property var sources: []      // your inputs and outputs' "What … plays", kept until they change (Main.qml)
+    readonly property var inputs: sources.filter(function(s) { return s[0].slice(-8) !== ".monitor" })
+    readonly property var monitors: sources.filter(function(s) { return s[0].slice(-8) === ".monitor" })
     property var channels: []
     property var channel: null
     function edit(op, args) { if (mixer) return mixer.edit(op, JSON.stringify(args)); return "" }
@@ -75,23 +79,40 @@ Item {
         title: root.channel ? root.channel.label + ": inputs" : "Inputs"
         dialogWidth: 480
         Text { text: "Microphones and other inputs that play into this channel. “What … plays” is the sound of one of your outputs."; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); wrapMode: Text.WordWrap; width: parent.width }
+        // (0.15.0-beta.20: the names wrap inside the dialog instead of running past its edge, and your microphones come
+        // first, then what your outputs play)
         Column {
             width: parent.width
-            CheckBox {
+            spacing: 4
+            SluiceCheck {
+                width: parent.width
                 text: "Your default microphone"
                 checked: root.channel ? (root.channel.devices || []).indexOf("") >= 0 : false
                 onToggled: root.toggleDevice("", checked)
             }
+            Text { visible: root.inputs.length > 0; topPadding: 8; text: Theme.cased("Microphones and inputs"); color: Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(11); font.weight: Font.DemiBold }
             Repeater {
-                model: root.live.sources || []
-                CheckBox {
+                model: root.inputs
+                SluiceCheck {
                     required property var modelData
+                    width: parent.width
                     text: modelData[1]
                     checked: root.channel ? (root.channel.devices || []).indexOf(modelData[0]) >= 0 : false
                     onToggled: root.toggleDevice(modelData[0], checked)
                 }
             }
-            Text { visible: !(root.live.sources || []).length; text: "The list fills in once Sluice's audio is running."; color: Theme.faint; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
+            Text { visible: root.monitors.length > 0; topPadding: 8; text: Theme.cased("What your outputs play"); color: Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(11); font.weight: Font.DemiBold }
+            Repeater {
+                model: root.monitors
+                SluiceCheck {
+                    required property var modelData
+                    width: parent.width
+                    text: modelData[1]
+                    checked: root.channel ? (root.channel.devices || []).indexOf(modelData[0]) >= 0 : false
+                    onToggled: root.toggleDevice(modelData[0], checked)
+                }
+            }
+            Text { visible: !root.sources.length; text: "The list fills in once Sluice's audio is running."; color: Theme.faint; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); width: parent.width; wrapMode: Text.WordWrap }
         }
         buttons: [HudButton { text: "Done"; onClicked: inputsDialog.close() }]
     }
@@ -109,21 +130,22 @@ Item {
         Text { text: "Apps on this channel play into it wherever they start. An app belongs to one channel; the rest play on Desktop."; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); wrapMode: Text.WordWrap; width: parent.width }
         Repeater {
             model: root.channel ? (root.channel.apps || []) : []
-            Row {
+            Item {
                 required property string modelData
-                spacing: 8
-                Text { text: modelData; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(13); width: 300; anchors.verticalCenter: parent.verticalCenter }
-                HudButton { text: "Remove"; onClicked: root.edit("assign_app", [modelData, ""]) }
+                width: appsDialog.availableWidth; height: Math.max(32, appName.implicitHeight)
+                Text { id: appName; text: modelData; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(13); wrapMode: Text.Wrap; anchors.left: parent.left; anchors.right: removeApp.left; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter }
+                HudButton { id: removeApp; text: "Remove"; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; onClicked: root.edit("assign_app", [modelData, ""]) }
             }
         }
-        Text { text: "Playing now"; color: Theme.text2; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); visible: (root.live.apps || []).length > 0 }
+        Text { text: "Playing now"; color: Theme.text2; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); visible: root.apps.length > 0 }
         Flow {
             width: parent.width
             spacing: 6
             Repeater {
-                model: root.live.apps || []
+                model: root.apps
                 HudButton {
                     required property var modelData
+                    width: Math.min(implicitWidth, appsDialog.availableWidth)
                     visible: root.channel && (root.channel.apps || []).indexOf(modelData[0]) < 0
                     text: "+ " + modelData[1]
                     onClicked: root.edit("assign_app", [modelData[0], root.channel.id])
@@ -132,7 +154,7 @@ Item {
         }
         Row {
             spacing: 8
-            TextField { id: appField; width: 300; placeholderText: "Or type a program's name (chrome, discord…)"; Accessible.name: "Program name"; onAccepted: addApp.clicked() }
+            TextField { id: appField; width: appsDialog.availableWidth - addApp.width - 8; placeholderText: "Or type a program's name (chrome, discord…)"; Accessible.name: "Program name"; onAccepted: addApp.clicked() }
             HudButton { id: addApp; text: "Add"; tone: Theme.listen; enabled: appField.text.trim().length > 0; onClicked: { root.edit("assign_app", [appField.text, root.channel.id]); appField.text = "" } }
         }
         buttons: [HudButton { text: "Done"; onClicked: appsDialog.close() }]

@@ -26,6 +26,7 @@ use cxx_qt_lib::{QQmlApplicationEngine, QUrl};
 extern "C" {
     fn sluice_app_new(icon_path: *const std::os::raw::c_char) -> *mut std::ffi::c_void;
     fn sluice_app_exec(app: *mut std::ffi::c_void) -> i32;
+    fn sluice_test_drag(app: *mut std::ffi::c_void, name: *const std::os::raw::c_char);
     fn sluice_app_quit_on_last_window(app: *mut std::ffi::c_void, quit: bool);
 }
 
@@ -181,6 +182,10 @@ fn main() {
     }
     // without a tray, closing the window quits (with one, the window decides: Settings › Closing the window)
     unsafe { sluice_app_quit_on_last_window(app, std::env::var_os("SLUICE_SNAPSHOT").is_some()) };
+    if let Ok(name) = std::env::var("SLUICE_TEST_DRAG") {
+        let name = std::ffi::CString::new(name).unwrap_or_default();
+        unsafe { sluice_test_drag(app, name.as_ptr()) };
+    }
     let code = unsafe { sluice_app_exec(app) };
     mixer::LEFT_LOOP.store(true, std::sync::atomic::Ordering::Relaxed);
     mixer::stop_engine(); // gives back the default devices, the buffer and WirePlumber's memory

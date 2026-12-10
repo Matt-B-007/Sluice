@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.15.0-beta.20
+**Dials you can drag, steps you can see, and lists that fit and hold still** (from a tester's notes on beta.19).
+
+**Dials**
+- Dragging a dial works again. The window made every card again from the settings on each change, so the dial you were
+  dragging was replaced after its first step and the drag stopped (since beta.16). The cards, the outputs, the effects in
+  the Effects window and the desktop widgets are now made from their names, which change only when one is added, removed
+  or moved; a change of level or mute updates them in place. A dial also keeps its drag when the page around it could
+  scroll.
+- One notch of the wheel, or an arrow key, moves the number you see by one: 1% when the dials show percent, 1 dB when
+  they show dB (*Settings › Look › Show levels as*); Shift is a fine step of 0.1 dB. Beta.19 moved 1 dB, which is about 4%
+  near 100%. Just above silence (0%) the next step is 11%, the quietest level the dials have.
+- The effects' sliders keep showing the setting after you have dragged them (they stopped following a change made
+  elsewhere, such as a controller).
+
+**Lists that fit and hold still**
+- *Inputs…* wraps long device names inside the dialog (a real Elgato's "What … plays" ran past its edge), lists your
+  microphones first and what your outputs play under their own heading, with checkboxes in Sluice's look.
+- *Apps…* wraps long app names, and its buttons shorten a name that is too long for the dialog with "…".
+- The Headphones output list, the inputs, the apps playing now and OBS's sources in On Air were made again every time
+  the engine's numbers came (many times a second, twice a second for OBS), so an open list or a checkbox could be
+  replaced under the mouse. They are kept until a device, an app or a source really comes or goes. The Audio health
+  numbers and its Delay menu no longer remake themselves either.
+
+**Sluice's look everywhere**
+- Dropdowns (Settings, the Headphones output, the controllers) and checkboxes in Sluice's look: Qt's own were plain grey.
+  A dropdown keeps showing its setting after you choose, also when the setting changes elsewhere.
+
+**The README**
+- It says what the Rust window does today. Several passages still described the Python window: the searchable *App or
+  game* list, the Effects window's Room and Voice style choices and presets, OBS sources' levels, *Undo* for voice apps,
+  a warning when OBS records something twice, KDE's layer-shell for widgets, a status bar, a File menu. Those features
+  are listed under *Not back in the Rust window yet* in the README and on the road to 1.0. (Beta.17 said everything the
+  Python window had was back; these were missed.)
+
+**Tests**
+- New: a drag test. The window is started small, so the cards' page scrolls, and a dial is dragged with real mouse
+  events; the test fails if the level does not follow, or if the dial was made again during the drag. It failed on the
+  old code and passes now.
+- The demo has devices and apps with names as long as real ones, and the drawing test draws the main window, *Inputs…*
+  and the Effects window at their smallest (1000 × 640, and 520 × 400 for Effects): 60 parts, from 51. No test was
+  loosened.
+
 ## 0.15.0-beta.19
 **The window, gone over** (from a tester's notes on beta.18): Audio health that measures again, Settings and Help you can
 find your way around, dials that turn one dB per notch, icons that fit, and everything inside its window.
