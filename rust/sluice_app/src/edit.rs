@@ -200,6 +200,25 @@ pub fn set_devices(data: &mut Value, id: &str, devices: &[String]) -> bool {
 }
 
 /// Makes an app belong to exactly one channel ("" for none: it plays on Desktop).
+/// Give OBS a channel (0.15.0-beta.21; the Python window's button in Set up your apps): a channel named OBS with OBS on
+/// it, so what OBS plays (its media and browser sources, with "I hear it") has a dial of its own in Listen; muted in
+/// Broadcast, because OBS records that sound itself and your stream would get it twice. The channel's id, or the id of the
+/// channel OBS is already on.
+pub fn give_obs_channel(data: &mut Value) -> String {
+    let has = data["channels"].as_array().into_iter().flatten().find(|c| {
+        c["apps"].as_array().into_iter().flatten().any(|a| {
+            crate::engine::RECORDERS.contains(&a.as_str().unwrap_or("").to_lowercase().as_str())
+        })
+    });
+    if let Some(c) = has {
+        return c["id"].as_str().unwrap_or("").to_string();
+    }
+    let id = add_channel(data, "OBS");
+    assign_app(data, "obs", &id);
+    set_mute(data, &id, "stream", true);
+    id
+}
+
 pub fn assign_app(data: &mut Value, app: &str, channel_id: &str) {
     let app = app.trim().to_lowercase();
     if app.is_empty() {
@@ -536,6 +555,31 @@ pub fn mark_seen(data: &mut Value, key: &str) {
         if !list.iter().any(|v| v.as_str() == Some(key)) {
             list.push(Value::from(key));
         }
+    }
+}
+
+#[cfg(test)]
+mod obs_channel_tests {
+    use super::*;
+
+    #[test]
+    fn obs_gets_a_channel_muted_in_broadcast_once() {
+        let mut data: Value = serde_json::from_str(include_str!("demo.json")).unwrap();
+        let id = give_obs_channel(&mut data);
+        let c = data["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id)
+            .unwrap()
+            .clone();
+        assert_eq!(c["label"], "OBS");
+        assert!(c["apps"].as_array().unwrap().iter().any(|a| a == "obs"));
+        assert_eq!(c["mutes"]["stream"], true);
+        // a second time: the same channel, no new one
+        let count = data["channels"].as_array().unwrap().len();
+        assert_eq!(give_obs_channel(&mut data), id);
+        assert_eq!(data["channels"].as_array().unwrap().len(), count);
     }
 }
 

@@ -1,5 +1,65 @@
 # Changelog
 
+## 0.15.0-beta.21
+**Apps that go silent are caught, and everything the Python window had is back** (from a tester's report: YouTube in
+Chrome went silent until the page was reloaded).
+
+**Apps that go silent**
+- Two seconds after Sluice moves an app to its channel, it checks the app really plays into it. Setting the target is
+  a request to WirePlumber, which does the linking, and a stream caught before it played anywhere (Chrome's new stream
+  when a video starts) was sometimes never linked. Now: linked to its channel, done; linked somewhere else, that goes in
+  the log; linked to nothing, Sluice asks again, and two seconds later links it to its channel itself. Each step goes in
+  the log. While that check runs, the usual routing leaves the app alone (it used to move it again and again, and say
+  "keeps being moved back by something else").
+
+**Back from the Python window** (beta.20's README listed them as missing)
+- *Apps…*: one list to search, with the apps playing now, every installed program (from the desktop entries every app
+  menu uses) and your Steam games (all your Steam libraries), a *Games only* filter and ticks to add several at once; a
+  program that is not listed is added by its name. A Steam game is recognised by the game id Steam started it with, read
+  from its process (found through PipeWire's own record of the program that connected), so it works through Proton and
+  before the game has started (`rust/sluice_app/src/catalog.rs`). Channel cards and the list show apps by their names.
+- The Effects window's *Room* (Quiet, Normal, Noisy, Very noisy) and *Voice style* (Natural, Broadcast, Game chat,
+  Recording) choices, with the Python window's values; the one that matches is lit. *My presets* (presets.json beside
+  your settings), *Hear my original microphone* and, on the reducers, *Compare*: never saved, ended when the window
+  closes (`presets.rs`).
+- OBS sources in On Air with their fader (the level on your stream), their level right now and "I hear it" (Monitor and
+  Output). A media or browser source added in OBS is set to Monitor and Output once. *Set up your apps › OBS* has **Give
+  OBS a channel** (a channel named OBS with OBS on it, muted in Broadcast) and a button that mutes OBS's channel in
+  Broadcast when it is not.
+- When Sluice switches a voice app to Sluice: Mic, a notice at the bottom of the window says so, with **Undo**: the app
+  goes on the list Sluice leaves alone and gets its own choice of microphone back.
+- OBS recording Sluice: Broadcast together with a channel's own device, or recording the OBS channel's own device, is
+  said at the bottom of the window, in *Set up your apps* and in the log.
+- KDE Plasma under Wayland: desktop widgets use KDE's layer-shell when the library is installed (they stay where you drop
+  them and on top, and never take the keyboard); elsewhere they are ordinary windows. The bug report says which.
+- A VST3 plugin that was taken off a channel is named once, with what to do instead.
+
+**The bug report and the log**
+- The report lists every app's stream: its name, number and state, where Sluice asked PipeWire to send it, and where it
+  really plays ("NOTHING (silent)" stands out). It has each channel's levels and mutes, the mixes, OBS (connected,
+  streaming, its sources), WirePlumber's version (not only its name) and only the useful lines of pactl's. Each link is
+  listed once, under the port that plays.
+- The old version putting an update in place is marked "putting in an update" in the log, not a session.
+
+**Fitting and names**
+- The microphone button under *Live on stream* is never wider than its panel: a long name ends in "…" and shows whole
+  when you point at it. A device shows by its name on the channel cards (not PipeWire's id).
+- Buttons measure their words on their own (a long button's width and its words' width depended on each other).
+
+**Tests**
+- New: the move check (connected, elsewhere, silent, gone; pairing FL/FR and mono ports), Undo's give-back, double
+  recording, the catalog (desktop entries, Flatpak commands, Steam libraries, tools left out), the presets (applied,
+  recognised, changed, the gate and Gain left alone, your own file), OBS's fader, monitoring and meters, Give OBS a
+  channel, the report's app streams, levels, mutes and OBS, and each link once.
+- The real-PipeWire test now plays an app WirePlumber does not link (it must end up linked to its channel, with the log
+  saying so), a program with a Steam game id (it must land on the channel with that game), and OBS recording a channel
+  twice (it must be said).
+- The test's WirePlumber restart waits for the old WirePlumber to stop and for the window to see the restart before it
+  checks the defaults. It read the old WirePlumber's defaults before it had gone and passed at once, so the window could
+  be told to quit before the new one was up; the failure handler shows the window's messages rather than its level
+  readings. No test was loosened.
+- The drawing test draws 63 parts: the notice bar is new, the demo has a pretend OBS and a list of installed programs.
+
 ## 0.15.0-beta.20
 **Dials you can drag, steps you can see, and lists that fit and hold still** (from a tester's notes on beta.19).
 

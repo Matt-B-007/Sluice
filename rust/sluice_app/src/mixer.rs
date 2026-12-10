@@ -93,7 +93,47 @@ fn engine_settings(data: &Value) -> crate::engine::Settings {
     s
 }
 
+extern "C" {
+    fn sluice_layer_attach(name: *const std::os::raw::c_char, x: i32, y: i32) -> i32;
+    fn sluice_layer_place(name: *const std::os::raw::c_char, x: i32, y: i32) -> i32;
+    fn sluice_layer_status() -> *const std::os::raw::c_char;
+}
+
+/// Whether desktop widgets use KDE's layer-shell, for the bug report.
+pub fn layer_status() -> String {
+    unsafe { std::ffi::CStr::from_ptr(sluice_layer_status()) }
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Channels heard for a moment without their effects (0.15.0-beta.21; never saved): "original" (Hear my original
+/// microphone: the whole chain off) or "compare" (the two reducers off, to hear what they do).
+static PREVIEW: std::sync::Mutex<std::collections::BTreeMap<String, String>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
 fn send_to_engine(data: &Value) {
+    let preview = PREVIEW.lock().map(|p| p.clone()).unwrap_or_default();
+    let shown;
+    let data = if preview.is_empty() {
+        data
+    } else {
+        let mut copy = data.clone();
+        for c in copy["channels"].as_array_mut().into_iter().flatten() {
+            let Some(what) = c["id"].as_str().and_then(|id| preview.get(id)).cloned() else {
+                continue;
+            };
+            for e in c["effects"].as_array_mut().into_iter().flatten() {
+                let kind = e["type"].as_str().unwrap_or("");
+                if what == "original"
+                    || (what == "compare" && (kind == "echo_reducer" || kind == "noise_reducer"))
+                {
+                    e["bypass"] = Value::from(true);
+                }
+            }
+        }
+        shown = copy;
+        &shown
+    };
     if let Ok(e) = ENGINE.lock() {
         if let Some(e) = e.as_ref() {
             e.settings(engine_settings(data));
@@ -245,6 +285,9 @@ pub fn setting_allowed(key: &str, value: &Value) -> bool {
         "accent" => value
             .as_str()
             .is_some_and(|v| ["plasma", "arc", "nebula", "toxic", "solar", "chrome"].contains(&v)),
+        "plugins_noticed" => value.as_array().is_some_and(|a| {
+            a.len() <= 100 && a.iter().all(|v| v.as_str().is_some_and(|t| t.len() <= 200))
+        }),
         "tray_style" => value
             .as_str()
             .is_some_and(|v| ["colour", "light", "dark"].contains(&v)),
@@ -492,6 +535,38 @@ pub mod qobject {
         fn obs_state(self: &Mixer) -> QString;
         #[qinvokable]
         fn obs_set_mute(self: &Mixer, source: &QString, muted: bool);
+        /// The programs and games installed (catalog.rs), as JSON: [{name, key, kind}], sorted by name (0.15.0-beta.21).
+        /// `again`: look on disk again (a program installed since).
+        #[qinvokable]
+        fn installed_apps(self: &Mixer, again: bool) -> QString;
+        /// The Effects window's choices for a channel, as JSON: {rooms, styles: [[name, note]], room, style ("" when a value
+        /// was moved), mine: [names], preview: "" | "original" | "compare"} (0.15.0-beta.21).
+        #[qinvokable]
+        fn presets(self: &Mixer, channel: &QString) -> QString;
+        /// Apply a choice: axis "room", "style" or "mine".
+        #[qinvokable]
+        fn apply_preset(self: Pin<&mut Mixer>, channel: &QString, axis: &QString, name: &QString);
+        /// Keep the channel's effects as one of your presets; says what happened.
+        #[qinvokable]
+        fn save_preset(self: &Mixer, channel: &QString, name: &QString) -> QString;
+        #[qinvokable]
+        fn delete_preset(self: &Mixer, name: &QString);
+        /// Hear a channel without its effects ("original") or without its reducers ("compare"), or as set (""). Never saved.
+        #[qinvokable]
+        fn set_preview(self: Pin<&mut Mixer>, channel: &QString, what: &QString);
+        /// Make a not-yet-shown desktop widget window (by its objectName) a KDE layer-shell widget at (x, y); false: it stays
+        /// an ordinary window (0.15.0-beta.21).
+        #[qinvokable]
+        fn layer_attach(self: &Mixer, name: &QString, x: i32, y: i32) -> bool;
+        /// Move a layer-shell widget to (x, y).
+        #[qinvokable]
+        fn layer_place(self: &Mixer, name: &QString, x: i32, y: i32) -> bool;
+        /// An OBS source's fader, in dB (0.15.0-beta.21).
+        #[qinvokable]
+        fn obs_set_volume(self: &Mixer, source: &QString, db: f64);
+        /// Whether you hear an OBS source (Monitor and Output) (0.15.0-beta.21).
+        #[qinvokable]
+        fn obs_set_hear(self: &Mixer, source: &QString, hear: bool);
         /// Whether Sluice was asked to quit (a signal, or SLUICE_QUIT_AFTER).
         #[qinvokable]
         fn should_quit(self: &Mixer) -> bool;
@@ -784,6 +859,7 @@ impl qobject::Mixer {
             "readout_all",
             "readout_each",
             "tray_style",
+            "plugins_noticed",
         ];
         let key = text(key);
         if !ALLOWED.contains(&key.as_str()) {
@@ -852,6 +928,10 @@ impl qobject::Mixer {
                 }
                 "assign_app" => {
                     edit::assign_app(data, &s(0), &s(1));
+                    true
+                }
+                "give_obs_channel" => {
+                    result = edit::give_obs_channel(data);
                     true
                 }
                 "add_effect" => match edit::add_effect(data, &s(0), &s(1)) {
@@ -997,7 +1077,23 @@ impl qobject::Mixer {
             .ok()
             .and_then(|e| e.as_ref().map(|e| e.live()))
             .unwrap_or_default();
-        QString::from(crate::report::build(&self.rust().data, &live, &qt).as_str())
+        let obs: Option<Value> = OBS
+            .lock()
+            .ok()
+            .and_then(|o| o.as_ref().map(|o| o.state().to_json()));
+        let mut text = crate::report::build(&self.rust().data, &live, &qt, obs.as_ref());
+        // (whether desktop widgets use KDE's layer-shell, and why not: only the window knows, 0.15.0-beta.21)
+        if self.rust().data["desktop_widgets"]
+            .as_array()
+            .is_some_and(|w| !w.is_empty())
+        {
+            text = text.replacen(
+                "== Log",
+                &format!("== Desktop widgets\n{}\n\n== Log", layer_status()),
+                1,
+            );
+        }
+        QString::from(text.as_str())
     }
 
     pub fn save_report(&self, text: &QString) -> QString {
@@ -1159,6 +1255,167 @@ impl qobject::Mixer {
             .and_then(|o| o.as_ref().map(|o| o.state().to_json().to_string()))
             .unwrap_or_default();
         QString::from(text.as_str())
+    }
+
+    fn presets_file() -> PathBuf {
+        config_path().with_file_name("presets.json")
+    }
+
+    pub fn presets(&self, channel: &QString) -> QString {
+        let channel = String::from(channel);
+        let data = &self.rust().data;
+        let list = |l: Vec<(&str, &str, Vec<Value>)>| {
+            l.iter()
+                .map(|(n, d, _)| serde_json::json!([n, d]))
+                .collect::<Vec<_>>()
+        };
+        let preview = PREVIEW
+            .lock()
+            .ok()
+            .and_then(|p| p.get(&channel).cloned())
+            .unwrap_or_default();
+        let out = serde_json::json!({
+            "rooms": list(crate::presets::rooms()),
+            "styles": list(crate::presets::styles()),
+            "room": crate::presets::current(data, &channel, "room"),
+            "style": crate::presets::current(data, &channel, "style"),
+            "mine": crate::presets::load_mine(&Self::presets_file()).keys().cloned().collect::<Vec<_>>(),
+            "preview": preview,
+        });
+        QString::from(out.to_string().as_str())
+    }
+
+    pub fn apply_preset(
+        mut self: Pin<&mut Self>,
+        channel: &QString,
+        axis: &QString,
+        name: &QString,
+    ) {
+        let (channel, axis, name) = (
+            String::from(channel),
+            String::from(axis),
+            String::from(name),
+        );
+        let (entries, personal) = match axis.as_str() {
+            "mine" => (
+                crate::presets::load_mine(&Self::presets_file())
+                    .get(&name)
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default(),
+                true,
+            ),
+            a => (
+                if a == "room" {
+                    crate::presets::rooms()
+                } else {
+                    crate::presets::styles()
+                }
+                .into_iter()
+                .find(|(n, _, _)| *n == name)
+                .map(|(_, _, e)| e)
+                .unwrap_or_default(),
+                false,
+            ),
+        };
+        if entries.is_empty() {
+            return;
+        }
+        {
+            let mut this = self.as_mut().rust_mut();
+            crate::presets::apply(&mut this.data, &channel, &entries, personal);
+        }
+        self.publish(true);
+    }
+
+    pub fn save_preset(&self, channel: &QString, name: &QString) -> QString {
+        let name: String = String::from(name).trim().chars().take(40).collect();
+        if name.is_empty() {
+            return QString::from("Give it a name first.");
+        }
+        let path = Self::presets_file();
+        let mut mine = crate::presets::load_mine(&path);
+        mine.insert(
+            name.clone(),
+            Value::from(crate::presets::snapshot(
+                &self.rust().data,
+                &String::from(channel),
+            )),
+        );
+        match crate::presets::save_mine(&path, &mine) {
+            Ok(()) => QString::from(format!("Kept as “{name}”.").as_str()),
+            Err(e) => QString::from(format!("Could not keep it: {e}").as_str()),
+        }
+    }
+
+    pub fn delete_preset(&self, name: &QString) {
+        let path = Self::presets_file();
+        let mut mine = crate::presets::load_mine(&path);
+        if mine.remove(&String::from(name)).is_some() {
+            let _ = crate::presets::save_mine(&path, &mine);
+        }
+    }
+
+    pub fn set_preview(self: Pin<&mut Self>, channel: &QString, what: &QString) {
+        let (channel, what) = (String::from(channel), String::from(what));
+        if let Ok(mut p) = PREVIEW.lock() {
+            if what.is_empty() {
+                p.remove(&channel);
+            } else {
+                p.insert(channel, what);
+            }
+        }
+        send_to_engine(&self.rust().data);
+    }
+
+    pub fn layer_attach(&self, name: &QString, x: i32, y: i32) -> bool {
+        let name = std::ffi::CString::new(String::from(name)).unwrap_or_default();
+        let done = unsafe { sluice_layer_attach(name.as_ptr(), x, y) } == 1;
+        static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            crate::note!("sluice: desktop widgets: {}", layer_status());
+        }
+        done
+    }
+
+    pub fn layer_place(&self, name: &QString, x: i32, y: i32) -> bool {
+        let name = std::ffi::CString::new(String::from(name)).unwrap_or_default();
+        unsafe { sluice_layer_place(name.as_ptr(), x, y) == 1 }
+    }
+
+    pub fn installed_apps(&self, again: bool) -> QString {
+        static CATALOG: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+        let Ok(mut cached) = CATALOG.lock() else {
+            return QString::from("[]");
+        };
+        if again || cached.is_none() {
+            let list = crate::catalog::scan(
+                &crate::catalog::desktop_dirs(),
+                &crate::catalog::steam_roots(),
+            );
+            let json: Vec<Value> = list
+                .iter()
+                .map(|e| serde_json::json!({"name": e.name, "key": e.key, "kind": e.kind}))
+                .collect();
+            *cached = Some(Value::from(json).to_string());
+        }
+        QString::from(cached.as_deref().unwrap_or("[]"))
+    }
+
+    pub fn obs_set_volume(&self, source: &QString, db: f64) {
+        if let Ok(o) = OBS.lock() {
+            if let Some(o) = o.as_ref() {
+                o.ask(crate::obs::Ask::SetVolume(String::from(source), db));
+            }
+        }
+    }
+
+    pub fn obs_set_hear(&self, source: &QString, hear: bool) {
+        if let Ok(o) = OBS.lock() {
+            if let Some(o) = o.as_ref() {
+                o.ask(crate::obs::Ask::SetHear(String::from(source), hear));
+            }
+        }
     }
 
     pub fn obs_set_mute(&self, source: &QString, muted: bool) {
@@ -1673,6 +1930,9 @@ impl qobject::Mixer {
             "apps": l.apps,
             "mic_muted": MIC_MUTED.load(std::sync::atomic::Ordering::Relaxed),
             "health": health,
+            "moves": l.moves.iter().rev().take(5).map(|(a, k, w)| serde_json::json!([a, k, w])).collect::<Vec<_>>(),
+            "moves_total": l.moves_total,
+            "notices": l.notices,
         });
         QString::from(data.to_string().as_str())
     }
@@ -1856,6 +2116,10 @@ mod tests {
         assert!(
             setting_allowed("buffer_frames", &json!(2048))
                 && !setting_allowed("buffer_frames", &json!(100))
+        );
+        assert!(
+            setting_allowed("plugins_noticed", &json!(["Mic: Thing"]))
+                && !setting_allowed("plugins_noticed", &json!("Thing"))
         );
         assert!(
             setting_allowed("tray_style", &json!("dark"))

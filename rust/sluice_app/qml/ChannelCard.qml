@@ -15,12 +15,18 @@ Panel {
     tone: channel.color || Theme.live
     padding: 14
     implicitHeight: 252   // (0.15.0-beta.19: 238 left the mute buttons on the card's bottom edge)
+    property var sourceList: []     // [[PipeWire's name, the name people read], …] (Main.qml)
+    property var appNames: ({})     // an app's key -> its name, from the programs installed (Main.qml)
     readonly property var mixIds: showing === "both" ? ["monitor", "stream"] : [showing]
     readonly property string what: {
         var parts = []
         var devices = channel.devices || [], apps = channel.apps || []
-        for (var i = 0; i < devices.length; i++) parts.push(devices[i] === "" ? "Default mic" : devices[i])
-        for (var j = 0; j < apps.length; j++) parts.push(apps[j])
+        // (a device by its name, "Elgato Wave XLR Pro Multichannel Input", not PipeWire's id, 0.15.0-beta.21)
+        for (var i = 0; i < devices.length; i++) {
+            var named = root.sourceList.find(function(s) { return s[0] === devices[i] })
+            parts.push(devices[i] === "" ? "Default mic" : named ? named[1] : devices[i])
+        }
+        for (var j = 0; j < apps.length; j++) parts.push(root.appNames[apps[j]] || apps[j])   // ("Baldur's Gate 3", not steam:1086940)
         return parts.join("  ·  ")
     }
 

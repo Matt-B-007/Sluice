@@ -27,12 +27,15 @@ for c in demo["channels"]:
         c["separate_output"] = True
     if c["id"] == "music":
         c["apps"] = ["pw-play"]
+    if c["id"] == "game":
+        c["apps"] = ["steam:730"]  # (a Steam game, known by its game id: 0.15.0-beta.21)
 demo["buffer_frames"] = 512
 json.dump(demo, open(sys.argv[1], "w"))
 PY
 fail() {
     echo "FAILED: $*" >&2
-    tail -n 30 "$XDG_RUNTIME_DIR/window.log" >&2 || true
+    # (the window's last messages, not its level readings, 0.15.0-beta.21: those filled the 30 lines)
+    grep -v "^sluice: levels " "$XDG_RUNTIME_DIR/window.log" | tail -n 30 >&2 || true
     exit 1
 }
 # Every PipeWire tool, and sluice ctl, gets a time limit: one that hangs (a PipeWire that stops answering) fails the test
@@ -153,6 +156,42 @@ if ctl level nothing --set 0 >/dev/null 2>&1; then fail "sluice ctl accepted a c
 
 kill "$player" 2>/dev/null || true
 
+doing "an app that WirePlumber does not link ends up in its channel"
+# (0.15.0-beta.21: Chrome's new stream, moved before it played anywhere, was sometimes never linked by WirePlumber and stayed
+# silent. A player that asks not to be linked at all is the same for Sluice: it must see the stream plays into nothing,
+# ask again, then link it to Music itself.)
+sleep 1
+pw-play -P '{ node.autoconnect = false }' "$XDG_RUNTIME_DIR/tone.wav" >/dev/null 2>&1 &
+player=$!
+linked=false
+for _ in $(seq 1 60); do
+    if pw-link -l 2>/dev/null | grep -A2 -i 'pw-play' | grep -q 'sluice_ch_music'; then
+        linked=true
+        break
+    fi
+    sleep 0.2
+done
+"$linked" || fail "an app WirePlumber did not link was not linked to its channel: $(grep -i 'pw-play\|plays into' "$XDG_RUNTIME_DIR/window.log" | tail -n 4)"
+grep -q "linked it to sluice_ch_music itself" "$XDG_RUNTIME_DIR/window.log" ||
+    fail "the window did not say it linked the app itself: $(grep -i 'plays into' "$XDG_RUNTIME_DIR/window.log" | tail -n 3)"
+kill "$player" 2>/dev/null || true
+
+doing "a Steam game is known by its game id"
+# (0.15.0-beta.21) a program Steam started with SteamGameId=730 plays on the channel that has "steam:730", whatever it is
+# called (a Proton game is wine64-preloader or steam_app_730 to PipeWire)
+SteamGameId=730 pw-cat --playback -P '{ application.name = "steam_app_730" }' "$XDG_RUNTIME_DIR/tone.wav" >/dev/null 2>&1 &
+player=$!
+moved=false
+for _ in $(seq 1 40); do
+    if pw-link -l 2>/dev/null | grep -A2 -i 'steam_app_730\|pw-cat' | grep -q 'sluice_ch_game'; then
+        moved=true
+        break
+    fi
+    sleep 0.2
+done
+kill "$player" 2>/dev/null || true
+"$moved" || fail "the Steam game (SteamGameId=730) was not moved to the Game channel: $(grep -i 'steam\|moved' "$XDG_RUNTIME_DIR/window.log" | tail -n 3)"
+
 doing "OBS and a call app are set up"
 # apps that set themselves up (Help › Set up your apps): OBS recording Desktop Audio gets the feed (everything but your
 # mic), and a call app that picked the microphone by name hears Sluice: Mic
@@ -174,16 +213,45 @@ done
 kill "$obs" "$zoom" 2>/dev/null || true
 "$routed" || fail "OBS's Desktop Audio was not given the feed, or the call app was not given Sluice: Mic: $(pw-metadata -n default 2>/dev/null | grep target.object)"
 
-doing "WirePlumber restarts"
-# WirePlumber restarts (an update, a crash): Sluice takes the default output back
-wp_pid="$(sed -n 3p "$XDG_RUNTIME_DIR/pids")"
-kill "$wp_pid"
-wireplumber >"$XDG_RUNTIME_DIR/wireplumber2.log" 2>&1 &
-echo $! >>"$XDG_RUNTIME_DIR/pids"
-for _ in $(seq 1 75); do  # (the new WirePlumber is ready once it has made its "default" metadata again)
-    defaults | grep -q 'default.audio' && break
+doing "OBS recording a channel twice is said"
+# (0.15.0-beta.21) OBS recording Sluice: Broadcast and the Music channel's own device has Music in it twice
+pw-record -P '{ application.name = "OBS" application.process.binary = "obs" }' --target sluice_stream_mic \
+    "$XDG_RUNTIME_DIR/obs1.wav" >/dev/null 2>&1 &
+obs=$!
+pw-record -P '{ application.name = "OBS" application.process.binary = "obs" }' --target sluice_solo_music_mic \
+    "$XDG_RUNTIME_DIR/obs2.wav" >/dev/null 2>&1 &
+zoom=$!
+said=false
+for _ in $(seq 1 30); do
+    if grep -q "records Sluice: Broadcast and also sluice_solo_music_mic" "$XDG_RUNTIME_DIR/window.log"; then
+        said=true
+        break
+    fi
     sleep 0.2
 done
+kill "$obs" "$zoom" 2>/dev/null || true
+"$said" || fail "OBS recording Broadcast and the Music channel's device was not said: $(grep -i 'records' "$XDG_RUNTIME_DIR/window.log" | tail -n 3)"
+
+doing "WirePlumber restarts"
+# WirePlumber restarts (an update, a crash): Sluice takes the default output back
+# (0.15.0-beta.21: the old WirePlumber is waited for before the new one starts, and the window must have seen the restart
+# before the defaults are checked. The test read the old WirePlumber's defaults before it had gone, passed at once, and
+# told the window to quit before the new one was up; or the two ran together for a moment.)
+wp_pid="$(sed -n 3p "$XDG_RUNTIME_DIR/pids")"
+kill "$wp_pid"
+for _ in $(seq 1 50); do kill -0 "$wp_pid" 2>/dev/null || break; sleep 0.1; done
+kill -0 "$wp_pid" 2>/dev/null && fail "the old WirePlumber did not stop"
+wireplumber >"$XDG_RUNTIME_DIR/wireplumber2.log" 2>&1 &
+echo $! >>"$XDG_RUNTIME_DIR/pids"
+seen=false
+for _ in $(seq 1 75); do
+    if grep -q "WirePlumber restarted" "$XDG_RUNTIME_DIR/window.log"; then
+        seen=true
+        break
+    fi
+    sleep 0.2
+done
+"$seen" || fail "the window did not notice WirePlumber restarting (within 15 seconds)"
 back=false
 for _ in $(seq 1 40); do
     sleep 0.25

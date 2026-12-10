@@ -435,6 +435,10 @@ pub struct Live {
     pub recordings: Vec<Recording>,
     /// what Sluice changed in other apps' recordings, newest last: (app, kind "obs" | "obs-back" | "mic", was)
     pub moves: Vec<(String, String, String)>,
+    /// how many moves there have been (the window says each new "mic" one once, with Undo)
+    pub moves_total: u64,
+    /// what OBS records twice, in words (double_recording)
+    pub notices: Vec<String>,
 }
 
 /// An app recording sound (a "Stream/Input/Audio" node): its names (lower case), and the device it records from.
@@ -578,6 +582,104 @@ pub fn recordings(snap: &Value) -> Vec<Recording> {
     out
 }
 
+/// An app Sluice moved, to be looked at again (Engine::check_moves).
+struct MoveCheck {
+    index: u32,
+    target: String,
+    name: String,
+    at: Instant,
+    tries: u8,
+}
+
+#[derive(Debug, PartialEq)]
+enum MoveState {
+    Gone,
+    Connected,
+    /// linked, but to other nodes (by name)
+    Elsewhere(Vec<String>),
+    /// linked to nothing: its output ports and the target's input ports, (id, channel) each
+    Silent {
+        outs: Vec<(u32, String)>,
+        ins: Vec<(u32, String)>,
+    },
+}
+
+/// Where stream `index` plays, in a snapshot of the graph, compared with the node named `target`.
+fn move_state(snap: &Value, index: u32, target: &str) -> MoveState {
+    let nodes = snap["nodes"].as_array().cloned().unwrap_or_default();
+    let id_of = |n: &Value| n["id"].as_u64().unwrap_or(u64::MAX) as u32;
+    if !nodes.iter().any(|n| id_of(n) == index) {
+        return MoveState::Gone;
+    }
+    let target_id = nodes
+        .iter()
+        .find(|n| n["node.name"].as_str() == Some(target))
+        .map(id_of);
+    let name_of = |id: u32| {
+        nodes
+            .iter()
+            .find(|n| id_of(n) == id)
+            .and_then(|n| n["node.name"].as_str())
+            .unwrap_or("?")
+            .to_string()
+    };
+    let into: BTreeSet<u32> = snap["links"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|l| l["out_node"].as_u64() == Some(index as u64))
+        .filter_map(|l| l["in_node"].as_u64().map(|n| n as u32))
+        .collect();
+    if target_id.is_some_and(|t| into.contains(&t)) {
+        return MoveState::Connected;
+    }
+    if !into.is_empty() {
+        return MoveState::Elsewhere(into.into_iter().map(name_of).collect());
+    }
+    let ports = |node: Option<u32>, dir: &str| -> Vec<(u32, String)> {
+        let mut list: Vec<(u32, String)> = snap["ports"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|p| node.is_some_and(|n| p["node"].as_u64() == Some(n as u64)))
+            .filter(|p| {
+                p["port.direction"].as_str() == Some(dir)
+                    && p["port.monitor"].as_str() != Some("true")
+            })
+            .map(|p| {
+                (
+                    p["id"].as_u64().unwrap_or(0) as u32,
+                    p["audio.channel"].as_str().unwrap_or("").to_string(),
+                )
+            })
+            .collect();
+        list.sort();
+        list
+    };
+    MoveState::Silent {
+        outs: ports(Some(index), "out"),
+        ins: ports(target_id, "in"),
+    }
+}
+
+/// Which output port goes to which input port: the same channel (FL to FL, FR to FR); a mono stream to both sides.
+fn pair_ports(outs: &[(u32, String)], ins: &[(u32, String)]) -> Vec<(u32, u32)> {
+    let mut pairs = vec![];
+    for (o, ch) in outs {
+        let same: Vec<u32> = ins
+            .iter()
+            .filter(|(_, c)| c == ch && !ch.is_empty())
+            .map(|(i, _)| *i)
+            .collect();
+        if !same.is_empty() {
+            pairs.extend(same.into_iter().map(|i| (*o, i)));
+        } else if outs.len() == 1 || ch == "MONO" {
+            pairs.extend(ins.iter().map(|(i, _)| (*o, *i)));
+        }
+    }
+    pairs
+}
+
 /// What Sluice changes in other apps' recordings (autoroute.plan in the Python window): (stream, new target or None to
 /// take Sluice's target away, kind, app, was).
 #[allow(clippy::too_many_arguments)]
@@ -626,10 +728,56 @@ pub fn plan_moves(
                     r.app.clone(),
                     r.source.clone(),
                 ));
+            } else if r.is_voice() && r.source == target && skip.iter().any(|s| r.names.contains(s))
+            {
+                // Undo (0.15.0-beta.21): an app someone took off the list is given back its own choice of microphone
+                moves.push((r.index, None, "mic-back", r.app.clone(), r.source.clone()));
             }
         }
     }
     moves
+}
+
+/// What OBS records twice, in words (0.15.0-beta.21; the Python window warned about both): Sluice: Broadcast together with a
+/// channel's own device (that channel is in Broadcast already), or the OBS channel's own device (OBS would hear itself).
+pub fn double_recording(
+    recs: &[Recording],
+    broadcast: &str,
+    parts: &BTreeSet<String>,
+    obs_own: Option<&str>,
+) -> Vec<String> {
+    let mut out = vec![];
+    let mut by_app: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for r in recs
+        .iter()
+        .filter(|r| r.is_recorder() && !r.source.is_empty())
+    {
+        by_app
+            .entry(r.app.as_str())
+            .or_default()
+            .insert(r.source.as_str());
+    }
+    for (app, sources) in by_app {
+        if sources.contains(broadcast) {
+            let both: Vec<&str> = sources
+                .iter()
+                .copied()
+                .filter(|s| parts.contains(*s) && *s != broadcast && Some(*s) != obs_own)
+                .collect();
+            if !both.is_empty() {
+                out.push(format!(
+                    "{app} records Sluice: Broadcast and also {}: those channels are in your recording twice. In {app}, record one or the other.",
+                    both.join(", ")
+                ));
+            }
+        }
+        if let Some(own) = obs_own.filter(|o| sources.contains(o)) {
+            out.push(format!(
+                "{app} records {own}, the channel its own sound plays into: it would hear itself. In {app}, take that device out."
+            ));
+        }
+    }
+    out
 }
 
 enum Cmd {
@@ -724,6 +872,11 @@ fn run(mut settings: Settings, rx: Receiver<Cmd>, live: Arc<Mutex<Live>>) {
             }
             Ok(Cmd::Refresh) => {
                 if let Some(e) = engine.as_mut() {
+                    // (a program installed since: found again)
+                    e.catalog = crate::catalog::scan(
+                        &crate::catalog::desktop_dirs(),
+                        &crate::catalog::steam_roots(),
+                    );
                     e.make_devices(&settings);
                     e.relink(&settings);
                     e.route_apps(&settings);
@@ -792,6 +945,10 @@ struct Engine {
     took_defaults: bool,
     changed_buffer: bool,
     routing_state: Value,
+    /// apps just moved, to see that they really play into their channel (0.15.0-beta.21)
+    checks: Vec<MoveCheck>,
+    /// the programs and games installed (catalog.rs), so a channel's app is known by all its names (0.15.0-beta.21)
+    catalog: Vec<crate::catalog::Entry>,
     epoch: Instant,
     /// how many times WirePlumber's "default" metadata has appeared (a restart of WirePlumber makes it again)
     defaults_epoch: u64,
@@ -847,6 +1004,11 @@ impl Engine {
             took_defaults: false,
             changed_buffer: false,
             routing_state: json!({"history": {}, "sent_to": {}, "backoff": [], "recent": []}),
+            checks: Vec::new(),
+            catalog: crate::catalog::scan(
+                &crate::catalog::desktop_dirs(),
+                &crate::catalog::steam_roots(),
+            ),
             epoch: Instant::now(),
             defaults_epoch: 0,
             frames: 0,
@@ -1460,6 +1622,26 @@ impl Engine {
                 .map(|a| a[..a.len() - 4].to_string())
                 .collect();
             aliases.extend(exes);
+            // a Steam game: the game id Steam started it with, which works through Proton (0.15.0-beta.21). The process
+            // is the stream's own, or its client's (PipeWire's pid from the connection, then the one the app says)
+            let pid = text(n, "application.process.id")
+                .parse::<u32>()
+                .ok()
+                .or_else(|| {
+                    let client = n["client.id"]
+                        .as_str()
+                        .and_then(|c| c.parse::<u64>().ok())?;
+                    let c = snap["clients"]
+                        .as_array()?
+                        .iter()
+                        .find(|c| c["id"].as_u64() == Some(client))?;
+                    ["pipewire.sec.pid", "application.process.id"]
+                        .iter()
+                        .find_map(|k| c[*k].as_str().and_then(|v| v.parse::<u32>().ok()))
+                });
+            if let Some(steam) = pid.and_then(crate::catalog::steam_id_of_process) {
+                aliases.insert(steam);
+            }
             aliases.remove("");
             aliases.insert(key.clone()); // (backend.Stream.names: the key and every other name)
             let shown = if !app.is_empty() {
@@ -1492,7 +1674,7 @@ impl Engine {
             "desktop_sink": settings.desktop().map(|d| d.sink_name()),
             "virtual_sinks": virtual_sinks,
             "channels": settings.channels.iter().map(|c| json!({"sink": c.sink_name(),
-                "apps": c.apps.iter().map(|a| json!([a, [a]])).collect::<Vec<_>>()})).collect::<Vec<_>>(),
+                "apps": c.apps.iter().map(|a| json!([a, crate::catalog::expand(&self.catalog, a)])).collect::<Vec<_>>()})).collect::<Vec<_>>(),
         }));
         let now = self.epoch.elapsed().as_secs_f64();
         let plan = routing::plan(&world, &self.routing_state, &streams, now);
@@ -1505,6 +1687,14 @@ impl Engine {
         }
         let mut results = Vec::new();
         for action in plan["actions"].as_array().into_iter().flatten() {
+            // (an app just moved is being looked after by check_moves: moving it again here, before it plays anywhere,
+            // looked like a fight and said "keeps being moved back by something else", 0.15.0-beta.21)
+            if action["index"]
+                .as_u64()
+                .is_some_and(|i| self.checks.iter().any(|c| c.index as u64 == i))
+            {
+                continue;
+            }
             if action["do"] == "fight" {
                 error(
                     &self.live,
@@ -1538,6 +1728,16 @@ impl Engine {
                     .filter(|f| !f.is_empty())
                     .unwrap_or("its device")
             );
+            if ok {
+                self.checks.retain(|c| c.index != index as u32);
+                self.checks.push(MoveCheck {
+                    index: index as u32,
+                    target: target.to_string(),
+                    name: action["name"].as_str().unwrap_or("an app").to_string(),
+                    at: Instant::now(),
+                    tries: 0,
+                });
+            }
             let mut done = action.clone();
             done["ok"] = Value::from(ok);
             results.push(done);
@@ -1612,6 +1812,78 @@ impl Engine {
     }
 
     /// OBS's Desktop Audio and voice apps' microphones (Settings › Set up your apps), and the apps recording now.
+    /// See that the apps Sluice moved really play into their channel (0.15.0-beta.21). Setting the target is a request to
+    /// WirePlumber, which does the linking; a stream caught before it played anywhere (Chrome's, when a video starts) was
+    /// sometimes never linked, and stayed silent until the page was reloaded. Two seconds after a move: linked to its
+    /// channel, done; linked somewhere else, that is said and left to the usual rules; linked to nothing, the target is set
+    /// again, and if it still plays into nothing two seconds later Sluice links it to its channel itself.
+    fn check_moves(&mut self) {
+        if self.checks.is_empty() {
+            return;
+        }
+        let snap = self.control.snapshot();
+        let mut keep = vec![];
+        for mut c in std::mem::take(&mut self.checks) {
+            if c.at.elapsed() < Duration::from_secs(2) {
+                keep.push(c);
+                continue;
+            }
+            match move_state(&snap, c.index, &c.target) {
+                MoveState::Gone | MoveState::Connected => {}
+                MoveState::Elsewhere(nodes) => crate::note!(
+                    "sluice: {} (stream {}) plays into {} instead of {}",
+                    c.name,
+                    c.index,
+                    nodes.join(", "),
+                    c.target
+                ),
+                MoveState::Silent { outs, ins } if c.tries == 0 => {
+                    let _ = (outs, ins);
+                    crate::note!(
+                        "sluice: {} (stream {}) plays into nothing two seconds after it was moved to {}; asking again",
+                        c.name,
+                        c.index,
+                        c.target
+                    );
+                    let _ =
+                        self.control
+                            .set_metadata("default", c.index, "target.object", None, None);
+                    let _ = self.control.set_metadata(
+                        "default",
+                        c.index,
+                        "target.object",
+                        None,
+                        Some(c.target.clone()),
+                    );
+                    c.tries = 1;
+                    c.at = Instant::now();
+                    keep.push(c);
+                }
+                MoveState::Silent { outs, ins } => {
+                    let pairs = pair_ports(&outs, &ins);
+                    let made = pairs
+                        .iter()
+                        .filter(|(o, i)| matches!(self.control.link(*o, *i), Ok(Ok(()))))
+                        .count();
+                    crate::note!(
+                        "sluice: {} (stream {}) still played into nothing; Sluice linked it to {} itself ({made} of {} links)",
+                        c.name,
+                        c.index,
+                        c.target,
+                        pairs.len()
+                    );
+                    if made == 0 && c.tries < 4 {
+                        // (no ports yet: a stream that has not started; looked at again shortly)
+                        c.tries += 1;
+                        c.at = Instant::now();
+                        keep.push(c);
+                    }
+                }
+            }
+        }
+        self.checks = keep;
+    }
+
     fn autoroute(&mut self, settings: &Settings) {
         let snap = self.control.snapshot();
         let recs = recordings(&snap);
@@ -1656,6 +1928,24 @@ impl Engine {
             settings.voice_mic_auto,
             &settings.mic_auto_skip,
         );
+        let broadcast = settings
+            .mixes
+            .iter()
+            .find(|m| m.id == STREAM)
+            .and_then(|m| m.sink_name())
+            .map(|n| format!("{n}_mic"))
+            .unwrap_or_default();
+        let obs_own = settings
+            .channels
+            .iter()
+            .find(|c| {
+                c.separate
+                    && c.apps
+                        .iter()
+                        .any(|a| RECORDERS.contains(&a.to_lowercase().as_str()))
+            })
+            .map(|c| format!("{}_mic", c.solo_sink_name()));
+        let notices = double_recording(&recs, &broadcast, &parts, obs_own.as_deref());
         let mut done = vec![];
         for (index, target, kind, app, was) in moves {
             let ok = self
@@ -1672,6 +1962,11 @@ impl Engine {
         }
         if let Ok(mut l) = self.live.lock() {
             l.recordings = recs;
+            l.moves_total += done.len() as u64;
+            for n in notices.iter().filter(|n| !l.notices.contains(n)) {
+                crate::note!("sluice: {n}");
+            }
+            l.notices = notices;
             l.moves.extend(done);
             let excess = l.moves.len().saturating_sub(20);
             l.moves.drain(..excess);
@@ -1698,6 +1993,7 @@ impl Engine {
                 self.route_apps(settings);
             }
             self.autoroute(settings);
+            self.check_moves();
         }
         let (load, _) = self.node.take_load();
         let mut channels = BTreeMap::new();
@@ -2032,6 +2328,164 @@ fn restore_after_crash(control: &ControlCore) {
     if defaults_ours || state.contains_key("force_quantum") || state.contains_key("restore_target")
     {
         give_back(control, defaults_ours, false);
+    }
+}
+
+#[cfg(test)]
+mod recording_tests {
+    use super::*;
+
+    fn rec(index: u32, app: &str, source: &str) -> Recording {
+        Recording {
+            index,
+            app: app.into(),
+            names: [app.to_lowercase()].into_iter().collect(),
+            source: source.into(),
+        }
+    }
+
+    #[test]
+    fn obs_recording_broadcast_and_a_channel_is_said_once_and_its_own_channel_too() {
+        let parts: BTreeSet<String> = [
+            "sluice_stream_mic",
+            "sluice_solo_game_mic",
+            "sluice_solo_obs_mic",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let recs = vec![
+            rec(1, "OBS", "sluice_stream_mic"),
+            rec(2, "OBS", "sluice_solo_game_mic"),
+        ];
+        let said = double_recording(
+            &recs,
+            "sluice_stream_mic",
+            &parts,
+            Some("sluice_solo_obs_mic"),
+        );
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("sluice_solo_game_mic") && said[0].contains("twice"));
+        let recs = vec![rec(1, "OBS", "sluice_solo_obs_mic")];
+        let said = double_recording(
+            &recs,
+            "sluice_stream_mic",
+            &parts,
+            Some("sluice_solo_obs_mic"),
+        );
+        assert!(
+            said.len() == 1 && said[0].contains("hear itself"),
+            "{said:?}"
+        );
+        // Broadcast alone, or channels alone, is fine
+        assert!(double_recording(
+            &[rec(1, "OBS", "sluice_stream_mic")],
+            "sluice_stream_mic",
+            &parts,
+            None
+        )
+        .is_empty());
+        assert!(double_recording(
+            &[rec(1, "OBS", "sluice_solo_game_mic")],
+            "sluice_stream_mic",
+            &parts,
+            None
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn undo_gives_a_voice_app_its_own_microphone_back() {
+        let raw: BTreeSet<String> = ["alsa_input.mic".to_string()].into_iter().collect();
+        let parts = BTreeSet::new();
+        let on_sluice = vec![rec(5, "Discord", "sluice_solo_mic_mic")];
+        let back = plan_moves(
+            &on_sluice,
+            "sluice_desktop",
+            &parts,
+            &raw,
+            Some("sluice_solo_mic_mic"),
+            true,
+            true,
+            &["discord".to_string()],
+        );
+        assert_eq!(
+            back,
+            vec![(
+                5,
+                None,
+                "mic-back",
+                "Discord".to_string(),
+                "sluice_solo_mic_mic".to_string()
+            )]
+        );
+        // not skipped: left on Sluice: Mic
+        assert!(plan_moves(
+            &on_sluice,
+            "sluice_desktop",
+            &parts,
+            &raw,
+            Some("sluice_solo_mic_mic"),
+            true,
+            true,
+            &[]
+        )
+        .is_empty());
+    }
+}
+
+#[cfg(test)]
+mod move_check_tests {
+    use super::*;
+
+    fn graph(links: Value) -> Value {
+        json!({
+            "nodes": [{"id": 70, "node.name": "Chrome"}, {"id": 50, "node.name": "sluice_ch_browser"}, {"id": 51, "node.name": "sluice_desktop"}],
+            "ports": [
+                {"id": 701, "node": 70, "port.direction": "out", "audio.channel": "FL"},
+                {"id": 702, "node": 70, "port.direction": "out", "audio.channel": "FR"},
+                {"id": 501, "node": 50, "port.direction": "in", "audio.channel": "FL"},
+                {"id": 502, "node": 50, "port.direction": "in", "audio.channel": "FR"},
+                {"id": 503, "node": 50, "port.direction": "out", "audio.channel": "FL", "port.monitor": "true"}
+            ],
+            "links": links,
+        })
+    }
+
+    #[test]
+    fn a_moved_stream_is_connected_elsewhere_silent_or_gone() {
+        let into =
+            |n: u32| json!([{"out_node": 70, "in_node": n, "out_port": 701, "in_port": 501}]);
+        assert_eq!(
+            move_state(&graph(into(50)), 70, "sluice_ch_browser"),
+            MoveState::Connected
+        );
+        assert_eq!(
+            move_state(&graph(into(51)), 70, "sluice_ch_browser"),
+            MoveState::Elsewhere(vec!["sluice_desktop".into()])
+        );
+        assert_eq!(
+            move_state(&graph(json!([])), 99, "sluice_ch_browser"),
+            MoveState::Gone
+        );
+        let MoveState::Silent { outs, ins } =
+            move_state(&graph(json!([])), 70, "sluice_ch_browser")
+        else {
+            panic!("a stream linked to nothing is silent");
+        };
+        // (the target's monitor port is not an input)
+        assert_eq!(ins, vec![(501, "FL".to_string()), (502, "FR".to_string())]);
+        assert_eq!(pair_ports(&outs, &ins), vec![(701, 501), (702, 502)]);
+    }
+
+    #[test]
+    fn a_mono_stream_goes_to_both_sides() {
+        let ins = vec![(501, "FL".to_string()), (502, "FR".to_string())];
+        assert_eq!(
+            pair_ports(&[(701, "MONO".into())], &ins),
+            vec![(701, 501), (701, 502)]
+        );
+        assert_eq!(pair_ports(&[], &ins), vec![]);
     }
 }
 

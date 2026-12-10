@@ -11,7 +11,10 @@ Item {
     property bool checked: false
     property bool accent: false
     signal clicked()
-    implicitWidth: Math.max(label.implicitWidth + 28, 44)
+    // (the words' width is measured on its own, not from the label, whose width depends on the button's: that was a
+    // binding loop, 0.15.0-beta.21)
+    implicitWidth: Math.max(measure.advanceWidth + label.font.letterSpacing * label.text.length + 30, 44)
+    TextMetrics { id: measure; font: label.font; text: label.text }
     implicitHeight: 32
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
@@ -21,6 +24,7 @@ Item {
     Keys.onSpacePressed: activate()
     Keys.onReturnPressed: activate()
     function activate() { clicked() }  // (the owner changes `checked`, from the mixer)
+    readonly property bool hovered: mouse.containsMouse   // (for a tooltip, 0.15.0-beta.21)
 
     Canvas {
         id: shape
@@ -67,8 +71,9 @@ Item {
         id: label
         anchors.centerIn: parent
         // (a button made narrower than its words shortens them with "…"; at its own width nothing is cut)
-        readonly property bool squeezed: root.width < implicitWidth + 20
-        width: squeezed ? root.width - 16 : implicitWidth + 2
+        readonly property real natural: measure.advanceWidth + font.letterSpacing * text.length + 2
+        readonly property bool squeezed: root.width < natural + 18
+        width: squeezed ? root.width - 16 : natural
         elide: squeezed ? Text.ElideRight : Text.ElideNone
         text: Theme.cased(root.text)
         color: root.checked ? (Theme.clean ? "#ffffff" : "#0b0e13") : (root.tone === Theme.text || (Theme.clean && root.height > 30) ? Theme.text : root.tone)

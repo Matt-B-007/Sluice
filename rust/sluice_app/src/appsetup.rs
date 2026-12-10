@@ -176,6 +176,10 @@ pub fn state(
             &mut problems,
         ),
     ];
+    // what OBS records twice (0.15.0-beta.21: the engine works it out each time it looks; see engine::double_recording)
+    for n in &live.notices {
+        problems.push(json!({"title": "Recorded twice", "detail": n}));
+    }
     json!({"problems": problems, "cards": cards})
 }
 
@@ -453,7 +457,7 @@ fn obs_card(
         .apps
         .iter()
         .any(|(k, _)| RECORDERS.contains(&k.to_lowercase().as_str()));
-    let hear_checks = vec![if plays {
+    let mut hear_checks = vec![if plays {
         check(Some(true), "OBS plays its sound through Sluice", None)
     } else {
         check(
@@ -462,6 +466,25 @@ fn obs_card(
             None,
         )
     }];
+    // OBS's own sound on a channel of its own, muted in Broadcast (0.15.0-beta.21, as the Python window had)
+    let obs_channel = parsed.channels.iter().find(|c| {
+        c.apps
+            .iter()
+            .any(|a| RECORDERS.contains(&a.to_lowercase().as_str()))
+    });
+    hear_checks.push(match obs_channel {
+        None => check(
+            Some(false),
+            "OBS's sound has a channel of its own, so you set how loud you hear it",
+            Some(("Give OBS a channel", "obschannel:".into())),
+        ),
+        Some(c) if stream.as_ref().is_some_and(|m| c.route_gain(m) > 0.0) => check(
+            Some(false),
+            format!("{} is in Broadcast: OBS records its sound already, so your stream could get it twice", c.label),
+            Some(("Mute it in Broadcast", format!("obsmute:{}", c.id))),
+        ),
+        Some(c) => check(Some(true), format!("OBS's sound is on {}, muted in Broadcast", c.label), None),
+    });
     let hear_steps = vec![
         ["Open the source's audio settings in OBS", "Edit › Advanced Audio Properties"],
         ["Set its Audio Monitoring to Monitor and Output", "Your stream gets it and OBS plays it for you. (Monitor Only: you hear it, your stream does not)"],

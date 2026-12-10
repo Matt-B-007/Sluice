@@ -23,7 +23,7 @@ failed=0
 count=0
 for pair in "console 0" "clean 0" "clean 1"; do
     read -r look glass <<<"$pair"
-    for view in "" effects settings settings-desktop settings-updates settings-yours help onair inputs apps tour add uninstall setup measure appsetup readouts "@1000x640" "inputs@1000x640" "effects@1000x640"; do
+    for view in "" effects settings settings-desktop settings-updates settings-yours help onair inputs apps tour add uninstall setup measure appsetup readouts notice "@1000x640" "inputs@1000x640" "effects@1000x640"; do
         name="${look}-${glass}-${view:-main}"
         log="$out/$name.log"
         code=0

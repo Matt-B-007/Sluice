@@ -25,6 +25,7 @@ const EVENT: u64 = 5;
 const REQUEST: u64 = 6;
 const RESPONSE: u64 = 7;
 const EVENTS_USUAL: u64 = 1 | (1 << 3) | (1 << 6); // general, inputs, outputs
+const EVENTS_METERS: u64 = 1 << 16; // each source's sound level, about twenty times a second (0.15.0-beta.21)
 const CONFIG_PLACES: [(&str, &str); 3] = [
     ("installed normally", ".config/obs-studio"),
     (
@@ -169,8 +170,22 @@ pub struct State {
     pub version: String,
     pub streaming: bool,
     pub recording: bool,
-    /// name -> (kind, the device it records, muted)
-    pub sources: std::collections::BTreeMap<String, (String, String, bool)>,
+    pub sources: std::collections::BTreeMap<String, Source>,
+}
+
+/// One of OBS's sound sources (0.15.0-beta.21: its fader, its sound and whether you hear it, as the Python window had).
+#[derive(Clone, Debug, Default)]
+pub struct Source {
+    pub kind: String,
+    /// the device it records ("" for a media or browser source)
+    pub device: String,
+    pub muted: bool,
+    /// OBS's fader for it, in dB (0 = as it comes)
+    pub volume_db: f64,
+    /// its loudest moment just now, in dB (-90 = silence)
+    pub level_db: f64,
+    /// OBS_MONITORING_TYPE_NONE, _MONITOR_ONLY or _MONITOR_AND_OUTPUT
+    pub monitor: String,
 }
 
 impl State {
@@ -178,7 +193,9 @@ impl State {
         json!({
             "status": self.status, "detail": self.detail, "version": self.version,
             "streaming": self.streaming, "recording": self.recording,
-            "sources": self.sources.iter().map(|(n, (k, d, m))| json!({"name": n, "kind": k, "device": d, "muted": m}))
+            "sources": self.sources.iter().map(|(n, x)| json!({"name": n, "kind": x.kind, "device": x.device, "muted": x.muted,
+                "volume_db": x.volume_db, "level_db": x.level_db, "hear": x.monitor != "OBS_MONITORING_TYPE_NONE" && !x.monitor.is_empty(),
+                "monitor": x.monitor}))
                 .collect::<Vec<_>>(),
         })
     }
@@ -187,6 +204,10 @@ impl State {
 /// Asks the connection to do something.
 pub enum Ask {
     SetMute(String, bool),
+    /// a source's fader, in dB
+    SetVolume(String, f64),
+    /// whether you hear a source (Monitor and Output) or not (no monitoring)
+    SetHear(String, bool),
     Stop,
 }
 
@@ -342,6 +363,21 @@ impl Conn {
     }
 }
 
+/// OBS's meter for a source (for each channel: [magnitude, peak, input peak], 0..1) as the loudest peak in dB.
+pub fn meter_db(levels: &Value) -> f64 {
+    let peak = levels
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|ch| ch.get(1).and_then(Value::as_f64))
+        .fold(0.0_f64, f64::max);
+    if peak <= 0.0 {
+        -90.0
+    } else {
+        (20.0 * peak.log10()).max(-90.0)
+    }
+}
+
 fn new_key() -> String {
     use base64::Engine;
     let mut b = [0u8; 16];
@@ -421,6 +457,23 @@ fn session(
                         json!({"inputName": name, "inputMuted": muted}),
                     );
                 }
+                Ask::SetVolume(name, db) if identified => {
+                    let _ = conn.request(
+                        "SetInputVolume",
+                        json!({"inputName": name, "inputVolumeDb": db.clamp(-100.0, 26.0)}),
+                    );
+                }
+                Ask::SetHear(name, hear) if identified => {
+                    let kind = if hear {
+                        "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT"
+                    } else {
+                        "OBS_MONITORING_TYPE_NONE"
+                    };
+                    let _ = conn.request(
+                        "SetInputAudioMonitorType",
+                        json!({"inputName": name, "monitorType": kind}),
+                    );
+                }
                 _ => {}
             }
         }
@@ -450,7 +503,7 @@ fn session(
         for (op, d) in messages {
             match op {
                 HELLO => {
-                    let mut data = json!({"rpcVersion": 1, "eventSubscriptions": EVENTS_USUAL});
+                    let mut data = json!({"rpcVersion": 1, "eventSubscriptions": EVENTS_USUAL | EVENTS_METERS});
                     if let Some(auth) = d.get("authentication") {
                         data["authentication"] = json!(ws::auth_string(
                             &settings.password,
@@ -505,12 +558,20 @@ fn session(
                                     continue; // (only the sources with sound)
                                 }
                                 set(state, |s| {
-                                    s.sources
-                                        .insert(name.clone(), (kind.clone(), String::new(), false));
+                                    s.sources.insert(
+                                        name.clone(),
+                                        Source {
+                                            kind: kind.clone(),
+                                            level_db: -90.0,
+                                            ..Default::default()
+                                        },
+                                    );
                                 });
                                 for (ask, data) in [
                                     ("GetInputMute", json!({"inputName": name})),
                                     ("GetInputSettings", json!({"inputName": name})),
+                                    ("GetInputVolume", json!({"inputName": name})),
+                                    ("GetInputAudioMonitorType", json!({"inputName": name})),
                                 ] {
                                     if let Ok(id) = conn.request(ask, data) {
                                         waiting.insert(id, (ask.to_string(), name.clone()));
@@ -520,15 +581,25 @@ fn session(
                         }
                         "GetInputMute" => set(state, |s| {
                             if let Some(src) = s.sources.get_mut(&input) {
-                                src.2 = r["inputMuted"].as_bool().unwrap_or(false);
+                                src.muted = r["inputMuted"].as_bool().unwrap_or(false);
                             }
                         }),
                         "GetInputSettings" => set(state, |s| {
                             if let Some(src) = s.sources.get_mut(&input) {
-                                src.1 = r["inputSettings"]["device_id"]
+                                src.device = r["inputSettings"]["device_id"]
                                     .as_str()
                                     .unwrap_or("")
                                     .to_string();
+                            }
+                        }),
+                        "GetInputVolume" => set(state, |s| {
+                            if let Some(src) = s.sources.get_mut(&input) {
+                                src.volume_db = r["inputVolumeDb"].as_f64().unwrap_or(0.0);
+                            }
+                        }),
+                        "GetInputAudioMonitorType" => set(state, |s| {
+                            if let Some(src) = s.sources.get_mut(&input) {
+                                src.monitor = r["monitorType"].as_str().unwrap_or("").to_string();
                             }
                         }),
                         _ => {}
@@ -541,7 +612,30 @@ fn session(
                             if let Some(src) =
                                 s.sources.get_mut(e["inputName"].as_str().unwrap_or(""))
                             {
-                                src.2 = e["inputMuted"].as_bool().unwrap_or(false);
+                                src.muted = e["inputMuted"].as_bool().unwrap_or(false);
+                            }
+                        }),
+                        "InputVolumeChanged" => set(state, |s| {
+                            if let Some(src) =
+                                s.sources.get_mut(e["inputName"].as_str().unwrap_or(""))
+                            {
+                                src.volume_db = e["inputVolumeDb"].as_f64().unwrap_or(0.0);
+                            }
+                        }),
+                        "InputAudioMonitorTypeChanged" => set(state, |s| {
+                            if let Some(src) =
+                                s.sources.get_mut(e["inputName"].as_str().unwrap_or(""))
+                            {
+                                src.monitor = e["monitorType"].as_str().unwrap_or("").to_string();
+                            }
+                        }),
+                        "InputVolumeMeters" => set(state, |s| {
+                            for i in e["inputs"].as_array().into_iter().flatten() {
+                                if let Some(src) =
+                                    s.sources.get_mut(i["inputName"].as_str().unwrap_or(""))
+                                {
+                                    src.level_db = meter_db(&i["inputLevelsMul"]);
+                                }
                             }
                         }),
                         "StreamStateChanged" => set(state, |s| {
@@ -550,6 +644,25 @@ fn session(
                         "RecordStateChanged" => set(state, |s| {
                             s.recording = e["outputActive"].as_bool().unwrap_or(false)
                         }),
+                        // a media or browser source just added in OBS is set to Monitor and Output, once: your stream
+                        // gets it and you hear it (the Python window did the same)
+                        "InputCreated"
+                            if {
+                                let kind = e["inputKind"].as_str().unwrap_or("");
+                                kind.contains("ffmpeg")
+                                    || kind.contains("browser")
+                                    || kind.contains("vlc")
+                            } =>
+                        {
+                            let _ = conn.request(
+                                "SetInputAudioMonitorType",
+                                json!({"inputName": e["inputName"], "monitorType": "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT"}),
+                            );
+                            set(state, |s| s.sources.clear());
+                            if let Ok(id) = conn.request("GetInputList", Value::Null) {
+                                waiting.insert(id, ("GetInputList".into(), String::new()));
+                            }
+                        }
                         "InputCreated"
                         | "InputRemoved"
                         | "InputNameChanged"
@@ -656,6 +769,10 @@ mod tests {
                                 json!({"inputSettings": {"device_id": "sluice_stream_mic"}})
                             }
                             "GetStreamStatus" => json!({"outputActive": true}),
+                            "GetInputVolume" => json!({"inputVolumeDb": -6.0}),
+                            "GetInputAudioMonitorType" => {
+                                json!({"monitorType": "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT"})
+                            }
                             _ => json!({"outputActive": false}),
                         };
                         send(
@@ -697,7 +814,12 @@ mod tests {
                 && s.streaming
                 && s.sources
                     .get("Sluice Broadcast")
-                    .map(|x| x.1 == "sluice_stream_mic" && x.2)
+                    .map(|x| {
+                        x.device == "sluice_stream_mic"
+                            && x.muted
+                            && x.volume_db == -6.0
+                            && x.monitor == "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT"
+                    })
                     .unwrap_or(false)
             {
                 ok = true;
@@ -711,6 +833,17 @@ mod tests {
             !s.sources.contains_key("Camera"),
             "a source without sound was listed"
         );
+    }
+
+    #[test]
+    fn obs_meters_read_as_the_loudest_peak() {
+        // [magnitude, peak, input peak] for each channel, 0..1
+        assert_eq!(
+            meter_db(&json!([[0.1, 0.5, 0.6], [0.1, 0.25, 0.3]])).round(),
+            -6.0
+        );
+        assert_eq!(meter_db(&json!([[0.0, 0.0, 0.0]])), -90.0);
+        assert_eq!(meter_db(&json!([])), -90.0);
     }
 
     #[test]

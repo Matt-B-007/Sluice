@@ -81,9 +81,15 @@ pub fn write(line: &str) {
         // only the window starts a session in the log; the command line (bin/sluice-cli, which shares this file) marks
         // its lines instead (0.15.0-beta.19: both wrote "session started", so one start showed two sessions)
         if let (Some(f), true) = (file.as_mut(), env!("CARGO_PKG_NAME") == "sluice_app") {
+            // (the old version putting an update in place before the new one starts is not a session, 0.15.0-beta.21)
+            let what = if UPDATING.load(std::sync::atomic::Ordering::Relaxed) {
+                "putting in an update"
+            } else {
+                "session started"
+            };
             let _ = writeln!(
                 f,
-                "--- sluice session started {} (Rust window {})",
+                "--- sluice {what} {} (Rust window {})",
                 stamp(),
                 env!("SLUICE_VERSION")
             );
@@ -103,6 +109,9 @@ pub fn write(line: &str) {
 macro_rules! note {
     ($($arg:tt)*) => { $crate::log::write(&format!($($arg)*)) };
 }
+
+/// Set while the old version puts a downloaded update in place, so the log does not call that a session.
+pub static UPDATING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[cfg(test)]
 mod tests {

@@ -58,6 +58,9 @@ struct Graph {
     nodes: BTreeMap<u32, NodeEntry>,
     ports: BTreeMap<u32, PortEntry>,
     links: BTreeMap<u32, LinkEntry>,
+    // clients (the programs connected): their properties, which carry the process id (0.15.0-beta.21: a Steam game is
+    // known by the game id in its process's environment, and a stream names only its client)
+    clients: BTreeMap<u32, BTreeMap<String, String>>,
     // metadata name -> (subject, key) -> (type, value)
     metadata: HashMap<String, MetaTable>,
     // metadata name -> how many times it has appeared (a new one after WirePlumber restarts)
@@ -218,6 +221,11 @@ fn run_loop(
                             }
                         }
                     }
+                    ObjectType::Client => {
+                        if let Ok(mut g) = graph_add.lock() {
+                            g.clients.insert(global.id, props);
+                        }
+                    }
                     ObjectType::Port => {
                         if let Ok(mut g) = graph_add.lock() {
                             let node = parse_u32(&props, "node.id");
@@ -301,6 +309,7 @@ fn run_loop(
                     let mut hit = g.nodes.remove(&id).is_some();
                     hit |= g.ports.remove(&id).is_some();
                     hit |= g.links.remove(&id).is_some();
+                    g.clients.remove(&id);
                     if hit {
                         g.changed();
                     }
@@ -536,7 +545,7 @@ impl ControlCore {
     pub fn snapshot(&self) -> serde_json::Value {
         use serde_json::{json, Map, Value};
         let Ok(g) = self.graph.lock() else {
-            return json!({"nodes": [], "ports": [], "links": [], "generation": 0});
+            return json!({"nodes": [], "ports": [], "links": [], "clients": [], "generation": 0});
         };
         let nodes: Vec<Value> = g
             .nodes
@@ -573,7 +582,19 @@ impl ControlCore {
                        "in_port": l.in_port})
             })
             .collect();
-        json!({"nodes": nodes, "ports": ports, "links": links, "generation": g.generation})
+        let clients: Vec<Value> = g
+            .clients
+            .iter()
+            .map(|(id, props)| {
+                let mut d: Map<String, Value> = props
+                    .iter()
+                    .map(|(k, v)| (k.clone(), Value::from(v.as_str())))
+                    .collect();
+                d.insert("id".into(), Value::from(*id));
+                Value::Object(d)
+            })
+            .collect();
+        json!({"nodes": nodes, "ports": ports, "links": links, "clients": clients, "generation": g.generation})
     }
 
     /// One metadata's entries: [(subject, key, type, value)].

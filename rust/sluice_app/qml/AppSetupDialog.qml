@@ -35,6 +35,12 @@ SluiceDialog {
             mixer.choose_setting("mic_auto_skip", JSON.stringify(skip))
             mixer.choose_setting("voice_mic_auto", JSON.stringify(true))
             said = "Done: Sluice points it at Sluice: Mic (it takes a moment)."
+        } else if (what === "obschannel") {
+            mixer.edit("give_obs_channel", "[]")
+            said = "Done: OBS has a channel of its own, muted in Broadcast."
+        } else if (what === "obsmute") {
+            mixer.set_mute(rest, "stream", true)
+            said = "Done: muted in Broadcast."
         } else if (what === "copy") {
             clip.text = rest; clip.selectAll(); clip.copy()
             said = "Copied: " + rest
@@ -125,7 +131,7 @@ SluiceDialog {
                             Text { text: modelData.title; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(13); font.weight: Font.DemiBold }
                             Text { text: modelData.detail; color: Theme.text2; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); wrapMode: Text.WordWrap; width: parent.width }
                         }
-                        HudButton { text: modelData.button[0]; tone: Theme.warn; onClicked: root.act(modelData.button[1]) }
+                        HudButton { visible: !!modelData.button; text: modelData.button ? modelData.button[0] : ""; tone: Theme.warn; onClicked: root.act(modelData.button[1]) }
                     }
                 }
             }

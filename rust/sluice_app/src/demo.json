@@ -45,7 +45,7 @@
    "label": "Mic",
    "color": "#2dd4bf",
    "devices": [
-    ""
+    "alsa_input.usb-Elgato_Systems_Elgato_Wave_XLR_Pro.multichannel-input"
    ],
    "apps": [],
    "levels": {

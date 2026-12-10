@@ -57,6 +57,14 @@ ApplicationWindow {
     property var sinkList: []
     property var sourceList: []
     property var appList: []
+    // the programs installed, by key (0.15.0-beta.21: a channel's apps by their names, a Steam game by its title)
+    property var appNames: ({})
+    function loadAppNames() {
+        var names = {}
+        var list = mixer.demo ? [{ key: "steam:1086940", name: "Baldur's Gate 3" }] : JSON.parse(mixer.installed_apps(false) || "[]")
+        for (var i = 0; i < list.length; i++) names[list[i].key] = list[i].name
+        appNames = names
+    }
     function keepDevices(live) {
         var k = JSON.stringify(live.sinks || []), q = JSON.stringify(live.sources || []), a = JSON.stringify(live.apps || [])
         if (k !== JSON.stringify(sinkList)) sinkList = live.sinks || []
@@ -143,6 +151,7 @@ ApplicationWindow {
     }
     Component.onCompleted: {
         syncLists()
+        loadAppNames()
         if (mixer.demo) { levels = demoLevels(0.6); keepDevices(demoDevices) }
         // (the drawing test: SLUICE_SNAPSHOT_VIEW=view@WIDTHxHEIGHT draws the window at that size, to find what does not fit)
         var at = mixer.snapshot_view.split("@")[1]
@@ -219,6 +228,12 @@ ApplicationWindow {
                         HudButton {
                             id: micDevice
                             height: 30
+                            // (never wider than the panel: a long name ends in "…" and shows whole when you point at it, 0.15.0-beta.21;
+                            // "ELGATO WAVE XLR PRO MULTICHANNEL INPUT" ran under the voice chain)
+                            width: Math.min(implicitWidth, parent.parent.width - 40)
+                            ToolTip.visible: hovered && width < implicitWidth
+                            ToolTip.text: text.replace(" ▾", "")
+                            ToolTip.delay: 400
                             text: win.micChannel ? (win.micChannel.devices[0] === "" ? "Default mic ▾" : win.sourceName(win.micChannel.devices[0]) + " ▾") : "Add a microphone ▾"
                             onClicked: if (win.micChannel) dialogs.openInputs(win.micChannel)
                             Accessible.name: "Change the microphone"
@@ -383,6 +398,8 @@ ApplicationWindow {
                     delegate: ChannelCard {
                         required property string modelData
                         channel: win.channelById(modelData)
+                        sourceList: win.sourceList
+                        appNames: win.appNames
                         width: (grid.width - (grid.columns - 1) * grid.spacing) / grid.columns
                         levels: win.levels[modelData] || ({})
                         mixer: theMixer
@@ -436,6 +453,63 @@ ApplicationWindow {
         onAction: function(what) { win.act(what) }
     }
     HelpPanel { id: helpPanel; parent: shell; onChosen: function(what) { win.act(what) } }
+    // A notice at the bottom of the window (0.15.0-beta.21): a voice app Sluice switched to Sluice: Mic, with Undo, and what
+    // OBS records twice, with the way to fix it. Each is said once; it goes after half a minute or with ×.
+    property real movesSeen: -1
+    property var noticesSeen: []
+    function noticeLive(l) {
+        var total = l.moves_total || 0
+        if (movesSeen >= 0 && total > movesSeen) {
+            var fresh = (l.moves || []).slice(0, total - movesSeen).filter(function(m) { return m[1] === "mic" })
+            if (fresh.length) notice.show(fresh[0][0] + " now uses Sluice: Mic, so it gets your effects and your mute.", "Undo", fresh[0][0])
+        }
+        movesSeen = total
+        var newNotices = (l.notices || []).filter(function(n) { return noticesSeen.indexOf(n) < 0 })
+        if (newNotices.length) notice.show(newNotices[0], "Set up your apps", "")
+        noticesSeen = l.notices || []
+    }
+    Rectangle {
+        id: notice
+        parent: shell
+        z: 50
+        property string action: ""
+        property string app: ""
+        property alias text: noticeText.text
+        function show(words, act, who) { text = words; action = act; app = who; visible = true; noticeTimer.restart() }
+        visible: false
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 24
+        width: Math.min(parent.width - 48, 760); height: Math.max(52, noticeText.implicitHeight + 24)
+        radius: Theme.clean ? 14 : 0
+        color: Theme.clean ? "#2a2d35" : "#0e1218"
+        border.color: Theme.clean ? Theme.edgeHi : Theme.accent
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: text
+        Text {
+            id: noticeText
+            anchors.left: parent.left; anchors.leftMargin: 18
+            anchors.right: noticeButton.left; anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            wrapMode: Text.WordWrap
+            color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
+        }
+        HudButton {
+            id: noticeButton
+            anchors.right: noticeClose.left; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+            text: notice.action
+            onClicked: {
+                if (notice.action === "Undo") {
+                    var skip = (win.settings.mic_auto_skip || []).slice()
+                    var key = notice.app.toLowerCase()
+                    if (skip.indexOf(key) < 0) skip.push(key)
+                    mixer.choose_setting("mic_auto_skip", JSON.stringify(skip))
+                } else win.act("apps")
+                notice.visible = false
+            }
+        }
+        HudButton { id: noticeClose; text: "×"; width: 32; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; onClicked: notice.visible = false; Accessible.name: "Close the notice" }
+        Timer { id: noticeTimer; interval: 30000; onTriggered: notice.visible = false }
+    }
     // what Help and Settings ask for (0.15.0-beta.19: they were all in the Help menu)
     function act(what) {
         if (what === "apps") appSetup.start()
@@ -461,6 +535,32 @@ ApplicationWindow {
         else if (what === "uninstall") { win.raiseWindow(); uninstallDialog.start() }
     }
     function raiseWindow() { win.show(); win.raise(); win.requestActivate() }
+    // A VST3 plugin that was on a channel: Sluice no longer loads them (0.15.0-beta.13), and the Python window said so once.
+    // The Rust window says so once too (0.15.0-beta.21): which plugin, on which channel, and what to do instead.
+    readonly property var retiredPlugins: {
+        var out = []
+        for (var i = 0; i < channels.length; i++)
+            for (var j = 0; j < (channels[i].effects || []).length; j++) {
+                var e = channels[i].effects[j]
+                if (e.kind === "vst3" || e.type === "plugin" || e.type === "vst3")
+                    out.push(channels[i].label + ": " + (e.plugin_name || e.name || String(e.path || "a plugin").split("/").pop()))
+            }
+        return out
+    }
+    Timer {
+        interval: 2500; running: !mixer.demo && mixer.snapshot === ""
+        onTriggered: {
+            var told = win.settings.plugins_noticed || []
+            var fresh = win.retiredPlugins.filter(function(p) { return told.indexOf(p) < 0 })
+            if (!fresh.length) return
+            textDialog.title = "A plugin was taken off"
+            textDialog.notes = "Sluice no longer loads VST3 plugins (since 0.15.0-beta.13): its own effects run without them, and a plugin that crashed took your audio with it.\n\n" +
+                fresh.map(function(p) { return "- " + p }).join("\n") +
+                "\n\nTheir settings stay in your settings file. To use a plugin with Sluice, run it in a plugin host such as Carla and put that program on a channel."
+            textDialog.open()
+            mixer.choose_setting("plugins_noticed", JSON.stringify(told.concat(fresh)))
+        }
+    }
     // Settings › When I minimize the window: Hide it in the tray (saved since the Python window, but the Rust window did
     // not do it until 0.15.0-beta.19)
     onVisibilityChanged: function(v) {
@@ -636,6 +736,7 @@ ApplicationWindow {
             var l = JSON.parse(text)
             win.engineLive = l
             win.keepDevices(l)
+            win.noticeLive(l)
             var out = {}
             for (var i = 0; i < win.channels.length; i++) {
                 var c = win.channels[i], pair = l.channels[c.id] || [-90, -90]
@@ -672,6 +773,7 @@ ApplicationWindow {
             else if (v.indexOf("settings") === 0) { settingsWindow.section = Math.max(0, ["settings", "settings-desktop", "settings-updates", "settings-yours"].indexOf(v)); settingsWindow.show() }
             else if (v === "onair") onAirPanel.open()
             else if (v === "help") helpPanel.open()
+            else if (v === "notice") notice.show("Discord now uses Sluice: Mic, so it gets your effects and your mute.", "Undo", "Discord")
             else if (v === "inputs" && mic) dialogs.openInputs(mic)
             else if (v === "apps") dialogs.openApps(win.channels.find(function(c) { return c.id === "music" }) || win.channels[1])
             else if (v === "add") dialogs.openAdd()

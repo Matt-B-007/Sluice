@@ -74,6 +74,11 @@ ApplicationWindow {
     function effectById(id) { return (channel ? (channel.effects || []) : []).find(function(e) { return e.id === id }) || ({ params: {} }) }
     function edit(op, args) { if (mixer) return mixer.edit(op, JSON.stringify(args)); return "" }
     function value(e, spec) { return e.params && e.params[spec[0]] !== undefined ? e.params[spec[0]] : spec[4] }
+    // the choices for this channel (presets.rs), looked at again whenever the channel changes or one is chosen
+    property int psTick: 0
+    readonly property var ps: { psTick; return root.channel && root.mixer ? JSON.parse(root.mixer.presets(root.channel.id) || "{}") : ({}) }
+    // (hearing the original or comparing stops when the window closes: it is never saved)
+    onVisibleChanged: if (!visible && root.channel && root.mixer && ps.preview) { root.mixer.set_preview(root.channel.id, ""); psTick++ }
     function shown(v, spec) {
         if (spec[5] === "choice") return spec[6][Math.round(v)]
         var digits = Math.abs(spec[3] - spec[2]) <= 5 ? 2 : Math.abs(spec[3] - spec[2]) <= 50 ? 1 : 0
@@ -110,6 +115,61 @@ ApplicationWindow {
                         onTriggered: if (root.channel) root.edit("add_effect", [root.channel.id, modelData[0]])
                     }
                 }
+            }
+        }
+        // Room, Voice style and your presets (0.15.0-beta.21, as the Python window had: presets.rs has the values). The
+        // button that matches the effects now is lit; once a value is moved, none is ("changed"), and a choice puts them back.
+        Repeater {
+            model: root.channel && (root.channel.effects || []).length > 0 ? [["room", "Room", "rooms"], ["style", "Voice style", "styles"]] : []
+            RowLayout {
+                id: choiceRow
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: 6
+                Text { text: Theme.cased(modelData[1]); color: Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(11); Layout.preferredWidth: 84 }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Repeater {
+                        model: root.ps[choiceRow.modelData[2]] || []
+                        HudButton {
+                            required property var modelData
+                            height: 28
+                            text: modelData[0]
+                            checked: root.ps[choiceRow.modelData[0]] === modelData[0]
+                            tone: Theme.listen
+                            onClicked: { root.mixer.apply_preset(root.channel.id, choiceRow.modelData[0], modelData[0]); root.psTick++ }
+                            Accessible.description: modelData[1]
+                        }
+                    }
+                    Text {
+                        visible: root.ps[choiceRow.modelData[0]] === ""
+                        height: 28; verticalAlignment: Text.AlignVCenter
+                        text: "(changed)"; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
+                    }
+                }
+            }
+        }
+        Flow {
+            visible: root.channel !== null && (root.channel.effects || []).length > 0
+            Layout.fillWidth: true
+            spacing: 8
+            SluiceCombo {
+                id: mine
+                width: 190
+                model: ["My presets…"].concat(root.ps.mine || [])
+                onActivated: function(i) {
+                    if (i > 0) { root.mixer.apply_preset(root.channel.id, "mine", model[i]); root.psTick++ }
+                    currentIndex = 0
+                }
+                Accessible.name: "My presets"
+            }
+            HudButton { text: "Save as my preset…"; height: 32; onClicked: { presetName.text = ""; saveDialog.open() } }
+            SluiceSwitch {
+                text: "Hear my original microphone"
+                checked: root.ps.preview === "original"
+                onToggled: { root.mixer.set_preview(root.channel.id, checked ? "original" : ""); root.psTick++ }
+                Accessible.description: "Turns the whole chain off for a moment so you can compare; it is not saved"
             }
         }
         Text {
@@ -165,9 +225,16 @@ ApplicationWindow {
                     Flow {
                         width: parent.width
                         spacing: 8
-                        visible: ["noise_gate", "echo_reducer", "compressor"].indexOf(fx.type) >= 0
+                        visible: ["noise_gate", "echo_reducer", "noise_reducer", "compressor"].indexOf(fx.type) >= 0
                         HudButton { visible: fx.type === "noise_gate"; text: "Measure my room…"; tone: Theme.listen; onClicked: measureDialog.begin("room", root.channel) }
                         HudButton { visible: fx.type === "echo_reducer"; text: "Measure my room's echo…"; tone: Theme.listen; onClicked: measureDialog.begin("echo", root.channel) }
+                        // Compare: both reducers off for a moment and back, to hear what they do (not saved)
+                        SluiceCheck {
+                            visible: fx.type === "echo_reducer" || fx.type === "noise_reducer"
+                            text: "Compare (both reducers off)"
+                            checked: root.ps.preview === "compare"
+                            onToggled: { root.mixer.set_preview(root.channel.id, checked ? "compare" : ""); root.psTick++ }
+                        }
                         HudButton { visible: fx.type === "noise_gate" || fx.type === "compressor"; text: "Check my voice level…"; onClicked: measureDialog.begin("voice", root.channel) }
                     }
                     Repeater {
@@ -194,6 +261,19 @@ ApplicationWindow {
                 }
             }
         }
+    }
+    SluiceDialog {
+        id: saveDialog
+        parent: picture
+        title: "Save as my preset"
+        Text { width: saveDialog.availableWidth; wrapMode: Text.WordWrap; text: "Keeps every effect on this channel as it is now, the gate threshold and the Gain too."; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
+        TextField { id: presetName; width: saveDialog.availableWidth; placeholderText: "Name (Late night, Podcast…)"; onAccepted: saveButton.clicked() }
+        Text { id: savedNote; visible: text !== ""; width: saveDialog.availableWidth; wrapMode: Text.WordWrap; color: Theme.text2; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
+        buttons: [
+            HudButton { text: "Delete it"; visible: (root.ps.mine || []).indexOf(presetName.text.trim()) >= 0; tone: Theme.mute; onClicked: { root.mixer.delete_preset(presetName.text.trim()); root.psTick++; saveDialog.close() } },
+            HudButton { text: "Cancel"; onClicked: saveDialog.close() },
+            HudButton { id: saveButton; text: "Save"; tone: Theme.listen; enabled: presetName.text.trim().length > 0; onClicked: { savedNote.text = root.mixer.save_preset(root.channel.id, presetName.text); root.psTick++; if (savedNote.text.indexOf("Kept") === 0) saveDialog.close() } }
+        ]
     }
     MeasureDialog { id: measureDialog; parent: picture; mixer: root.mixer; effects: root.channel ? (root.channel.effects || []) : [] }
 }

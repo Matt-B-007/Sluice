@@ -126,36 +126,97 @@ Item {
     SluiceDialog {
         id: appsDialog
         title: root.channel ? root.channel.label + ": apps" : "Apps"
-        dialogWidth: 480
+        dialogWidth: 520
+        property var installed: []
+        property var picked: []
+        onVisibleChanged: if (visible && root.mixer) {
+            installed = root.mixer.demo ? [
+                { name: "Baldur's Gate 3", key: "steam:1086940", kind: "game" }, { name: "Counter-Strike 2", key: "steam:730", kind: "game" },
+                { name: "Discord", key: "discord", kind: "app" }, { name: "Firefox Web Browser", key: "firefox", kind: "app" },
+                { name: "OBS Studio", key: "obs", kind: "app" }, { name: "Spotify", key: "spotify", kind: "app" },
+                { name: "VLC media player", key: "vlc", kind: "app" }] : JSON.parse(root.mixer.installed_apps(true) || "[]")
+            picked = []
+        }
+        function toggle(key) { var p = picked.slice(), i = p.indexOf(key); if (i >= 0) p.splice(i, 1); else p.push(key); picked = p }
+        // what can be added: playing now first, then everything installed; not what this channel has; the search and
+        // Games only applied
+        readonly property var shown: {
+            var have = root.channel ? (root.channel.apps || []) : [], q = appField.text.trim().toLowerCase(), out = [], keys = {}
+            var playing = root.apps.map(function(a) { return { key: a[0], name: a[1], kind: "app", playing: true } })
+            var all = playing.concat(installed)
+            for (var i = 0; i < all.length; i++) {
+                var a = all[i]
+                if (keys[a.key] || have.indexOf(a.key) >= 0) continue
+                if (gamesOnly.checked && a.kind !== "game") continue
+                if (q && a.name.toLowerCase().indexOf(q) < 0 && a.key.indexOf(q) < 0) continue
+                keys[a.key] = true
+                out.push(a)
+            }
+            return out
+        }
+        function label(key) { var e = installed.find(function(x) { return x.key === key }); return e ? e.name : key }
         Text { text: "Apps on this channel play into it wherever they start. An app belongs to one channel; the rest play on Desktop."; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); wrapMode: Text.WordWrap; width: parent.width }
         Repeater {
             model: root.channel ? (root.channel.apps || []) : []
             Item {
                 required property string modelData
                 width: appsDialog.availableWidth; height: Math.max(32, appName.implicitHeight)
-                Text { id: appName; text: modelData; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(13); wrapMode: Text.Wrap; anchors.left: parent.left; anchors.right: removeApp.left; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter }
+                Text { id: appName; text: appsDialog.label(modelData); color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(13); wrapMode: Text.Wrap; anchors.left: parent.left; anchors.right: removeApp.left; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter }
                 HudButton { id: removeApp; text: "Remove"; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; onClicked: root.edit("assign_app", [modelData, ""]) }
             }
         }
-        Text { text: "Playing now"; color: Theme.text2; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); visible: root.apps.length > 0 }
-        Flow {
-            width: parent.width
-            spacing: 6
-            Repeater {
-                model: root.apps
-                HudButton {
-                    required property var modelData
-                    width: Math.min(implicitWidth, appsDialog.availableWidth)
-                    visible: root.channel && (root.channel.apps || []).indexOf(modelData[0]) < 0
-                    text: "+ " + modelData[1]
-                    onClicked: root.edit("assign_app", [modelData[0], root.channel.id])
-                }
+        // App or game (0.15.0-beta.21, as the Python window had): one list to search, with the apps playing now, everything
+        // installed and your Steam games; tick several and add them at once, or add a program by the name you type
+        TextField {
+            id: appField
+            width: appsDialog.availableWidth
+            placeholderText: "Search apps and games, or type a program's name"
+            Accessible.name: "Search apps and games"
+            onTextChanged: appsDialog.picked = []
+            onAccepted: if (appsDialog.shown.length === 1) appsDialog.toggle(appsDialog.shown[0].key)
+        }
+        SluiceCheck { id: gamesOnly; width: appsDialog.availableWidth; text: "Games only" }
+        ListView {
+            id: appList
+            width: appsDialog.availableWidth
+            height: Math.min(contentHeight, Math.max(140, root.height - 420))
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: appsDialog.shown
+            ScrollIndicator.vertical: ScrollIndicator {}
+            delegate: SluiceCheck {
+                required property var modelData
+                width: appList.width - 8
+                text: modelData.name + (modelData.playing ? "  ·  playing now" : modelData.kind === "game" ? "  ·  game" : "")
+                checked: appsDialog.picked.indexOf(modelData.key) >= 0
+                onToggled: appsDialog.toggle(modelData.key)
             }
         }
-        Row {
+        Text {
+            visible: appsDialog.shown.length === 0
+            width: appsDialog.availableWidth; wrapMode: Text.WordWrap
+            text: appField.text.trim() ? "Nothing installed is called that." : "Nothing to add."
+            color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
+        }
+        Flow {
+            width: appsDialog.availableWidth
             spacing: 8
-            TextField { id: appField; width: appsDialog.availableWidth - addApp.width - 8; placeholderText: "Or type a program's name (chrome, discord…)"; Accessible.name: "Program name"; onAccepted: addApp.clicked() }
-            HudButton { id: addApp; text: "Add"; tone: Theme.listen; enabled: appField.text.trim().length > 0; onClicked: { root.edit("assign_app", [appField.text, root.channel.id]); appField.text = "" } }
+            HudButton {
+                visible: appsDialog.picked.length > 0
+                tone: Theme.listen
+                text: "Add " + (appsDialog.picked.length === 1 ? "it" : appsDialog.picked.length + " of them") + " to " + (root.channel ? root.channel.label : "")
+                onClicked: {
+                    for (var i = 0; i < appsDialog.picked.length; i++) root.edit("assign_app", [appsDialog.picked[i], root.channel.id])
+                    appsDialog.picked = []; appField.text = ""
+                }
+            }
+            HudButton {
+                readonly property string typed: appField.text.trim()
+                visible: typed.length > 0 && !appsDialog.shown.some(function(a) { return a.name.toLowerCase() === typed.toLowerCase() || a.key === typed.toLowerCase() })
+                width: Math.min(implicitWidth, appsDialog.availableWidth)
+                text: "Add “" + typed + "” by name"
+                onClicked: { root.edit("assign_app", [typed, root.channel.id]); appField.text = "" }
+            }
         }
         buttons: [HudButton { text: "Done"; onClicked: appsDialog.close() }]
     }

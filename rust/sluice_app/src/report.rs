@@ -47,7 +47,7 @@ fn tail(path: &std::path::Path, lines: usize) -> String {
 }
 
 /// The whole report, cleaned.
-pub fn build(settings: &Value, live: &Live, qt_version: &str) -> String {
+pub fn build(settings: &Value, live: &Live, qt_version: &str, obs: Option<&Value>) -> String {
     let mut out = String::new();
     out.push_str(&format!(
         "Sluice bug report, {} UTC\n\n",
@@ -81,16 +81,36 @@ pub fn build(settings: &Value, live: &Live, qt_version: &str) -> String {
         .filter(|l| l.contains("version") || l.contains("core.name"))
         .take(4)
         .collect();
+    // (0.15.0-beta.21: WirePlumber's version, not only its name; of pactl's lines only those that matter)
+    let wp = run("wireplumber", &["--version"]);
+    let wp_line = wp
+        .lines()
+        .find(|l| l.contains("Linked with"))
+        .or_else(|| wp.lines().find(|l| l.contains("libwireplumber")))
+        .or_else(|| wp.lines().next())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let pactl = run("pactl", &["info"]);
+    let pactl_kept: Vec<&str> = pactl
+        .lines()
+        .filter(|l| {
+            [
+                "Server Name",
+                "Default Sink",
+                "Default Source",
+                "Default Sample Specification",
+            ]
+            .iter()
+            .any(|k| l.starts_with(k))
+        })
+        .collect();
     out.push_str(&section(
         "Audio",
         &format!(
-            "{}\nWirePlumber: {}\n{}",
+            "{}\nWirePlumber: {wp_line}\n{}",
             pw_version.join("\n"),
-            run("wireplumber", &["--version"])
-                .lines()
-                .next()
-                .unwrap_or(""),
-            run("pactl", &["info"])
+            pactl_kept.join("\n")
         ),
     ));
     out.push_str(&section(
@@ -131,8 +151,9 @@ pub fn build(settings: &Value, live: &Live, qt_version: &str) -> String {
             })
             .collect();
         channels.push_str(&format!(
-            "{}: {} device(s), {} app(s), own device {}, effects: {}\n",
+            "{}: {}; {} device(s), {} app(s), own device {}, effects: {}\n",
             c["id"].as_str().unwrap_or("?"),
+            levels_and_mutes(c),
             c["devices"].as_array().map(|a| a.len()).unwrap_or(0),
             c["apps"].as_array().map(|a| a.len()).unwrap_or(0),
             c["separate_output"].as_bool().unwrap_or(false),
@@ -154,8 +175,38 @@ pub fn build(settings: &Value, live: &Live, qt_version: &str) -> String {
             channels
         ),
     ));
+    let mixes: Vec<String> = settings
+        .get("mixes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|m| {
+            format!(
+                "{} to {}{}",
+                m["id"].as_str().unwrap_or("?"),
+                m["device"]
+                    .as_str()
+                    .filter(|d| !d.is_empty())
+                    .unwrap_or("the default output"),
+                if m["muted"].as_bool().unwrap_or(false) {
+                    " (muted)"
+                } else {
+                    ""
+                }
+            )
+        })
+        .collect();
+    if !mixes.is_empty() {
+        out.push_str(&section("Mixes", &mixes.join("\n")));
+    }
+    // every app's stream, where Sluice asked PipeWire to send it and where it really goes (0.15.0-beta.21: a stream that
+    // went nowhere, as Chrome's did, was not in the report at all)
+    out.push_str(&section("Apps playing", &streams(&run("pw-dump", &[]))));
+    if let Some(o) = obs {
+        out.push_str(&section("OBS", &obs_text(o)));
+    }
     out.push_str(&section(
-        "Sluice's devices and links",
+        "Sluice's devices and links (each link once: what plays into what)",
         &sluice_links(&run("pw-link", &["-l"])),
     ));
     out.push_str(&section(
@@ -171,27 +222,161 @@ pub fn build(settings: &Value, live: &Live, qt_version: &str) -> String {
     sluice_dsp::service::redact::anonymize(&out, &home, &user, &host)
 }
 
-/// Only the links to and from Sluice (the rest of the audio graph is the person's own business).
+/// A channel's levels and mutes: "Listen 80%, Broadcast 100% (muted)".
+fn levels_and_mutes(c: &Value) -> String {
+    let mut parts = vec![];
+    for (id, name) in [("monitor", "Listen"), ("stream", "Broadcast")] {
+        let db = c["levels"][id].as_f64().unwrap_or(0.0);
+        let pct = if db <= -60.0 {
+            0.0
+        } else {
+            100.0 * 10f64.powf(db / 60.0)
+        };
+        let muted = c["mutes"][id].as_bool().unwrap_or(false);
+        parts.push(format!(
+            "{name} {pct:.0}% ({db:+.1} dB){}",
+            if muted { " muted" } else { "" }
+        ));
+    }
+    parts.join(", ")
+}
+
+/// The app streams in `pw-dump`'s output: each one's name, number and state, the target Sluice set for it in PipeWire's
+/// `default` metadata, and the nodes it is linked to.
+fn streams(dump: &str) -> String {
+    let Ok(Value::Array(objects)) = serde_json::from_str::<Value>(dump) else {
+        return "(pw-dump gave nothing)".into();
+    };
+    let name_of = |id: u64| -> String {
+        objects
+            .iter()
+            .find(|o| o["id"].as_u64() == Some(id))
+            .and_then(|o| o["info"]["props"]["node.name"].as_str())
+            .unwrap_or("?")
+            .to_string()
+    };
+    let mut targets = std::collections::HashMap::new();
+    for o in &objects {
+        if o["type"].as_str() == Some("PipeWire:Interface:Metadata")
+            && o["props"]["metadata.name"].as_str() == Some("default")
+        {
+            for m in o["metadata"].as_array().into_iter().flatten() {
+                if m["key"].as_str() == Some("target.object") {
+                    let value = match &m["value"] {
+                        Value::String(t) => t.clone(),
+                        other => other.to_string(),
+                    };
+                    targets.insert(m["subject"].as_u64().unwrap_or(0), value);
+                }
+            }
+        }
+    }
+    let mut out = vec![];
+    for o in &objects {
+        let props = &o["info"]["props"];
+        if props["media.class"].as_str() != Some("Stream/Output/Audio") {
+            continue;
+        }
+        let id = o["id"].as_u64().unwrap_or(0);
+        let links: Vec<String> = objects
+            .iter()
+            .filter(|l| {
+                l["type"].as_str() == Some("PipeWire:Interface:Link")
+                    && l["info"]["output-node-id"].as_u64() == Some(id)
+            })
+            .map(|l| name_of(l["info"]["input-node-id"].as_u64().unwrap_or(0)))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        out.push(format!(
+            "{} (stream {id}, {}): Sluice asked for {}; plays into {}",
+            props["application.name"]
+                .as_str()
+                .or(props["node.name"].as_str())
+                .unwrap_or("?"),
+            o["info"]["state"].as_str().unwrap_or("?"),
+            targets.get(&id).map(String::as_str).unwrap_or("nothing"),
+            if links.is_empty() {
+                "NOTHING (silent)".to_string()
+            } else {
+                links.join(", ")
+            }
+        ));
+    }
+    if out.is_empty() {
+        "(no app is playing)".into()
+    } else {
+        out.join("\n")
+    }
+}
+
+/// OBS as Sluice sees it (never the password: Sluice does not keep it).
+fn obs_text(o: &Value) -> String {
+    let sources: Vec<String> = o["sources"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|s| {
+            format!(
+                "{} ({}{}){}",
+                s["name"].as_str().unwrap_or("?"),
+                s["kind"].as_str().unwrap_or("?"),
+                s["device"]
+                    .as_str()
+                    .filter(|d| !d.is_empty())
+                    .map(|d| format!(", {d}"))
+                    .unwrap_or_default(),
+                if s["muted"].as_bool().unwrap_or(false) {
+                    " muted"
+                } else {
+                    ""
+                }
+            )
+        })
+        .collect();
+    format!(
+        "{} {}{}{}\nsources: {}",
+        o["status"].as_str().unwrap_or("?"),
+        o["version"].as_str().unwrap_or(""),
+        if o["streaming"].as_bool().unwrap_or(false) {
+            ", streaming"
+        } else {
+            ""
+        },
+        if o["recording"].as_bool().unwrap_or(false) {
+            ", recording"
+        } else {
+            ""
+        },
+        if sources.is_empty() {
+            "none".into()
+        } else {
+            sources.join("; ")
+        }
+    )
+}
+
+/// Only the links to and from Sluice (the rest of the audio graph is the person's own business), each once: under the
+/// port that plays (0.15.0-beta.21: each link was listed twice, from both ends).
 fn sluice_links(text: &str) -> String {
-    // a port of something else linked to Sluice keeps its name above the link (0.15.0-beta.19: the name was left out, so
-    // "|<- sluice:out_monitor_L" stood under nothing and the report did not say it was your headphones)
+    // (a port of something else that plays into Sluice keeps its name above the link, 0.15.0-beta.19; only the "|->" lines,
+    // so each link is there once and a port with nothing playing from it is left out)
     let mut out = Vec::new();
-    let mut keep = false;
     let mut header: Option<&str> = None;
+    let mut header_shown = false;
     for line in text.lines() {
         if !line.starts_with(' ') {
-            keep = line.contains("sluice");
             header = Some(line);
-            if keep {
+            header_shown = false;
+        } else if line.trim_start().starts_with("|->") {
+            let h = header.unwrap_or("");
+            if h.contains("sluice") || line.contains("sluice") {
+                if !header_shown {
+                    out.push(h.to_string());
+                    header_shown = true;
+                }
                 out.push(line.to_string());
             }
-        } else if keep {
-            out.push(line.to_string());
-        } else if line.contains("sluice") {
-            if let Some(h) = header.take() {
-                out.push(h.to_string());
-            }
-            out.push(line.to_string());
         }
     }
     out.join("\n")
@@ -230,9 +415,49 @@ mod tests {
     }
 
     #[test]
+    fn each_link_is_listed_once() {
+        let text = "sluice:out_monitor_L\n  |-> alsa:playback_FL\nalsa:playback_FL\n  |<- sluice:out_monitor_L\n";
+        let kept = sluice_links(text);
+        assert_eq!(kept, "sluice:out_monitor_L\n  |-> alsa:playback_FL");
+    }
+
+    #[test]
+    fn a_stream_that_plays_into_nothing_is_in_the_report() {
+        let dump = r#"[
+          {"id": 50, "type": "PipeWire:Interface:Node", "info": {"state": "running", "props": {"media.class": "Audio/Sink", "node.name": "sluice_ch_browser"}}},
+          {"id": 70, "type": "PipeWire:Interface:Node", "info": {"state": "running", "props": {"media.class": "Stream/Output/Audio", "application.name": "Google Chrome", "node.name": "Chrome"}}},
+          {"id": 71, "type": "PipeWire:Interface:Node", "info": {"state": "running", "props": {"media.class": "Stream/Output/Audio", "application.name": "Spotify"}}},
+          {"id": 90, "type": "PipeWire:Interface:Link", "info": {"output-node-id": 71, "input-node-id": 50}},
+          {"id": 91, "type": "PipeWire:Interface:Link", "info": {"output-node-id": 71, "input-node-id": 50}},
+          {"id": 30, "type": "PipeWire:Interface:Metadata", "props": {"metadata.name": "default"},
+           "metadata": [{"subject": 70, "key": "target.object", "type": "Spa:Id", "value": "sluice_ch_browser"}]}
+        ]"#;
+        let text = streams(dump);
+        assert!(text.contains("Google Chrome (stream 70, running): Sluice asked for sluice_ch_browser; plays into NOTHING (silent)"), "{text}");
+        assert!(text.contains("Spotify (stream 71, running): Sluice asked for nothing; plays into sluice_ch_browser"), "{text}");
+        assert_eq!(streams("[]"), "(no app is playing)");
+        assert_eq!(streams("not json"), "(pw-dump gave nothing)");
+    }
+
+    #[test]
+    fn levels_mutes_and_obs_are_in_words() {
+        let c = serde_json::json!({"levels": {"monitor": -60.0, "stream": 0.0}, "mutes": {"monitor": true}});
+        assert_eq!(
+            levels_and_mutes(&c),
+            "Listen 0% (-60.0 dB) muted, Broadcast 100% (+0.0 dB)"
+        );
+        let o = serde_json::json!({"status": "connected", "version": "33.0.3", "streaming": true, "recording": false,
+            "sources": [{"name": "Mic", "kind": "pulse_input_capture", "device": "sluice_stream_mic", "muted": false}]});
+        assert_eq!(
+            obs_text(&o),
+            "connected 33.0.3, streaming\nsources: Mic (pulse_input_capture, sluice_stream_mic)"
+        );
+    }
+
+    #[test]
     fn the_report_is_cleaned_of_your_name_and_home() {
         let settings: Value = serde_json::from_str(include_str!("demo.json")).unwrap();
-        let report = build(&settings, &Live::default(), "6.4.2");
+        let report = build(&settings, &Live::default(), "6.4.2", None);
         let home = std::env::var("HOME").unwrap_or_default();
         if home.len() > 1 {
             assert!(!report.contains(&home), "the home folder is in the report");

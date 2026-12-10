@@ -21,11 +21,22 @@ Window {
         var ids = channels.map(function(c) { return c.id })
         if (ids.length !== channelIds.length || ids.some(function(x, i) { return x !== channelIds[i] })) channelIds = ids
     }
-    Component.onCompleted: channelsChanged()
+
     readonly property string mixId: spec.mix || "stream"
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     color: "transparent"
-    visible: true
+    // KDE Plasma under Wayland: a real desktop widget through KDE's layer-shell, which places itself and stays on top
+    // (0.15.0-beta.21, as the Python window had). It must be made one before it is first shown, so it shows itself after.
+    objectName: "sluice-widget-" + index + "-" + (spec.kind || "") + "-" + (spec.channel || "") + "-" + (spec.mix || "")
+    property bool layered: false
+    property real px: x
+    property real py: y
+    visible: false
+    Component.onCompleted: {
+        channelsChanged()   // (the channels' ids, once at the start)
+        if (mixer && mixer.snapshot === "") layered = mixer.layer_attach(objectName, Math.round(x), Math.round(y))
+        visible = true
+    }
     title: "Sluice widget"
     x: spec.x !== null && spec.x !== undefined ? spec.x : Screen.width - width - 40
     y: spec.y !== null && spec.y !== undefined ? spec.y : 80 + index * 40
@@ -42,11 +53,26 @@ Window {
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onPressed: function(e) { if (e.button === Qt.LeftButton) root.startSystemMove() }
+        property point grab
+        property point from
+        onPressed: function(e) {
+            if (e.button !== Qt.LeftButton) return
+            if (!root.layered) { root.startSystemMove(); return }
+            // a layer-shell widget is moved by its margins (the desktop cannot move it)
+            var g = mapToGlobal(e.x, e.y)
+            grab = Qt.point(g.x, g.y); from = Qt.point(root.px, root.py)
+        }
+        onPositionChanged: function(e) {
+            if (!root.layered || !pressed) return
+            var g = mapToGlobal(e.x, e.y)
+            root.px = Math.max(0, from.x + g.x - grab.x); root.py = Math.max(0, from.y + g.y - grab.y)
+            root.mixer.layer_place(root.objectName, Math.round(root.px), Math.round(root.py))
+        }
+        onReleased: if (root.layered) root.edit("move_widget", [root.index, root.px, root.py])
         onClicked: function(e) { if (e.button === Qt.RightButton) root.edit("remove_widget", [root.index]) }
     }
-    onXChanged: saveTimer.restart()
-    onYChanged: saveTimer.restart()
+    onXChanged: if (!layered) saveTimer.restart()
+    onYChanged: if (!layered) saveTimer.restart()
     Timer { id: saveTimer; interval: 600; onTriggered: root.edit("move_widget", [root.index, root.x, root.y]) }
 
     Item {

@@ -4,12 +4,19 @@
 #include <QApplication>
 #include <QFile>
 #include <QIcon>
+#include <QMargins>
 #include <QMouseEvent>
+#include <QScreen>
+#include <QWindow>
+#include <dlfcn.h>
+#include <map>
+#include <string>
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSize>
 #include <QTimer>
+#include <algorithm>
 #include <cstdio>
 #include <functional>
 
@@ -118,4 +125,134 @@ extern "C" void sluice_test_drag(void *app, const char *name)
             QCoreApplication::exit(after > before + 1.0 ? 0 : 1);
         });
     });
+}
+
+// KDE's layer-shell for desktop widgets (0.15.0-beta.21; desktop_place.py in the Python window). Wayland does not let an
+// ordinary window place itself, and "keep on top" is only a request there. KDE's own panels and widgets use the
+// layer-shell protocol: a widget window on the top layer, anchored to the top left of its screen, with margins that say
+// where it is. KDE's LayerShellQt library has no C binding, so its functions are looked up by their exported C++ names,
+// only on KDE under Wayland and only if every function needed is there; otherwise widgets are ordinary windows.
+namespace {
+struct LayerShell {
+    bool tried = false;
+    std::string reason = "not looked for yet";
+    void *(*get)(QWindow *) = nullptr;
+    void (*setLayer)(void *, int) = nullptr;
+    void (*setAnchors)(void *, int) = nullptr;
+    void (*setMargins)(void *, const QMargins &) = nullptr;
+    void (*setKeyboardInteractivity)(void *, int) = nullptr;
+    void (*setExclusiveZone)(void *, int) = nullptr;
+    void (*setWantsToBeOnActiveScreen)(void *, bool) = nullptr;
+    void (*setActivateOnShow)(void *, bool) = nullptr;
+    std::map<std::string, void *> attached;  // the widget window's objectName -> its LayerShellQt::Window
+
+    bool ready()
+    {
+        if (tried) {
+            return get != nullptr;
+        }
+        tried = true;
+        const QByteArray desktop = qgetenv("XDG_CURRENT_DESKTOP").toUpper() + ":" + qgetenv("XDG_SESSION_DESKTOP").toUpper();
+        if (QGuiApplication::platformName() != QStringLiteral("wayland") || !desktop.contains("KDE")) {
+            reason = "not KDE Plasma under Wayland";
+            return false;
+        }
+        void *lib = nullptr;
+        for (const char *name : {"libLayerShellQtInterface.so.6", "libLayerShellQtInterface.so.5", "libLayerShellQtInterface.so"}) {
+            if ((lib = dlopen(name, RTLD_NOW | RTLD_LOCAL))) {
+                break;
+            }
+        }
+        if (!lib) {
+            reason = "KDE's layer-shell library (LayerShellQt) is not installed";
+            return false;
+        }
+        auto need = [&](const char *symbol) { return dlsym(lib, symbol); };
+        get = reinterpret_cast<void *(*)(QWindow *)>(need("_ZN12LayerShellQt6Window3getEP7QWindow"));
+        setLayer = reinterpret_cast<void (*)(void *, int)>(need("_ZN12LayerShellQt6Window8setLayerENS0_5LayerE"));
+        setAnchors = reinterpret_cast<void (*)(void *, int)>(need("_ZN12LayerShellQt6Window10setAnchorsE6QFlagsINS0_6AnchorEE"));
+        setMargins = reinterpret_cast<void (*)(void *, const QMargins &)>(need("_ZN12LayerShellQt6Window10setMarginsERK8QMargins"));
+        setKeyboardInteractivity = reinterpret_cast<void (*)(void *, int)>(need("_ZN12LayerShellQt6Window24setKeyboardInteractivityENS0_21KeyboardInteractivityE"));
+        setExclusiveZone = reinterpret_cast<void (*)(void *, int)>(need("_ZN12LayerShellQt6Window16setExclusiveZoneEi"));
+        setWantsToBeOnActiveScreen = reinterpret_cast<void (*)(void *, bool)>(need("_ZN12LayerShellQt6Window26setWantsToBeOnActiveScreenEb"));
+        setActivateOnShow = reinterpret_cast<void (*)(void *, bool)>(need("_ZN12LayerShellQt6Window17setActivateOnShowEb"));
+        if (!get || !setLayer || !setAnchors || !setMargins) {
+            get = nullptr;
+            reason = "LayerShellQt is missing a function Sluice needs";
+            return false;
+        }
+        reason = "in use";
+        return true;
+    }
+};
+LayerShell shell;
+
+QWindow *window_named(const char *name)
+{
+    const QString wanted = QString::fromUtf8(name);
+    for (QWindow *w : QGuiApplication::allWindows()) {
+        if (w->objectName() == wanted) {
+            return w;
+        }
+    }
+    return nullptr;
+}
+
+QMargins margins_for(QWindow *w, int x, int y)
+{
+    const QPoint origin = w->screen() ? w->screen()->geometry().topLeft() : QPoint();
+    return QMargins(std::max(0, x - origin.x()), std::max(0, y - origin.y()), 0, 0);
+}
+}  // namespace
+
+// Make a widget window that has not been shown yet a top-layer widget at (x, y). 1 if it is one now, 0 if it stays an
+// ordinary window (not KDE under Wayland, no library, or the window was shown already).
+extern "C" int sluice_layer_attach(const char *name, int x, int y)
+{
+    QWindow *w = window_named(name);
+    if (!w || w->handle() || !shell.ready()) {
+        return 0;
+    }
+    void *handle = shell.get(w);
+    if (!handle) {
+        return 0;
+    }
+    shell.setLayer(handle, 2);       // LayerTop
+    shell.setAnchors(handle, 1 | 4); // AnchorTop | AnchorLeft
+    if (shell.setKeyboardInteractivity) {
+        shell.setKeyboardInteractivity(handle, 0);  // never takes the keyboard from your game
+    }
+    if (shell.setExclusiveZone) {
+        shell.setExclusiveZone(handle, -1);  // never pushes panels or windows aside
+    }
+    if (shell.setWantsToBeOnActiveScreen) {
+        shell.setWantsToBeOnActiveScreen(handle, false);  // stays on its own screen
+    }
+    if (shell.setActivateOnShow) {
+        shell.setActivateOnShow(handle, false);
+    }
+    shell.setMargins(handle, margins_for(w, x, y));
+    shell.attached[name] = handle;
+    return 1;
+}
+
+// Move a top-layer widget to (x, y) on its screen. 1 if it moved.
+extern "C" int sluice_layer_place(const char *name, int x, int y)
+{
+    auto found = shell.attached.find(name);
+    QWindow *w = window_named(name);
+    if (found == shell.attached.end() || !w) {
+        return 0;
+    }
+    shell.setMargins(found->second, margins_for(w, x, y));
+    return 1;
+}
+
+// Whether desktop widgets use the layer-shell, and why not, for the bug report.
+extern "C" const char *sluice_layer_status()
+{
+    shell.ready();
+    static std::string line;
+    line = shell.get ? "KDE layer-shell (they place themselves and stay on top)" : "ordinary windows (" + shell.reason + ")";
+    return line.c_str();
 }

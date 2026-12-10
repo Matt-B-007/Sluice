@@ -22,8 +22,11 @@ An open-source virtual audio mixer for Linux (PipeWire). Put your mic, games, mu
 - **Channels** (a new install starts with Mic, Desktop, Browser, Game, Chat, Music and System; add as many more as you like). Each
   channel has a list of **sources**: capture devices (microphones, capture cards) and **apps**. Every app plays on **Desktop**
   until you put it on a channel of its own. A channel's **⋯** menu has *Inputs…* (every microphone and input, and the
-  sound playing on any output device, for example to bring in a second headset) and *Apps…* (the apps playing right now,
-  with a button each, or a program's name typed in); *+ Add a channel* makes a new one.
+  sound playing on any output device, for example to bring in a second headset) and *Apps…*: one list to search, with the
+  apps playing right now, everything installed and your Steam games, a *Games only* filter, and room to tick several at
+  once; a program that is not listed can be added by typing its name. Steam games are found in all your Steam libraries
+  and recognised by their game id, so they work through Proton and before the game has started. *+ Add a channel* makes
+  a new one.
 - **Two mixes**: *Listen* (what you hear, to your headphones) and *Broadcast* (what your audience hears). Every
   channel has its own fader and mute for each, so you can listen to music that never reaches the stream.
   **Link** moves both together. Each channel card has a dial for each mix: Listen is always blue and Broadcast always orange,
@@ -56,19 +59,19 @@ The On Air panel (the On Air button in the top bar, Ctrl+Shift+O, or the tray ic
 ![On Air panel](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.15.0-beta.20
-- **Dragging a dial works again.** Every change remade all the cards, so a dial you were dragging was replaced after its
-  first step. Now only adding, removing or moving a channel remakes them; the same for the effects' sliders and widgets.
-- **The wheel and arrow keys move the number you see by one**: 1%, or 1 dB when the dials show dB (Shift: 0.1 dB).
-- **Long device and app names wrap** instead of running past the dialog; your microphones come first in *Inputs…*.
-- **Dropdowns, checkboxes and buttons in Sluice's look** in Settings, the Headphones output and the controllers.
-- **Lists that hold still**: the Headphones output list, the inputs, the apps playing and OBS's sources were remade many
-  times a second, under the mouse.
-- **The README says what the Rust window does today**, and lists what the Python window had that is not back yet.
+## What's new in 0.15.0-beta.21
+- **Apps that go silent are caught**: two seconds after Sluice moves an app (Chrome when a video starts), it checks the
+  app really plays into its channel, asks again, and links it itself if needed.
+- **Everything the Python window had is back**: the searchable *App or game* list with installed programs and Steam
+  games; the Effects window's *Room* and *Voice style* choices, *My presets*, *Hear my original microphone* and *Compare*;
+  OBS sources' faders, levels and "I hear it", and *Give OBS a channel*; *Undo* for voice apps; a warning when OBS
+  records something twice; KDE's layer-shell for desktop widgets; and a notice for a plugin that was taken off.
+- **Fuller bug reports**: every app playing, where Sluice asked it to go and where it plays, each channel's levels and
+  mutes, WirePlumber's version and OBS; each link listed once.
+- **The microphone's name fits its button**, and devices and apps show by name on the channel cards.
 
-### In beta.19
-- Audio health measures again, with **Delay** a click away; Settings in four sections; Help as a panel; a tray icon in
-  colour, white or dark; dialogs that fit the window.
+### In beta.20
+- Dragging a dial works again; the wheel moves the number you see by one; long names wrap; lists hold still.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 
@@ -81,13 +84,6 @@ and every part of the window is drawn in both looks on every change. Day to day 
 Mic. If you can try one of those, [docs/TESTING.md](docs/TESTING.md) says how. If something does not work, use
 **Help (?) › Report a problem** (or `sluice --report`) and send the file: see *Logs and bug reports* below.
 Settings › Updates › Go back returns to the version before in one click.
-
-**Not back in the Rust window yet** (the Python window, until beta.16, had them; they are on the
-[road to 1.0](docs/ROAD-TO-1.0.md)): the searchable *App or game* list with your installed programs and Steam games (today:
-the apps playing now, or a typed name); the Effects window's *Room* and *Voice style* choices, *My presets*, *Hear my
-original microphone* and *Compare*; OBS sources' levels on the OBS channel (today: their mutes in On Air) and *Give OBS a
-channel*; *Undo* when Sluice switches a voice app to Sluice: Mic; a warning when OBS records something twice; KDE's
-layer-shell for desktop widgets; and a notice for a plugin that was taken off.
 
 ## Install
 
@@ -239,27 +235,31 @@ card per app with numbered steps in that app's own words and a checklist that ti
   channel's own device or Sluice: Broadcast in OBS, Desktop Audio goes back to Sluice: Desktop (you are setting up your
   own sources).
 - **Voice apps use Sluice: Mic.** Discord, Zoom, Teams, Slack, Mumble, TeamSpeak, Steam and browser calls set to your
-  microphone *by name* would skip your effects and Sluice's mute; Sluice switches them to Sluice: Mic. OBS and recording
-  software are never switched.
+  microphone *by name* would skip your effects and Sluice's mute; Sluice switches them to Sluice: Mic and says so, with
+  **Undo** (Sluice then gives the app back its own choice and leaves it alone). OBS and recording software are never
+  switched.
 
 Both work like moving an app's sound: a target in PipeWire's metadata, taken back when Sluice quits.
 
 **OBS with a source per channel** (to set each level in OBS, or record separate tracks): set Desktop Audio and Mic/Auxiliary
 Audio to *Disabled*, then add an *Audio Input Capture* per channel (Sluice: Mic, Sluice: Game for OBS, ...). Don't add
 Sluice: Broadcast as well (that would be twice) or *Sluice: OBS*, the channel OBS's own monitoring plays into: OBS would hear
-itself.
+itself, and Sluice warns about both (at the bottom of the window and in *Set up your apps*).
 
 **Connecting Sluice to OBS.** OBS has a remote control built in (OBS 28 and newer). In OBS, open *Tools › WebSocket Server
 Settings* and turn on **Enable WebSocket server**; leave authentication on. Sluice reads the port and the password from
 OBS's own settings and connects by itself whenever OBS is open (it never saves the password). Connected, the **On Air**
-panel lists every sound source inside OBS with a Mute button and says whether OBS is streaming or recording.
-*Help (?) › Set up your apps › OBS* shows the state of the connection and which Sluice devices OBS records.
+panel lists every sound source inside OBS with its fader (the level on your stream), Mute, its level right now and "I
+hear it" (OBS's Monitor and Output), and says whether OBS is streaming or recording. A media or browser source you add in
+OBS is set to Monitor and Output by itself, once. *Help (?) › Set up your apps › OBS* shows the state of the connection
+and which Sluice devices OBS records.
 
 **Hearing OBS's music and sounds.** Music or sounds you add as a source in OBS (a start page, alerts, a video) go to your
 stream inside OBS; you hear them only if OBS also plays them. In OBS: *Edit › Advanced Audio Properties*, set the source's
 Audio Monitoring to **Monitor and Output**, and leave *File › Settings › Audio › Advanced › Monitoring Device* on Default.
-A channel named OBS with OBS on it lets you set how loud you hear it; mute that channel in Broadcast (OBS has the sound
-already, so your stream would get it twice).
+On the OBS card in *Set up your apps*, **Give OBS a channel** puts that sound on a channel named OBS, muted in Broadcast (OBS
+has it already; in Broadcast your stream could get it twice). Its Listen dial sets how loud you hear it. If the channel
+OBS plays into is in Broadcast, the card says so, with a button that mutes it there.
 
 ## Starting Sluice from the desktop
 
@@ -338,7 +338,7 @@ The choice is a file in `~/.config/autostart/`, which any desktop's start-up set
    press **Measure my room...** once, with your usual background noise on and while you stay quiet: it sets the gate for
    your room and microphone (see *Effects* below).
 3. Play some music. It plays on **Desktop** (every app on no other channel does). On the Music channel choose
-   *⋯ › Apps…* and press the player's button (or type its name). From then on that app always goes to the Music channel,
+   *⋯ › Apps…*, tick the player and add it. From then on that app always goes to the Music channel,
    even after a restart.
 4. Lower **Music** in the *Broadcast* column only (turn **LINK** off first) and your audience hears it quietly
    while you hear it at full volume.
@@ -415,9 +415,11 @@ Drag a widget by its edge to move it; drag or scroll a slider to change a level;
 edges and to each other, and remember where they were on each screen. They follow the window's look, with an outline in your
 accent colour.
 
-**KDE Plasma on Wayland.** Wayland does not let an ordinary window place itself, and "keep on top" is only a request there, so
-on Wayland the desktop decides where a widget goes and whether it stays on top (the Python window used KDE's layer-shell for
-this; it is not back yet). On X11 desktops widgets place themselves and stay on top.
+**KDE Plasma on Wayland.** Wayland does not let an ordinary window place itself, and "keep on top" is only a request there. Sluice uses
+KDE's own layer-shell (the way Plasma's panels and widgets are made) when the `layer-shell-qt` package is installed, which it usually is
+with Plasma 6: then widgets go where you drop them, stay on top and never take the keyboard from your game. Without it they are ordinary
+windows. *Help (?) › Report a problem* says which of the two your widgets use, and why. On X11 desktops widgets place themselves and stay
+on top.
 
 **Moving widgets.** Drag a widget by any part that is not a slider or a button (the pointer shows an open hand). It snaps to the screen's
 edges and to other widgets when you let go.
@@ -665,10 +667,22 @@ voice sounds in an echoing room, not measured. Every value can be changed, and e
 A new install puts this chain on the Mic channel. Settings
 you already have are kept when you update.
 
-**Room, Voice style and presets.** The Python window had *Room* and *Voice style* choices, *My presets*, *Hear my original
-microphone* and *Compare* in the Effects window; they are not back in the Rust window yet. Each effect's sliders are there,
-with a word on what it does. The two reducers are processed together in one pass when they are next to each other (they
-are), which gives the 16 ms of delay.
+**Room and Voice style.** The top of the Effects window has two rows of choices. *Room* is about the space around you and
+only sets the two reducers: **Quiet** (both off, no extra delay), **Normal** (the values above), **Noisy** (echo time
+0.8 s, 12 dB and 18 dB) and **Very noisy** (1.0 s, 15 dB and 22 dB, with some risk of a thin voice). *Voice style* is
+about how you want to sound and only sets the High-pass, EQ, Compressor and Limiter: **Natural** (the starting choice:
+sounds like you, only tidier), **Broadcast** (warm, full and even), **Game chat** (clear and punchy, so teammates hear
+every word over the game) and **Recording** (close to the raw microphone, with room left to edit later). Each effect
+belongs to one row, so the two never fight, and neither sets the gate threshold or the Gain, because those depend on your
+microphone. The choice that matches is lit; once you move any value, none is ("changed"), and a choice puts them back.
+Picking a choice adds any of its effects the channel does not have yet, in the usual order. The voice styles were tuned
+by ear and by listening tests on real speech, not measured, so judge them by ear.
+
+**My presets** keeps your own settings in `presets.json` beside your settings file; a personal preset also keeps the gate
+threshold and Gain. **Hear my original microphone** turns the whole chain off so you can compare with and without; on the
+reducers' cards, **Compare** switches both reducers off and on. Neither is saved, and both end when the Effects window
+closes. The two reducers are processed together in one pass when they are next to each other (they are), which gives the
+16 ms of delay.
 
 **Measure my room.** (When you accept the result, the Noise Reducer on the same channel also starts from the noise it heard.) Select *Noise Gate* in the Effects window and press **Measure my room...**. Leave your usual
 background noise on (the fan, the air conditioner, the TV), stay quiet for 5 seconds, and Sluice listens to the
@@ -697,7 +711,7 @@ on the mix faders' readouts and on each channel's level readout.
 
 Every channel has its own device for recorders: **Sluice: Mic**, **Sluice: Game for OBS** and so on (*Help (?) › Set up
 your apps* lists them). In OBS, set Desktop Audio and Mic/Auxiliary Audio to *Disabled* first. In OBS add one *Audio Input Capture* per channel and pick the matching device, then record them as separate tracks.
-Don't also record Sluice: Broadcast, or those channels are in the recording twice.
+Don't also record Sluice: Broadcast, or those channels are in the recording twice (Sluice warns).
 
 Each one carries only that channel, after its effects, and follows the channel's Broadcast dial and mute (and the whole
 Broadcast's), so muting Broadcast mutes it in OBS too. Sluice: Mic is the exception: it is the default microphone, so voice
@@ -715,7 +729,7 @@ returns to 100%; Enter or a right-click lets you type a level. The ring around t
 
 Sluice no longer loads VST3 plugins (0.15.0-beta.13). Its own effects run in its audio engine without Python; a plugin
 needed Python for every block of sound, and one that crashed took your audio with it. A plugin that was on a channel is
-taken off, and its saved settings stay in Sluice's settings file (going back a version
+taken off, named once when Sluice starts, and its saved settings stay in Sluice's settings file (going back a version
 brings it back). To use plugins with Sluice, run them in a plugin host such as Carla and put that program on a channel.
 
 ## How it works

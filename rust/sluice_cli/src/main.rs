@@ -12,6 +12,8 @@
 #[macro_use]
 #[path = "../../sluice_app/src/log.rs"]
 mod log;
+#[path = "../../sluice_app/src/catalog.rs"]
+mod catalog;
 #[path = "../../sluice_app/src/chain.rs"]
 mod chain;
 #[path = "../../sluice_app/src/control.rs"]
@@ -162,6 +164,7 @@ fn report(path: Option<&str>) -> i32 {
         &settings(),
         &live,
         "(not loaded: written from the command line)",
+        None,
     );
     let saved = match path {
         Some(p) if !p.is_empty() => std::fs::write(p, &text)

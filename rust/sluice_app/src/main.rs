@@ -9,6 +9,7 @@
 #[macro_use]
 mod log;
 mod appsetup;
+mod catalog;
 mod chain;
 mod control;
 mod edit;
@@ -18,6 +19,7 @@ mod measure;
 mod midi;
 mod mixer;
 mod obs;
+mod presets;
 mod report;
 mod update;
 
@@ -114,7 +116,12 @@ fn main() {
     if !args.iter().any(|a| a == "--demo") {
         // an update downloaded last time is put in now, before anything of the old version runs
         if let Ok(root) = update::install_root() {
-            match update::apply_staged(&root) {
+            log::UPDATING.store(true, std::sync::atomic::Ordering::Relaxed);
+            let staged = update::apply_staged(&root);
+            if !matches!(staged, Ok(Some(_))) {
+                log::UPDATING.store(false, std::sync::atomic::Ordering::Relaxed);
+            }
+            match staged {
                 Ok(Some(v)) => {
                     crate::note!("sluice: installed the update to {v}; starting it");
                     let exe = root.join("bin").join("sluice-window");
