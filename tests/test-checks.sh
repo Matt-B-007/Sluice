@@ -51,7 +51,9 @@ test_the_version_is_the_same_everywhere() {
     version="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$ROOT/sluice/__init__.py")"
     grep -q "^version = \"$version\"$" "$ROOT/pyproject.toml" || fail "pyproject.toml has another version"
     grep -q "^## $version$" "$ROOT/CHANGELOG.md" || fail "CHANGELOG.md has no section for $version"
-    cmp -s "$ROOT/CHANGELOG.md" "$ROOT/sluice/data/CHANGELOG.md" || fail "sluice/data/CHANGELOG.md is not CHANGELOG.md"
+    # (0.15.0-beta.24: Sluice carries the newest sections only; tools/check-version.py says which)
+    python3 "$ROOT/tools/check-version.py" >/dev/null 2>&1 || fail "sluice/data/CHANGELOG.md is not the newest sections of CHANGELOG.md"
+    head -1 "$ROOT/sluice/data/CHANGELOG.md" | grep -q "^# Changelog" || fail "sluice/data/CHANGELOG.md has no heading"
 }
 
 test_every_source_file_says_its_licence() {

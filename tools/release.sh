@@ -15,7 +15,7 @@ if [ "${1:-}" = "--set" ]; then
     new="${2:?usage: tools/release.sh --set 0.13.0}"
     new="${new#v}"
     python3 - "$new" <<'EOF'
-import re, sys
+import re, subprocess, sys
 from pathlib import Path
 new = sys.argv[1]
 if not re.match(r"^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$", new):
@@ -30,13 +30,14 @@ if readme.is_file():  # the one "What's new in ..." section near the top takes t
     if f"## What's new in {new}" not in text:
         text = re.sub(r"^## What's new in \S+\n", f"## What's new in {new}\n\n- (say what changed)\n", text, count=1, flags=re.M)
         readme.write_text(text)
-for path in ("CHANGELOG.md", "sluice/data/CHANGELOG.md"):
-    p = Path(path)
-    text = p.read_text()
-    if not re.search(rf"^## {re.escape(new)}$", text, re.M):
-        text = text.replace("# Changelog\n\n", f"# Changelog\n\n## {new}\n- (say what changed)\n\n", 1)
-        p.write_text(text)
-print(f"Version set to {new}. Now write its section at the top of CHANGELOG.md, copy CHANGELOG.md to sluice/data/CHANGELOG.md,")
+p = Path("CHANGELOG.md")
+text = p.read_text()
+if not re.search(rf"^## {re.escape(new)}$", text, re.M):
+    text = text.replace("# Changelog\n\n", f"# Changelog\n\n## {new}\n- (say what changed)\n\n", 1)
+    p.write_text(text)
+# (Sluice carries the newest sections: 0.15.0-beta.24)
+subprocess.run([sys.executable, "tools/check-version.py", "--write-changelog"], check=True)
+print(f"Version set to {new}. Now write its section at the top of CHANGELOG.md, then python3 tools/check-version.py --write-changelog,")
 print("run the tests, commit and push. Then run tools/release.sh to release it.")
 EOF
     exit 0

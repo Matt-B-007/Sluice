@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Helpers for Sluice's script tests (0.15.0-beta.17: the tests of the installer, the uninstaller, the menu entry, the
-# command and the bridge, which were Python tests until the Python window went). tests/run.sh sources this.
+# command, which were Python tests until the Python window went). tests/run.sh sources this.
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export ROOT

@@ -1,5 +1,66 @@
 # Changelog
 
+## 0.15.0-beta.24
+**New looks, tidier menus, and a lighter download** (from a tester's wishes: "the glass design can look more like an
+actual glass design", "make sure all of the UX is looking good, all menus are organized", and "are there things that can
+be removed from this app to make it lighter").
+
+**The looks** (every feature is in all three; nothing was taken out of the window)
+- Glass: the frost is a real blur of the picture, made once and kept (the Glass slider sets how strong), with a rim that
+  shows the picture slightly magnified, a faint cyan and magenta edge, a bright rim and shine, and a shadow. A new
+  background, **Vivid**, is the starting one (Aurora, Midnight, Graphite and your own picture are still there).
+- Console: lit panels with shadows, a faint grid behind them, light from the top, glowing tabs, and lit buttons; the
+  chosen one of a set glows in your accent colour.
+- Clean: panels with a soft gradient and shadow, a lit background, and buttons with depth.
+- Cost, measured with `tools/measure-cpu.sh` against beta.23 on the same computer, without a screen or graphics card:
+  processor time the same in all three looks (Console 7.8% against 7.7% open, Clean 5.2% against 5.0%, Glass 4.7%
+  against 4.9%; hidden about 2% in both); memory 3 MB more (Sluice's own part 51 MB against 48 MB), for the shadows'
+  room around each panel and the lit buttons. Everything new is drawn once, and again only when the window changes size.
+
+**Menus and popups**
+- Every popup has the same frame in the chosen look: its title, a ✕ at the top, **Done** at the bottom.
+- Settings: a search box, and six pages: *Look* (a picture of each look to choose from, the frost for Glass, the
+  background, the accent colour), *Sound* (the delay as buttons, voice apps and OBS, setting up your apps), *Desktop*,
+  *Widgets and controllers*, *Updates*, and *Backup and reset* (until now *Your settings*).
+- **Set up apps** is a button in the top bar, with how many apps need a look. Its window lists your apps on the left,
+  each with a tick or what needs doing, and shows one app's page: its checks first, the steps folded away unless
+  something is missing.
+- Help holds only help (*Get going*, *Something wrong?*, *Sluice*). **Hear my stream** moved to **On Air**, with the
+  mutes and OBS's sound sources.
+- Effects: a compact row per effect (its switch, name and what it is set to), opened for its settings; drag the ⠿ handle
+  to reorder; Move up, Move down, the measuring tools and Remove in a ⋯ menu; a setting with a few choices (the Noise
+  Reducer's Kind) is a row of buttons; **Add an effect** at the bottom.
+- Adding an effect puts it where it usually runs and leaves the others where you put them. Until now it put the whole
+  chain back in the usual order, undoing any effect you had moved.
+- A channel's apps: a search, filters (All, Playing now, Games, Installed), sections (on this channel, playing now,
+  games, everything else) with a letter picture each, and one button: **Add**, or **Move here** when the app plays on
+  another channel. Steam's numbers are never shown: a game playing now shows its name, and one Sluice has no name for is
+  "A Steam game".
+
+**Lighter**
+- The fonts are cut down to the characters Sluice shows, and the weights nobody used are gone (3 MB to 0.5 MB).
+- The icons left from the Python window are gone; nothing used them.
+- The Python bridge is gone (`sluice/__main__.py`, `engine.py`, `model.py`, `ui.py`). `sluice/__init__.py` stays, holding
+  only the version: every installed Sluice's updater and the installers read it, so taking it out would have stopped
+  beta.23 from updating to this one.
+- The changelog inside Sluice (What's new) has the newest five versions, with a link to the whole one (244 KB to 23 KB).
+- docs/icon.png is gone (nothing showed it); the README screenshots were taken again from this version.
+- Still two programs, the window and the command line: the command line works without Qt, which is what lets
+  `sluice --diagnose` and the installer say what is missing on a computer that has no Qt yet.
+
+**Documents**
+- The README is a start page (what Sluice is, installing, the first run, uninstalling); everything else is in the guide,
+  [docs/GUIDE.md](docs/GUIDE.md). Settings paths in both follow the new pages.
+
+**Tests** (none loosened)
+- The bridge's tests (`tests/test-bridge.sh`) went with the bridge: 48 script tests now.
+- `tests/test-checks.sh` checks the shipped changelog with `check-version.py` (the newest five versions and the link)
+  instead of comparing it with CHANGELOG.md byte for byte; `python3 tools/check-version.py --write-changelog` writes it.
+- `tools/test-window.sh` also draws Settings' *Sound* and *Widgets and controllers* pages.
+- A window test adds an effect after moving another and checks the moved one stayed.
+- Found while building: a Canvas's `shadowBlur` made Qt lay the window out forever as soon as a popup or a second window
+  opened (100% of a processor). It is not used anywhere; docs/DEVELOPMENT.md says why.
+
 ## 0.15.0-beta.23
 **Lighter, and a bug report that answers more** (from a tester's report and questions: "can we make this better on the
 RAM, CPU, GPU usage?", and what the report could not say).

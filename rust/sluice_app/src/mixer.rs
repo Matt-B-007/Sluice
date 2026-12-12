@@ -103,6 +103,10 @@ extern "C" {
     fn sluice_layer_attach(name: *const std::os::raw::c_char, x: i32, y: i32) -> i32;
     fn sluice_layer_place(name: *const std::os::raw::c_char, x: i32, y: i32) -> i32;
     fn sluice_layer_status() -> *const std::os::raw::c_char;
+    fn sluice_frost_picture(
+        source: *const std::os::raw::c_char,
+        radius: i32,
+    ) -> *const std::os::raw::c_char;
 }
 
 /// Whether desktop widgets use KDE's layer-shell, for the bug report.
@@ -408,6 +412,10 @@ pub mod qobject {
         fn choose_look(self: Pin<&mut Mixer>, look: &QString, glass: f64);
         #[qinvokable]
         fn choose_wallpaper(self: Pin<&mut Mixer>, wallpaper: &QString);
+        /// The Glass look's frost: a softly blurred copy of a picture (made once, kept in the cache folder), as a file
+        /// path, or "" (0.15.0-beta.24).
+        #[qinvokable]
+        fn frost_picture(self: &Mixer, source: &QString, radius: i32) -> QString;
         #[qinvokable]
         fn choose_setting(self: Pin<&mut Mixer>, key: &QString, value_json: &QString);
         /// The latest levels and status from the engine, as JSON ("" without an engine).
@@ -598,7 +606,7 @@ impl Default for MixerRust {
             state: QString::default(),
             look: QString::from("console"),
             glass: 0.0,
-            wallpaper: QString::from("aurora"),
+            wallpaper: QString::from("vivid"),
             data_dir: QString::default(),
             snapshot: QString::default(),
             snapshot_view: QString::default(),
@@ -723,7 +731,7 @@ impl qobject::Mixer {
             let wallpaper = data
                 .get("wallpaper")
                 .and_then(Value::as_str)
-                .unwrap_or("aurora")
+                .unwrap_or("vivid") // (0.15.0-beta.24: Vivid is where Glass starts)
                 .to_owned();
             (data.to_string(), look, glass, wallpaper)
         };
@@ -844,9 +852,27 @@ impl qobject::Mixer {
         self.publish(true);
     }
 
+    pub fn frost_picture(&self, source: &QString, radius: i32) -> QString {
+        let source = text(source);
+        let source = source
+            .strip_prefix("file://")
+            .unwrap_or(&source)
+            .to_string();
+        let Ok(c) = std::ffi::CString::new(source) else {
+            return QString::default();
+        };
+        let path = unsafe {
+            std::ffi::CStr::from_ptr(sluice_frost_picture(c.as_ptr(), radius.clamp(1, 40)))
+        }
+        .to_string_lossy()
+        .into_owned();
+        QString::from(path.as_str())
+    }
+
     pub fn choose_wallpaper(mut self: Pin<&mut Self>, wallpaper: &QString) {
         let wallpaper = text(wallpaper);
-        if !["aurora", "midnight", "graphite", "picture"].contains(&wallpaper.as_str()) {
+        // (vivid: 0.15.0-beta.24, a brighter aurora for the Glass look)
+        if !["aurora", "vivid", "midnight", "graphite", "picture"].contains(&wallpaper.as_str()) {
             return;
         }
         self.as_mut().rust_mut().data["wallpaper"] = Value::from(wallpaper);

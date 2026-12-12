@@ -1,10 +1,6 @@
-[build-system]
-requires = ["setuptools>=77"]
-build-backend = "setuptools.build_meta"
-
 [project]
 name = "sluice"
-version = "0.15.0-beta.23"
+version = "0.15.0-beta.24"
 description = "An open-source virtual audio mixer for PipeWire on Linux: channels, per-output mixes and effects"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -17,21 +13,15 @@ classifiers = [
     "Operating System :: POSIX :: Linux",
     "Topic :: Multimedia :: Sound/Audio :: Mixers",
 ]
-# 0.15.0-beta.17: Sluice is a Rust program. This file stays only for the bridge (sluice/__main__.py) that copies
-# installed before 0.15.0-beta.17 start through, and for the version: it needs nothing.
+# Sluice is a Rust program (0.15.0-beta.17); the Python bridge went in 0.15.0-beta.24. This file stays for the version
+# (tools/check-version.py) and the layout of the developer tools' Python (tools/*.py): it installs nothing.
 dependencies = []
 
 [project.urls]
 Homepage = "https://github.com/Matt-B-007/Sluice"
 Issues = "https://github.com/Matt-B-007/Sluice/issues"
 
-[project.scripts]
-sluice = "sluice.__main__:run"
-
-[tool.setuptools]
-packages = ["sluice"]
-
-# 0.13.1: the Python formatter, for the bridge and the developer tools (tools/*.py). scripts/check.sh fails on a file it would
+# 0.13.1: the Python formatter, for the developer tools (tools/*.py). scripts/check.sh fails on a file it would
 # change. The version is pinned in scripts/tool-versions.
 [tool.ruff]
 line-length = 130

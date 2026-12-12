@@ -45,7 +45,7 @@ Wave XLR Pro. A report (`sluice --report`) from each of these, with nothing seri
   import and restore, Measure my room (noise and echo), Check my voice level, Set up your apps with OBS and voice apps
   setting themselves up, Skip this version, and the rest of the menus (0.15.0-beta.17)
 - [x] The Console look's sixteen dial readout styles in the Rust window (beta.17)
-- [ ] The bridge removed (the version after most copies have updated past 0.15.0-beta.17)
+- [x] The bridge removed (0.15.0-beta.24)
 - [x] Back in the Rust window (beta.21; the Python window had them): the searchable *App or game* list with installed programs and
       Steam games; the Effects window's *Room* and *Voice style* choices, *My presets*, *Hear my original microphone* and
       *Compare*; OBS sources' levels and *Give OBS a channel*; *Undo* for a voice app switched to Sluice: Mic; the warning

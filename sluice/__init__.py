@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Sluice: a virtual audio mixer for PipeWire.
+"""Sluice's version. Sluice is a Rust program (bin/sluice-window); this file is not code. Updaters and installers of every
+version read the version from it (and know a Sluice folder by it), so it stays where it is. (0.15.0-beta.24: the Python
+bridge for copies installed before 0.15.0-beta.17 is gone.)"""
 
-Since 0.15.0-beta.17 Sluice is a Rust program (bin/sluice-window and bin/sluice-cli). What is left here is only a bridge
-for copies installed before then: their Python updater reads the version from this file, tries out the new version by
-importing a few modules, and starts it again with Python. The bridge passes everything on to bin/sluice. Nothing else of
-Sluice is Python, and the bridge goes in a later version."""
-
-__version__ = "0.15.0-beta.23"
+__version__ = "0.15.0-beta.24"

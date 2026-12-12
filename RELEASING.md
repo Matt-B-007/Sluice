@@ -13,7 +13,7 @@ This writes the version into `sluice/__init__.py` and `pyproject.toml`, adds a h
 README's "What's new" section. Then fill those in:
 
 - `CHANGELOG.md`: the version heading, a one-line summary, then bullets with a **bold lead** that say what changed and why.
-  Copy it to `sluice/data/CHANGELOG.md` (the app shows it in *What's new*).
+  Then `python3 tools/check-version.py --write-changelog` writes `sluice/data/CHANGELOG.md`, the newest sections the app carries (it shows them in *What's new*).
 - `README.md`: exactly one `## What's new in X` section (a test checks this).
 
 A Rust engine change also raises its own version in `rust/sluice_dsp/Cargo.toml` and `pyproject.toml`, and

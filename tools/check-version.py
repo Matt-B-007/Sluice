@@ -6,6 +6,7 @@
     python3 tools/check-version.py --tag v0.12.2   # ...and this tag is the right one for them
     python3 tools/check-version.py --print         # prints the version (for scripts)
     python3 tools/check-version.py --new           # ...and it is newer than every version already released (git tags)
+    python3 tools/check-version.py --write-changelog   # writes sluice/data/CHANGELOG.md, the newest sections Sluice carries
 
 It is run by the tests and on GitHub on every push (so a mistake shows up long before a release), by the Release workflow, and by
 tools/release.sh. Each problem is said in plain words with what to do about it."""
@@ -47,9 +48,10 @@ def problems(root: Path = ROOT, tag: str = "") -> list:
             f"add a '## {version}' section at the top saying what changed."
         )
     copy = root / "sluice" / "data" / "CHANGELOG.md"
-    if not copy.is_file() or copy.read_text() != changelog:
+    if not copy.is_file() or copy.read_text() != shipped_changelog(changelog):
         found.append(
-            "sluice/data/CHANGELOG.md (shown under Help > What's new) is not the same as CHANGELOG.md: copy CHANGELOG.md over it."
+            "sluice/data/CHANGELOG.md (shown under Help > What's new) is not the newest sections of CHANGELOG.md: "
+            "write it again with python3 tools/check-version.py --write-changelog."
         )
     readme = (root / "README.md").read_text() if (root / "README.md").is_file() else ""
     if readme and f"## What's new in {version}" not in readme:
@@ -99,6 +101,23 @@ def version_key(text: str) -> tuple:
     return numbers + (_PRE[match.group(2).lower()], int(match.group(3) or 0))
 
 
+# 0.15.0-beta.24: Sluice carries only the newest sections (What's new shows the newest); the whole changelog stays in the
+# source, and on GitHub.
+SHIPPED_SECTIONS = 5
+
+
+def shipped_changelog(changelog: str) -> str:
+    """The changelog Sluice carries: its heading and its newest SHIPPED_SECTIONS sections, then where the rest is."""
+    starts = [m.start() for m in re.finditer(r"^## ", changelog, re.M)]
+    if len(starts) <= SHIPPED_SECTIONS:
+        return changelog
+    kept = changelog[: starts[SHIPPED_SECTIONS]].rstrip("\n")
+    return (
+        kept
+        + "\n\nEarlier versions: CHANGELOG.md in Sluice's source, https://github.com/Matt-B-007/Sluice/blob/main/CHANGELOG.md\n"
+    )
+
+
 def not_newer(version: str, tags: list) -> list:
     """0.12.3: a release must be newer than everything already released, or no one is offered it. The usual slip is a test
     version numbered after the stable one it leads to, such as 0.1.1-beta.1 once 0.1.1 is out: a beta comes *before* its own
@@ -133,6 +152,10 @@ def not_newer(version: str, tags: list) -> list:
 def main(argv: list) -> int:
     if "--print" in argv:
         print(read_version())
+        return 0
+    if "--write-changelog" in argv:
+        root = Path(__file__).resolve().parent.parent
+        (root / "sluice" / "data" / "CHANGELOG.md").write_text(shipped_changelog((root / "CHANGELOG.md").read_text()))
         return 0
     tag = argv[argv.index("--tag") + 1] if "--tag" in argv and argv.index("--tag") + 1 < len(argv) else ""
     found = problems(tag=tag)

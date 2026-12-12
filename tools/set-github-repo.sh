@@ -6,7 +6,7 @@
 #   tools/set-github-repo.sh YOURNAME            (repository called "sluice")
 #   tools/set-github-repo.sh YOURNAME my-repo    (repository with another name)
 #
-# It changes: the project links in pyproject.toml, the links in README.md and docs/PUBLISHING.md, and the
+# It changes: the project links in pyproject.toml, the links in README.md, docs/GUIDE.md and docs/PUBLISHING.md, and the
 # address "Help > Check for updates" asks (sluice/update_check.py). Run it again with other names to change them.
 set -eu
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -19,7 +19,7 @@ fi
 
 # links: whatever owner/repo is there now (the YOURNAME/sluice placeholder, or an earlier run) becomes the new one
 current="$(grep -o 'github.com/[A-Za-z0-9-]*/[A-Za-z0-9._-]*' pyproject.toml | head -1 | sed 's#github.com/##')"
-for file in pyproject.toml README.md docs/PUBLISHING.md CONTRIBUTING.md; do
+for file in pyproject.toml README.md docs/GUIDE.md docs/PUBLISHING.md CONTRIBUTING.md; do
     [ -f "$file" ] && sed -i "s#${current}#${owner}/${repo}#g; s#YOURNAME#${owner}#g" "$file"
 done
 

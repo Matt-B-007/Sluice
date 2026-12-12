@@ -281,16 +281,31 @@ fn canonical_order(effects: &mut [Value]) {
     }
 }
 
-/// Adds a built-in effect where it runs in the chain; returns its id.
+/// Adds a built-in effect where it usually runs in the chain (before the first effect that usually runs after it);
+/// returns its id. (0.15.0-beta.24: the other effects stay where you put them. Until beta.23 adding one put the whole
+/// chain back in the usual order, undoing any effect you had moved.)
 pub fn add_effect(data: &mut Value, channel_id: &str, kind: &str) -> Option<String> {
     if builtin_name(kind).is_empty() {
         return None;
     }
     let effects = effects_mut(data, channel_id)?;
+    let rank = |k: &str| {
+        BUILTIN_ORDER
+            .iter()
+            .position(|o| *o == k)
+            .unwrap_or(BUILTIN_ORDER.len())
+    };
+    let mine = rank(kind);
+    let at = effects
+        .iter()
+        .position(|e| {
+            e.get("kind").and_then(Value::as_str).unwrap_or("builtin") == "builtin"
+                && rank(e.get("type").and_then(Value::as_str).unwrap_or("")) > mine
+        })
+        .unwrap_or(effects.len());
     let e = new_effect(kind);
     let id = e["id"].as_str().map(str::to_string);
-    effects.push(e);
-    canonical_order(effects);
+    effects.insert(at, e);
     id
 }
 
@@ -648,6 +663,18 @@ mod tests {
             .map(|e| e["id"].as_str().unwrap().to_string())
             .collect();
         assert!(ids.iter().position(|i| *i == hp) < ids.iter().position(|i| *i == lim));
+        // an effect you moved stays where you put it when another is added
+        assert!(move_effect(&mut d, "game", &hp, 1)); // (past the compressor)
+        assert!(move_effect(&mut d, "game", &hp, 1)); // (past the limiter)
+        let gain = add_effect(&mut d, "game", "gain").unwrap();
+        let ids: Vec<String> = channel_mut(&mut d, "game").unwrap()["effects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["id"].as_str().unwrap().to_string())
+            .collect();
+        assert!(ids.iter().position(|i| *i == lim) < ids.iter().position(|i| *i == hp));
+        assert_eq!(ids.first(), Some(&gain));
         assert!(set_effect_param(
             &mut d,
             "game",

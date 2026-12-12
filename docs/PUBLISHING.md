@@ -83,7 +83,7 @@ Elgato Wave XLR; please report anything else with `sluice --report`.*
    (`rust/sluice_dsp`) keeps its own version: change it only when the Rust code changes.
 2. Add a section at the top of `CHANGELOG.md` headed exactly `## 0.10.3` (use the new version). It becomes the GitHub release
    notes, the window people see after updating, and what *Settings > Check for updates* shows, so write it for users: what they
-   can do now and what changed for them. Then copy it into the package: `cp CHANGELOG.md sluice/data/CHANGELOG.md`.
+   can do now and what changed for them. Then put its newest sections in the package: `python3 tools/check-version.py --write-changelog`.
 3. Update the "What's new in ..." section at the top of `README.md` to the new version.
 4. Run `bash scripts/check.sh`: it fails if the changelog copy differs, if the newest changelog section is not this
    version, or if the README's "What's new" heading is for another version.

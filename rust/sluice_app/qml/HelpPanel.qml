@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Help (the ? button), 0.15.0-beta.19: what used to be a long plain menu of some twenty-five items, now a panel in Sluice's
+// Help (the ? button). 0.15.0-beta.24: help only. Set up your apps has its own button at the top of the window, and Hear
+// my stream and the mutes are in On Air. 0.15.0-beta.19: what used to be a long plain menu of some twenty-five items, now a panel in Sluice's
 // look with four groups. The settings that were in that menu (starting at log-in, the applications menu, desktop widgets,
 // the window, folders, resetting, controllers and uninstalling) are in Settings › Sluice and your desktop and › Your
 // settings. Each row says what it does; choosing one closes the panel and `chosen` says which.
@@ -15,18 +16,14 @@ SluiceDialog {
 
     readonly property var groups: [
         ["Get going", [
-            ["apps", "Set up your apps", "OBS, Discord and call apps, step by step"],
             ["tour", "The first-run tour", "A quick look at what everything does"],
-            ["whatsnew", "What's new", "The changes in this version"],
-            ["shortcuts", "Keyboard shortcuts", "F1"]]],
+            ["shortcuts", "Keyboard shortcuts", "Every key Sluice answers to (F1)"],
+            ["whatsnew", "What's new", "The changes in this version"]]],
         ["Something wrong?", [
             ["check", "Check my setup", "PipeWire, devices and what Sluice needs"],
             ["glitch", "I heard a glitch", "Puts a mark in the log (Ctrl+Shift+G)"],
             ["refresh", "Look at devices and apps again", "After plugging something in"],
             ["report", "Report a problem", "A bug report without your private details"]]],
-        ["While you stream", [
-            ["hear", root.hearing ? "Stop hearing my stream" : "Hear my stream", "Listen to what your stream gets (Ctrl+H)"],
-            ["onair", "On air", "Your mic and Broadcast at a glance"]]],
         ["Sluice", [
             ["about", "About Sluice", "Version, licence and credits"],
             ["project", "Project page", "github.com/Matt-B-007/Sluice"],
@@ -79,10 +76,5 @@ SluiceDialog {
                 }
             }
         }
-    }
-    Text {
-        width: root.availableWidth; wrapMode: Text.WordWrap
-        text: "Starting at log-in, the applications menu, desktop widgets, controllers, folders and uninstalling are in Settings."
-        color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
     }
 }

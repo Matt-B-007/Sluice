@@ -27,7 +27,7 @@ ApplicationWindow {
     property bool widgetsShown: true
     signal action(string what)
     title: "Sluice Settings"
-    width: 760; height: 620
+    width: 940; height: 680   // (0.15.0-beta.24: room for the three looks' pictures side by side)
     minimumWidth: 420; minimumHeight: 360
     color: Theme.clean ? "#1c1e24" : "#0b0e13"
     property alias picture: picture

@@ -106,6 +106,14 @@ ApplicationWindow {
     Shortcut { sequence: "F1"; onActivated: win.showShortcuts() }
     Shortcut { sequence: "Ctrl+Shift+O"; onActivated: win.toggleOnAir() }
     property bool widgetsShown: true
+    // how many apps in Set up your apps need something (a card that is not right, or a problem it lists), every ten seconds
+    // while the window shows (0.15.0-beta.24: for the count on Set up apps)
+    property int appsAttention: 0
+    function countAttention() {
+        var a = JSON.parse(mixer.app_setup() || "{}")
+        appsAttention = (a.problems || []).length + (a.cards || []).filter(function(c) { return c.status && c.status.ok === false }).length
+    }
+    Timer { interval: 10000; repeat: true; running: win.visible && win.visibility !== Window.Minimized; triggeredOnStart: true; onTriggered: win.countAttention() }
     function toggleHear() {
         var on = !mixer.hear_broadcast()
         mixer.set_hear_broadcast(on)
@@ -165,7 +173,7 @@ ApplicationWindow {
     Item {   // everything in the window (a snapshot is taken of this)
     id: shell
     anchors.fill: parent
-    Backdrop { id: theBackdrop; anchors.fill: parent; wallpaper: mixer.wallpaper; picture: win.settings.wallpaper_picture || "" }
+    Backdrop { id: theBackdrop; anchors.fill: parent; mixer: theMixer; wallpaper: mixer.wallpaper; picture: win.settings.wallpaper_picture || "" }
 
     Item {
         id: page
@@ -184,6 +192,8 @@ ApplicationWindow {
             onOpenOnAir: function(from) { lazy(onAirLoader).open() }
             update: win.update
             onUpdateClicked: lazy(settingsLoader).show()
+            onOpenApps: win.act("apps")
+            appsAttention: win.appsAttention
             healthy: mixer.demo || !!win.engineLive.running
             healthText: mixer.demo ? "All good" : (win.engineLive.running ? (!win.engineLive.health || win.engineLive.health.state === "ok" ? "All good" : win.engineLive.health.title) : (win.engineLive.status || "Starting"))
         }
@@ -613,7 +623,7 @@ ApplicationWindow {
         MenuSeparator {}
         MenuItem { text: "Remove channel…"; enabled: cardMenu.channel && cardMenu.channel.id !== "desktop"; onTriggered: dialogs.openRemove(cardMenu.channel) }
     }
-    Loader { id: onAirLoader; active: false; sourceComponent: Component { OnAirPanel { parent: shell; mixer: theMixer; settings: win.settings; live: win.engineLive } } }
+    Loader { id: onAirLoader; active: false; sourceComponent: Component { OnAirPanel { parent: shell; mixer: theMixer; settings: win.settings; live: win.engineLive; onHearChanged: function(on) { mixer.set_hear_broadcast(on) } } } }
     Tour {
         id: tour
         parent: shell
@@ -787,7 +797,7 @@ ApplicationWindow {
                 // (with a size given, the effects window is drawn at its smallest)
                 if (mixer.snapshot_view.indexOf("@") >= 0) { var e = lazy(effectsLoader); e.width = e.minimumWidth; e.height = e.minimumHeight }
             }
-            else if (v.indexOf("settings") === 0) { var sw = lazy(settingsLoader); sw.section = Math.max(0, ["settings", "settings-desktop", "settings-updates", "settings-yours"].indexOf(v)); sw.show() }
+            else if (v.indexOf("settings") === 0) { var sw = lazy(settingsLoader); sw.section = Math.max(0, ["settings", "settings-sound", "settings-desktop", "settings-widgets", "settings-updates", "settings-yours"].indexOf(v)); sw.show() }
             else if (v === "onair") lazy(onAirLoader).open()
             else if (v === "help") lazy(helpLoader).open()
             else if (v === "notice") notice.show("Discord now uses Sluice: Mic, so it gets your effects and your mute.", "Undo", "Discord")

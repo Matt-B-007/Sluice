@@ -15,6 +15,15 @@ your system, as any Qt program's is.
 | zip, flate2, miniz_oxide | unpacks a downloaded release | MIT or Apache-2.0 |
 | serde_json, base64, libc | JSON, the WebSocket key for OBS, the system's calls | MIT or Apache-2.0 |
 
+Fonts Sluice carries (sluice/data/fonts), each cut down to the letters and signs Sluice shows (0.15.0-beta.24), as the
+SIL Open Font License allows; each one's licence is beside it:
+
+| Font | Used for | License |
+|---|---|---|
+| Inter (Regular, SemiBold) | the Clean and Glass looks' text | SIL Open Font License 1.1 |
+| Chakra Petch (SemiBold) | the Console look's headings and buttons | SIL Open Font License 1.1 |
+| JetBrains Mono (Medium) | numbers and labels | SIL Open Font License 1.1 |
+
 Both include Sluice's audio engine and service (sluice_dsp, below).
 
 

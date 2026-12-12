@@ -10,6 +10,7 @@ SluiceDialog {
     property var mixer: null
     property var settings: ({})
     property var live: ({})
+    signal hearChanged(bool on)
     readonly property var stream: (settings.mixes || []).find(function(m) { return m.id === "stream" }) || null
     readonly property bool micMuted: !!live.mic_muted
     property var obs: ({})
@@ -48,6 +49,14 @@ SluiceDialog {
             spacing: 10
             Rectangle { width: 12; height: 12; radius: 6; anchors.verticalCenter: parent.verticalCenter; color: root.stream && root.stream.mute ? Theme.mute : Theme.cast }
             Text { text: root.stream && root.stream.mute ? "Broadcast is muted: your stream hears nothing" : "Broadcast is on: OBS records “Sluice: Broadcast”"; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(14); wrapMode: Text.WordWrap; width: 320 }
+        }
+        // Hear my stream (0.15.0-beta.24: here, from the Help menu)
+        SluiceSwitch {
+            id: hearSwitch
+            text: "Hear my stream: what your audience hears (Ctrl+H)"
+            checked: root.mixer ? root.mixer.hear_broadcast() : false
+            onToggled: root.hearChanged(checked)
+            Connections { target: root; function onVisibleChanged() { if (root.visible && root.mixer) hearSwitch.checked = root.mixer.hear_broadcast() } }
         }
         Row {
             spacing: 8

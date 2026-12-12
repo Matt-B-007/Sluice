@@ -13,6 +13,8 @@ Item {
     signal chooseShow(string which)
     signal openOnAir(Item from)
     signal updateClicked()
+    signal openApps()
+    property int appsAttention: 0   // (apps that need something: shown on Set up apps)
     property var update: ({})
     property string skipped: ""   // Settings › Updates › Skip this version
     property bool healthy: true
@@ -52,6 +54,13 @@ Item {
             }
         }
         Item { width: 8; height: 1 }
+        // (0.15.0-beta.24: Set up your apps, from the Help menu to here, with how many apps need something)
+        HudButton {
+            text: (root.tight ? "Apps" : "Set up apps") + (root.appsAttention > 0 ? "  " + root.appsAttention : "")
+            tone: root.appsAttention > 0 ? Theme.cast : Theme.text
+            onClicked: root.openApps()
+            Accessible.name: "Set up your apps" + (root.appsAttention > 0 ? ", " + root.appsAttention + " need something" : "")
+        }
         HudButton { id: onAir; text: "On Air"; onClicked: root.openOnAir(onAir) }
         HudButton { text: "● " + root.healthText; tone: root.healthy ? Theme.live : Theme.warn }
     }

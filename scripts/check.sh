@@ -9,7 +9,7 @@
 #   TAG=v1.2.3 bash scripts/check.sh release    the release workflow's extra check: the tag matches the version files
 #   bash scripts/check.sh pipewire              Sluice against a private PipeWire it starts (CI; never a desktop's)
 #
-# 0.15.0-beta.17: Sluice is Rust only. "python" checks what is left of Python (the bridge in sluice/ and the developer tools
+# 0.15.0-beta.17: Sluice is Rust only. "python" checks what is left of Python (the developer tools
 # in tools/), "rust" the three crates (the engine, the window, the command line), "tests" the script tests (tests/run.sh).
 #
 # First it looks for every tool the chosen sections need, and lists each missing one with the command that installs it.
@@ -156,7 +156,7 @@ check_shell() {
 
 # ------------------------------------------------------------------------------------------------------------ python
 check_python() {
-    step "Python (the bridge and the developer tools): pyflakes (any finding fails), then ruff format --check"
+    step "Python (the developer tools): pyflakes (any finding fails), then ruff format --check"
     "$PY" -m pyflakes sluice tools
     # one layout for all Python (pyproject.toml [tool.ruff]); "ruff format" fixes what this finds
     pinned ruff "$(ruff --version | sed -n 's/^ruff //p')" "$RUFF_VERSION" ruff format --check sluice tools
@@ -209,7 +209,7 @@ check_rust() {
 
 # ------------------------------------------------------------------------------------------------------------ tests
 check_tests() {
-    step "Script tests: the installer, the uninstaller, the menu entry, the command, the bridge, get.sh (tests/run.sh)"
+    step "Script tests: the installer, the uninstaller, the menu entry, the command, get.sh (tests/run.sh)"
     if ! has_qt_dev && [ ! -x "$(bash tools/window-path.sh)" ]; then
         echo "NOTE: the window is not built here, so the tests use a stand-in for it (they do not draw)"
     fi

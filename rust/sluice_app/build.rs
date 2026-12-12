@@ -19,6 +19,7 @@ const QML: &[&str] = &[
     "qml/TopBar.qml",
     "qml/SettingsWindow.qml",
     "qml/SettingsPlain.qml",
+    "qml/LookCard.qml",
     "qml/SluiceDialog.qml",
     "qml/EffectsWindow.qml",
     "qml/ChannelDialogs.qml",

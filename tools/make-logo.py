@@ -66,9 +66,7 @@ def main() -> None:
             for dot in (None, *TRAY_DOTS):
                 name = state if dot is None else f"{state}-{dot}"
                 tray_glyph(state, TRAY_PX, dot, style).save(str(folder / f"{name}.png"))
-    big = QImage(str(data / "png" / "sluice-256.png"))
-    big.save(str(ROOT / "docs" / "icon.png"))
-    del app
+    del app  # (0.15.0-beta.24: no docs/icon.png any more; nothing showed it)
     print("logo files made")
 
 

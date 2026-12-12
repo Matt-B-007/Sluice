@@ -490,9 +490,9 @@ def logo_dial_s(turn=-90, name="logo_dial_s"):
     l.new(ramp.outputs["Color"], p.inputs["Emission Color"])
     p.inputs["Emission Strength"].default_value = 0.35
     ring.data.materials.append(m)
-    # the S: Inter Bold (the font Sluice's Clean look uses), extruded, lying on its side
+    # the S: Inter SemiBold (the font Sluice's Clean look uses), extruded, lying on its side
     font = bpy.data.fonts.load(
-        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "sluice", "data", "fonts", "Inter-Bold.ttf")
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "sluice", "data", "fonts", "Inter-SemiBold.ttf")
     )
     curve = bpy.data.curves.new("S", "FONT")
     curve.body = "S"

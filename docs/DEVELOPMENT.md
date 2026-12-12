@@ -32,13 +32,25 @@ bash scripts/check.sh pipewire                            # both programs agains
 |---|---|
 | `rust/sluice_dsp/src` | the audio engine: the PipeWire node (`pw_io.rs`) and control connection (`pw_control.rs`), the mixing graph, the effects (`native.rs`, `voice.rs`), the reducers, and the service (`service/`: settings, the control socket's rules, app routing, updates and signatures, the report's clean-up, controllers, OBS) |
 | `rust/sluice_app/src` | the window's program: `main.rs` (start-up, one Sluice at a time, updates going in), `mixer.rs` (what QML calls; its parts by area in `mixer/`: the control socket and the pulse, OBS and apps, effects and measuring, the report, updates and files), `engine.rs` (the devices, the defaults, the gains, the meters; its parts in `engine/`: `settings.rs`, `links.rs`, `apps.rs` for moving apps and what OBS records, `giveback.rs`), `paths.rs` (where Sluice keeps things, shared with the command line), `chain.rs` (each channel's effects), `edit.rs` (every change to the settings), `control.rs` (the socket and `sluice ctl`), `midi.rs`, `obs.rs`, `report.rs`, `update.rs`, `log.rs`, `measure.rs` (Measure my room, its echo, the voice level), `appsetup.rs` (Set up your apps), `health.rs` (Audio health: crackles and the delay to suggest), `catalog.rs` (installed programs and Steam games), `presets.rs` (Room, Voice style and your presets) |
-| `rust/sluice_app/qml` | the window, drawn: `Main.qml`, `Theme.qml` (both looks' colours), the cards, dials, dialogs, Settings (`SettingsWindow.qml`, drawn by `SettingsPlain.qml`: one design for everyone since beta.19), Help (`HelpPanel.qml`), the dial readouts (`Readout.qml`) |
+| `rust/sluice_app/qml` | the window, drawn: `Main.qml`, `Theme.qml` (the looks' colours), `Backdrop.qml` (each look's background, and Glass's picture and frost), `Panel.qml` (the cards: shadow, light, Glass's frost and rim, in one drawing), the dials, `SluiceDialog.qml` (every popup's frame), Settings (`SettingsWindow.qml`, drawn by `SettingsPlain.qml`, with `LookCard.qml` for the pictures of the looks), Help (`HelpPanel.qml`), the dial readouts (`Readout.qml`) |
 | `rust/sluice_cli/src` | the command line: `main.rs` (the options), `desktop.rs` (the menu entry, the start script, login), `diagnose.rs` (the setup check), `uninstall.rs`; it compiles the window's `log`, `chain`, `edit`, `engine`, `control`, `report` and `update` files too, so both programs agree |
 | `bin/sluice` | the command: sends each command to the window or the command line |
 | `bin/sluice-distro` | the distribution's family and package names (the installer and both programs use it) |
-| `sluice/` | the version (`__init__.py`), the data the programs show (pictures, fonts, the changelog), and the bridge for copies installed before 0.15.0-beta.17 (`__main__.py`; `engine.py`, `model.py` and `ui.py` are empty on purpose) |
+| `sluice/` | the version (`__init__.py`, which every updater and installer reads: not code), and the data the program shows (pictures, fonts, the changelog: the newest five versions, written by `python3 tools/check-version.py --write-changelog`) |
 | `tools/` | developer tools: the release scripts, `check-version.py`, `make-logo.py` (draws with PySide6), the window's and the command line's tests against PipeWire |
 | `tests/` | the script tests (`tests/run.sh` runs every `test_*` function in `tests/test-*.sh`, each with its own pretend home folder) |
+
+**Drawing in the window** (0.15.0-beta.24, from what was measured and what broke):
+- Never use a Canvas's `shadowBlur`: with it, opening a popup or a second window made Qt lay the window out forever (100%
+  of a processor in `polishItems`). Shadows are drawn by hand, the shape filled a few times, larger and fainter.
+- A Canvas keeps a picture as big as itself, even hidden, and `canvasSize` does not change that. Keep canvases the size
+  of what they draw (a soft gradient can be drawn small and stretched with a `Scale`), and draw lines and plain fills
+  with Rectangles.
+- Glass's frost is blurred once in C++ (`sluice_frost_picture` in `app.cpp`, through `mixer.frost_picture`): the picture
+  at 480 pixels wide, three box blurs, kept as `~/.cache/sluice/frost-<hash>-<radius>.png`. Each panel draws its part of
+  it, so nothing is blurred live.
+- The fonts in `sluice/data/fonts` are cut down to the characters Sluice shows (Latin, Greek, punctuation, arrows,
+  shapes) with fontTools; the four weights used are kept (see docs/THIRD-PARTY.md).
 
 ## Tests
 
@@ -47,7 +59,7 @@ bash scripts/check.sh pipewire                            # both programs agains
 - `tools/test-window.sh` draws every part of the window in every look and fails on any QML error (scripts/check.sh also
   runs it on the newer Qt PySide6 carries, when PySide6 is installed).
 - `tests/run.sh`: the installer, the uninstaller, the menu entry and its start script, the `sluice` command, get.sh with
-  no Python on the PATH, the bridge (with the old Python updater's own try-out), the distribution list and the release
+  no Python on the PATH, the distribution list and the release
   rules (one *What's new*, the version everywhere, a licence line in every file).
 - `scripts/check.sh pipewire`: the window and the command line against a real, private PipeWire.
 
@@ -56,7 +68,7 @@ bash scripts/check.sh pipewire                            # both programs agains
 The tag is always made from the version in the code, so the two can never disagree.
 
 1. `tools/release.sh --set 0.13.0` sets the version in `sluice/__init__.py` and `pyproject.toml` and starts a `## 0.13.0` section in
-   both changelogs. Write that section in `CHANGELOG.md`, copy it to `sluice/data/CHANGELOG.md`, run the tests, commit and push.
+   both changelogs. Write that section in `CHANGELOG.md`, run `python3 tools/check-version.py --write-changelog` (it writes `sluice/data/CHANGELOG.md`, the newest sections the app carries), run the tests, commit and push.
    (On every push GitHub checks that the version files and the changelogs agree, so a mistake shows up here, not at release.)
 2. Release it, either way:
    - **On GitHub:** *Actions > Release > Run workflow*. No tag to type: it reads the version, checks everything and makes the tag.
