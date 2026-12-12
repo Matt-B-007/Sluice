@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.15.0-beta.23
+**Lighter, and a bug report that answers more** (from a tester's report and questions: "can we make this better on the
+RAM, CPU, GPU usage?", and what the report could not say).
+
+**Memory, processor and graphics card** (`tools/measure-cpu.sh`, which now also gives memory, takes settings
+(SLUICE_MEASURE_SET="smoothness=light") and hides the window three seconds after it opens for the hidden figure, as closing
+it to the tray does. Measured here without a screen or graphics card, so for comparing versions.)
+- Memory: 115 MB in beta.22, 108 MB now; Sluice's own part (not the Qt libraries other programs share) 56 MB, now 48 MB.
+  Settings, Effects, On Air, Help, What's new and the Report, Controllers, Set up your apps and Uninstall dialogs are made
+  the first time they are opened, not when Sluice starts; most are never opened in a session.
+- A hidden window lets go of its drawings on the graphics card, and makes them again when it shows. This is switched on
+  only while it is hidden: left on all the time, it cost the open window about 0.6% of a processor more (measured).
+  There is no graphics card here, so the saving itself could not be measured.
+- The Clean look's frost (Glass) keeps no layer while it does not show (Glass at 0).
+- Processor time with the window open is as in beta.22 (6% here; it varies with how busy the computer is).
+- Measured and left alone:
+  - Drawing the dials' faces once for all dials: leaving them out entirely saved under 1 MB and no processor time.
+  - Meters 20 times a second instead of 30: Light (15) uses 3.9% here, Smooth (30) 5.8%, Max (45) 7.3%. Smooth stays
+    the starting choice and Light is there for anyone who wants it (the README now says what each costs).
+  - Skipping silent dials: since beta.22 they neither redraw their ring nor move their readout; nothing is left to skip.
+  - Skipping silent channels in the engine: the engine uses about 1% of each block, the channels without effects almost
+    none of it, and the microphone is never silent.
+
+**The bug report**
+- Sluice: the window's memory (and its own part), its processor time on average since it started, and its threads; from
+  `sluice --report` too, for the window that is running.
+- Warnings: what the window warns about now, or "none".
+- Settings: each channel's devices and apps by name ("6 app(s)" said nothing), each effect's values and whether it is
+  off (the gate's threshold could not be seen), the look's settings that change how much drawing the window does
+  (smoothness, readouts, reduce effects, text size), and the plugins taken off, or "none".
+- Window and graphics: the graphics system Qt Quick draws with (Vulkan, OpenGL or software), the window's size and
+  scale, the screen, and the graphics cards with their drivers.
+- Desktop widgets and Controllers are always there, with "none" when there are none.
+- OBS closed no longer ends in a space.
+
+**The log**
+- One line when Sluice's devices are ready ("17 devices ready"), not one for each: the report's 200 lines reached back
+  only four sessions. A device that could not be made is still named.
+- When links change after Sluice started, the line names your devices that were linked: a report showed 32 links, then
+  38 a second later, and could not say why (the microphone and output appeared a moment after Sluice).
+- An app moved before it played into anything is "moved … from nowhere yet (it was not playing into anything)"; it said
+  "from its device".
+
+**Tests**
+- New: the report's effect values, its memory and processor reading (from a made-up /proc), and in the demo report
+  warnings, controllers, the look's settings, plugins, apps, devices and effect values.
+- The real-PipeWire test has the window write its report (SLUICE_TEST_REPORT, new) and checks every new part is in it, and
+  that the log has one "devices ready" line and none of the old ones. No test was loosened.
+
 ## 0.15.0-beta.22
 **Cleaner, faster and steadier: no new features** (from a tester's report: the dials flickered while being dragged or
 turned, the voice chain's bar went dark on the right, and the gate said "Open · talking" while nothing came out).

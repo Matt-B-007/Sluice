@@ -20,7 +20,20 @@ pub(super) fn pulse(qt: cxx_qt::CxxQtThread<qobject::Mixer>) {
     use std::sync::atomic::Ordering::Relaxed;
     let mut news = UPDATE_NEWS.load(Relaxed);
     let mut last_poll = std::time::Instant::now();
+    // (for tools/test-window-pipewire.sh, 0.15.0-beta.23: SLUICE_TEST_REPORT=<file> writes the bug report there, made as
+    // Help › Report a problem makes it, once, eight seconds after the window starts)
+    let mut test_report = std::env::var("SLUICE_TEST_REPORT")
+        .ok()
+        .filter(|p| !p.is_empty());
+    let started = std::time::Instant::now();
     loop {
+        if started.elapsed() >= std::time::Duration::from_secs(8) {
+            if let Some(path) = test_report.take() {
+                let _ = qt.queue(move |m| {
+                    let _ = std::fs::write(&path, String::from(&m.report_text()));
+                });
+            }
+        }
         let fd = LISTENER
             .lock()
             .ok()

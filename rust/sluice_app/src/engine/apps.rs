@@ -550,7 +550,9 @@ impl Engine {
                 action["from"]
                     .as_str()
                     .filter(|f| !f.is_empty())
-                    .unwrap_or("its device")
+                    // (0.15.0-beta.23: was "its device". An empty "from" is a stream not playing into anything yet,
+                    // as Chrome's new one when a video starts.)
+                    .unwrap_or("nowhere yet (it was not playing into anything)")
             );
             if ok {
                 self.checks.retain(|c| c.index != index as u32);

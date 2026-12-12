@@ -31,6 +31,7 @@ extern "C" {
     fn sluice_app_exec(app: *mut std::ffi::c_void) -> i32;
     fn sluice_test_drag(app: *mut std::ffi::c_void, name: *const std::os::raw::c_char);
     fn sluice_app_quit_on_last_window(app: *mut std::ffi::c_void, quit: bool);
+    fn sluice_windows_light();
 }
 
 /// A program beside this one (bin/<name>).
@@ -157,6 +158,8 @@ fn main() {
     if let Some(engine) = engine.as_mut() {
         engine.load(&QUrl::from("qrc:/qt/qml/Sluice/qml/Main.qml"));
     }
+    // (0.15.0-beta.23: the window lets go of its drawings while it is hidden; see app.cpp)
+    unsafe { sluice_windows_light() };
     if !mixer::WINDOW_UP.load(std::sync::atomic::Ordering::Relaxed) {
         // the window's QML did not load (the messages above say why; usually a Qt Quick module is missing): say what to
         // install, here and as a desktop notification, rather than run with no window

@@ -15,6 +15,7 @@
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QSGRendererInterface>
 #include <QSize>
 #include <QTimer>
 #include <algorithm>
@@ -59,6 +60,79 @@ extern "C" int sluice_app_exec(void *)
 extern "C" void sluice_app_quit_on_last_window(void *app, bool quit)
 {
     static_cast<QApplication *>(app)->setQuitOnLastWindowClosed(quit);
+}
+
+// While the window is hidden (in the tray, or minimized), Qt keeps every drawing on the graphics card and the scene that
+// makes them, ready to show again. 0.15.0-beta.23: they are let go of when it hides, and made again when it shows (a moment's
+// work), so a hidden Sluice holds no graphics memory. Desktop widgets, which show while the window is hidden, are left alone.
+extern "C" void sluice_windows_light()
+{
+    for (QWindow *w : QGuiApplication::topLevelWindows()) {
+        auto *quick = qobject_cast<QQuickWindow *>(w);
+        if (!quick || quick->objectName().startsWith(QStringLiteral("sluice-widget-"))) {
+            continue;
+        }
+        // Only while it is hidden: left on while the window showed, it cost the open window about a tenth more processor
+        // time (measured with tools/measure-cpu.sh). (SLUICE_KEEP_GRAPHICS=1 keeps them always, as before, to compare.)
+        if (qEnvironmentVariableIsSet("SLUICE_KEEP_GRAPHICS")) {
+            continue;
+        }
+        QObject::connect(quick, &QWindow::visibilityChanged, quick, [quick](QWindow::Visibility v) {
+            const bool hidden = v == QWindow::Hidden || v == QWindow::Minimized;
+            quick->setPersistentGraphics(!hidden);
+            quick->setPersistentSceneGraph(!hidden);
+            if (hidden) {
+                quick->releaseResources();
+            }
+        });
+    }
+    // (for tools/measure-cpu.sh: SLUICE_TEST_HIDE_AFTER=<seconds> hides the window then, as closing it to the tray does)
+    bool ok = false;
+    const int hideAfter = qEnvironmentVariableIntValue("SLUICE_TEST_HIDE_AFTER", &ok);
+    if (ok && hideAfter > 0) {
+        QTimer::singleShot(hideAfter * 1000, [] {
+            for (QWindow *w : QGuiApplication::topLevelWindows()) {
+                if (w->isVisible() && !w->objectName().startsWith(QStringLiteral("sluice-widget-"))) {
+                    w->hide();
+                }
+            }
+        });
+    }
+}
+
+// How the window draws, for the bug report (0.15.0-beta.23): the graphics system Qt Quick uses, the screen's scale and the
+// window's size. These decide most of what drawing costs the graphics card.
+extern "C" const char *sluice_graphics_info()
+{
+    static std::string text;
+    QString api;
+    switch (QQuickWindow::graphicsApi()) {
+    case QSGRendererInterface::Software: api = QStringLiteral("software (no graphics card)"); break;
+    case QSGRendererInterface::OpenGL: api = QStringLiteral("OpenGL"); break;
+    case QSGRendererInterface::Vulkan: api = QStringLiteral("Vulkan"); break;
+    case QSGRendererInterface::Null: api = QStringLiteral("none (no drawing)"); break;
+    default: api = QStringLiteral("other (%1)").arg(int(QQuickWindow::graphicsApi())); break;
+    }
+    QString window = QStringLiteral("not made");
+    for (QWindow *w : QGuiApplication::topLevelWindows()) {
+        auto *quick = qobject_cast<QQuickWindow *>(w);
+        if (!quick || quick->objectName().startsWith(QStringLiteral("sluice-widget-")) || quick->transientParent()) {
+            continue;
+        }
+        QScreen *screen = quick->screen();
+        window = QStringLiteral("%1 x %2, %3, screen scale %4").arg(quick->width()).arg(quick->height())
+            .arg(quick->isVisible() ? QStringLiteral("showing") : QStringLiteral("hidden"))
+            .arg(quick->devicePixelRatio());
+        if (screen) {
+            const QString screenName = screen->name().isEmpty() ? QStringLiteral("a screen") : screen->name();
+            window += QStringLiteral(", on %1 (%2 x %3, %4 Hz)").arg(screenName).arg(screen->size().width())
+                .arg(screen->size().height()).arg(qRound(screen->refreshRate()));
+        }
+        break;
+    }
+    text = QStringLiteral("Qt Quick draws with %1 (Qt platform %2)\nwindow %3")
+               .arg(api, QGuiApplication::platformName(), window).toStdString();
+    return text.c_str();
 }
 
 extern "C" const char *sluice_qt_version()

@@ -162,6 +162,11 @@ impl Hub {
         self.ports.len()
     }
 
+    /// The controllers' devices (/dev/snd/midiC1D0), for the bug report.
+    pub fn port_names(&self) -> Vec<String> {
+        self.ports.keys().map(|p| p.display().to_string()).collect()
+    }
+
     /// Reads what is waiting; returns the requests the bindings make of it.
     pub fn poll(&mut self) -> Vec<Value> {
         self.rescan();

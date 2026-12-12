@@ -23,7 +23,8 @@ SLUICE_SNAPSHOT=out.png target/debug/sluice-window --demo --look clean --glass 1
 cd ../sluice_cli && cargo build && target/debug/sluice-cli --help                  # the command line
 bash tests/run.sh                                         # the script tests (installer, uninstaller, menu entry, get.sh...)
 bash tools/test-window.sh                                 # every part of the window in every look, no QML error
-bash tools/measure-cpu.sh                                 # processor time with the window open and hidden (compare versions)
+bash tools/measure-cpu.sh                                 # processor time and memory, window open and hidden (compare versions;
+                                                          # SLUICE_MEASURE_SET="smoothness=light" to compare settings)
 bash scripts/check.sh pipewire                            # both programs against a private PipeWire it starts (never your desktop's)
 ```
 

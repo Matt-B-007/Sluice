@@ -170,10 +170,40 @@ impl Engine {
         let stale: Vec<(u32, u32)> = self.links.difference(&wanted_ids).copied().collect();
         let added = wanted_ids.difference(&self.links).count();
         if added > 0 || !stale.is_empty() {
+            // (0.15.0-beta.23) once Sluice has started, which of your devices came or went: a report showed 32 links,
+            // then 38 a second later, and could not say why (the microphone and output appeared a moment after Sluice)
+            let port_of: HashMap<u32, &str> = ids.iter().map(|(k, v)| (*v, k.as_str())).collect();
+            let yours = |set: &mut dyn Iterator<Item = &(u32, u32)>| {
+                let mut nodes: BTreeSet<String> = BTreeSet::new();
+                for (o, i) in set {
+                    for p in [o, i] {
+                        if let Some(node) = port_of
+                            .get(p)
+                            .and_then(|n| n.rsplit_once(':'))
+                            .map(|(n, _)| n)
+                        {
+                            if !node.starts_with("sluice") {
+                                nodes.insert(node.to_string());
+                            }
+                        }
+                    }
+                }
+                nodes.into_iter().collect::<Vec<_>>().join(", ")
+            };
+            let came = if self.links.is_empty() {
+                String::new()
+            } else {
+                yours(&mut wanted_ids.difference(&self.links))
+            };
             crate::note!(
-                "sluice: links changed: {} wanted (+{added}, -{})",
+                "sluice: links changed: {} wanted (+{added}, -{}){}",
                 wanted_ids.len(),
-                stale.len()
+                stale.len(),
+                if came.is_empty() {
+                    String::new()
+                } else {
+                    format!("; now linked: {came}")
+                }
             );
         }
         for (o, i) in stale {

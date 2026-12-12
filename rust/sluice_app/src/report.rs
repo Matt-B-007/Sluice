@@ -47,7 +47,15 @@ fn tail(path: &std::path::Path, lines: usize) -> String {
 }
 
 /// The whole report, cleaned.
-pub fn build(settings: &Value, live: &Live, qt_version: &str, obs: Option<&Value>) -> String {
+/// The report. `window` is what only the window knows (its graphics, desktop widgets, controllers), as sections put in before
+/// the log; the command line gives none.
+pub fn build(
+    settings: &Value,
+    live: &Live,
+    qt_version: &str,
+    obs: Option<&Value>,
+    window: &[(String, String)],
+) -> String {
     let mut out = String::new();
     out.push_str(&format!(
         "Sluice bug report, {} UTC\n\n",
@@ -56,9 +64,10 @@ pub fn build(settings: &Value, live: &Live, qt_version: &str, obs: Option<&Value
     out.push_str(&section(
         "Sluice",
         &format!(
-            "version {} (the Rust window, sluice-window {})",
+            "version {} (the Rust window, sluice-window {})\n{}",
             env!("SLUICE_VERSION"),
-            env!("CARGO_PKG_VERSION")
+            env!("CARGO_PKG_VERSION"),
+            usage()
         ),
     ));
     let env = |k: &str| std::env::var(k).unwrap_or_else(|_| "(not set)".into());
@@ -123,6 +132,15 @@ pub fn build(settings: &Value, live: &Live, qt_version: &str, obs: Option<&Value
             if live.errors.is_empty() { "none".to_string() } else { live.errors.join(" | ") }
         ),
     ));
+    // what the window warns about now (a voice app switched, OBS recording twice): 0.15.0-beta.23, "none" said out loud
+    out.push_str(&section(
+        "Warnings",
+        &if live.notices.is_empty() {
+            "none".to_string()
+        } else {
+            live.notices.join("\n")
+        },
+    ));
     let mut channels = String::new();
     for c in settings
         .get("channels")
@@ -134,40 +152,34 @@ pub fn build(settings: &Value, live: &Live, qt_version: &str, obs: Option<&Value
             .as_array()
             .into_iter()
             .flatten()
-            .map(|e| {
-                format!(
-                    "{}{}",
-                    e["type"].as_str().unwrap_or("?"),
-                    if e["bypass"].as_bool().unwrap_or(false) {
-                        " (off)"
-                    } else {
-                        ""
-                    }
-                )
-            })
+            .map(effect_text)
             .collect();
+        // (0.15.0-beta.23: the devices and apps by name, and each effect's values: a report said "6 app(s)", and the
+        // gate's threshold could not be seen)
         channels.push_str(&format!(
-            "{}: {}; {} device(s), {} app(s), own device {}, effects: {}\n",
+            "{}: {}; own device {}\n  devices: {}\n  apps: {}\n  effects: {}\n",
             c["id"].as_str().unwrap_or("?"),
             levels_and_mutes(c),
-            c["devices"].as_array().map(|a| a.len()).unwrap_or(0),
-            c["apps"].as_array().map(|a| a.len()).unwrap_or(0),
             c["separate_output"].as_bool().unwrap_or(false),
+            names(&c["devices"], "the default microphone"),
+            names(&c["apps"], "none"),
             if effects.is_empty() {
                 "none".into()
             } else {
-                effects.join(", ")
+                effects.join("; ")
             }
         ));
     }
     out.push_str(&section(
         "Settings",
         &format!(
-            "look {}, glass {}, buffer {} frames, update channel {}\n{}",
+            "look {}, glass {}, buffer {} frames, update channel {}\n{}\nplugins taken off: {}\n{}",
             settings["look"].as_str().unwrap_or("?"),
             settings["glass"],
             settings["buffer_frames"],
             settings["update_channel"].as_str().unwrap_or("?"),
+            look_text(settings),
+            retired_plugins(settings),
             channels
         ),
     ));
@@ -203,6 +215,9 @@ pub fn build(settings: &Value, live: &Live, qt_version: &str, obs: Option<&Value
         "Sluice's devices and links (each link once: what plays into what)",
         &sluice_links(&run("pw-link", &["-l"])),
     ));
+    for (title, body) in window {
+        out.push_str(&section(title, body));
+    }
     out.push_str(&section(
         "Log (the last 200 lines)",
         &tail(&crate::log::log_path(), 200),
@@ -214,6 +229,192 @@ pub fn build(settings: &Value, live: &Live, qt_version: &str, obs: Option<&Value
         .trim()
         .to_string();
     sluice_dsp::service::redact::anonymize(&out, &home, &user, &host)
+}
+
+/// The graphics cards and their drivers, from /sys/class/drm: "card1: amdgpu (1002:73BF)".
+pub fn graphics_cards() -> String {
+    let mut cards: Vec<String> = std::fs::read_dir("/sys/class/drm")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let rest = name.strip_prefix("card")?;
+            if rest.is_empty() || !rest.chars().all(|c| c.is_ascii_digit()) {
+                return None; // (card1-DP-1 and the like are its outputs)
+            }
+            let uevent =
+                std::fs::read_to_string(e.path().join("device/uevent")).unwrap_or_default();
+            let get = |k: &str| {
+                uevent
+                    .lines()
+                    .find_map(|l| l.strip_prefix(k))
+                    .unwrap_or("?")
+                    .to_string()
+            };
+            Some(format!("{name}: {} ({})", get("DRIVER="), get("PCI_ID=")))
+        })
+        .collect();
+    cards.sort();
+    if cards.is_empty() {
+        "graphics cards: none found".into()
+    } else {
+        format!("graphics cards: {}", cards.join(", "))
+    }
+}
+
+/// "a, b" from a list of names, or "none" when it is empty; an empty name is `blank` (a channel's "" device is the
+/// default microphone).
+fn names(list: &Value, blank: &str) -> String {
+    let v: Vec<&str> = list
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|n| if n.is_empty() { blank } else { n })
+        .collect();
+    if v.is_empty() {
+        "none".to_string()
+    } else {
+        v.join(", ")
+    }
+}
+
+/// An effect with its values: "noise_gate (depth_db 24, threshold_db -45)", and "off" when it is.
+fn effect_text(e: &Value) -> String {
+    let mut params: Vec<String> = e["params"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(k, v)| match v.as_f64() {
+            Some(n) => format!("{k} {}", (n * 100.0).round() / 100.0),
+            None => format!("{k} {v}"),
+        })
+        .collect();
+    params.sort();
+    format!(
+        "{}{}{}",
+        e["type"].as_str().unwrap_or("?"),
+        if params.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", params.join(", "))
+        },
+        if e["bypass"].as_bool().unwrap_or(false) {
+            " off"
+        } else {
+            ""
+        }
+    )
+}
+
+/// The settings of the look that change how much drawing the window does.
+fn look_text(s: &Value) -> String {
+    let or = |k: &str, d: &str| {
+        s[k].as_str()
+            .filter(|v| !v.is_empty())
+            .unwrap_or(d)
+            .to_string()
+    };
+    format!(
+        "smoothness {}, readouts {} ({}), reduce effects {}, text size {}, levels shown as {}, accent {}",
+        or("smoothness", "smooth"),
+        or("readout_mode", "auto"),
+        or("readout_all", "A"),
+        s["reduce_effects"].as_bool().unwrap_or(false),
+        or("text_size", "normal"),
+        or("level_units", "both"),
+        or("accent", "plasma")
+    )
+}
+
+/// The VST3 plugins taken off channels (kept in the settings, not loaded), or "none".
+fn retired_plugins(s: &Value) -> String {
+    let mut out = vec![];
+    for c in s["channels"].as_array().into_iter().flatten() {
+        for e in c["effects"].as_array().into_iter().flatten() {
+            let t = e["type"].as_str().unwrap_or("");
+            if e["kind"].as_str() == Some("vst3") || t == "plugin" || t == "vst3" {
+                let name = e["plugin_name"]
+                    .as_str()
+                    .filter(|n| !n.is_empty())
+                    .or(e["name"].as_str())
+                    .unwrap_or("a plugin");
+                out.push(format!("{}: {name}", c["id"].as_str().unwrap_or("?")));
+            }
+        }
+    }
+    if out.is_empty() {
+        "none".into()
+    } else {
+        out.join(", ")
+    }
+}
+
+/// The window's own use of memory and processor time, read from /proc (the window that is running, also when the command
+/// line makes the report): "memory 108 MB (49 MB its own), processor 1.8% on average since it started, 12 threads".
+fn usage() -> String {
+    let pid = std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.chars().all(|c| c.is_ascii_digit()))
+        .find(|p| {
+            std::fs::read_to_string(format!("/proc/{p}/comm"))
+                .is_ok_and(|c| c.trim() == "sluice-window")
+        });
+    let Some(pid) = pid else {
+        return "the window is not running".into();
+    };
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default();
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    let uptime = std::fs::read_to_string("/proc/uptime").unwrap_or_default();
+    // SAFETY: sysconf only reads a value
+    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as f64;
+    usage_text(&status, &stat, &uptime, hz)
+}
+
+fn usage_text(status: &str, stat: &str, uptime: &str, hz: f64) -> String {
+    let field = |k: &str| {
+        status
+            .lines()
+            .find(|l| l.starts_with(k))
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0)
+    };
+    // (the fields after the program's name, which is in brackets and may hold spaces)
+    let after: Vec<&str> = stat
+        .rsplit_once(')')
+        .map(|(_, r)| r.split_whitespace().collect())
+        .unwrap_or_default();
+    let num = |i: usize| {
+        after
+            .get(i)
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0)
+    };
+    let up: f64 = uptime
+        .split_whitespace()
+        .next()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.0);
+    // utime, stime and starttime are fields 14, 15 and 22 of /proc/<pid>/stat: 11, 12 and 19 after the name
+    let busy = (num(11) + num(12)) / hz;
+    let alive = up - num(19) / hz;
+    let cpu = if alive > 0.0 {
+        100.0 * busy / alive
+    } else {
+        0.0
+    };
+    format!(
+        "memory {} MB ({} MB its own), processor {:.1}% on average since it started, {} threads",
+        field("VmRSS:") / 1024,
+        field("RssAnon:") / 1024,
+        cpu,
+        field("Threads:")
+    )
 }
 
 /// A channel's levels and mutes: "Listen 80%, Broadcast 100% (muted)".
@@ -367,11 +568,13 @@ fn obs_text(o: &Value) -> String {
     let why = o["detail"]
         .as_str()
         .filter(|d| !d.is_empty() && status != "connected");
+    // (0.15.0-beta.23: no space at the end when OBS gives no version, as when it is closed)
+    let version = o["version"].as_str().filter(|v| !v.is_empty());
     format!(
-        "{}{} {}{}{}\nsources: {}",
+        "{}{}{}{}{}\nsources: {}",
         status,
         why.map(|d| format!(": {d}")).unwrap_or_default(),
-        o["version"].as_str().unwrap_or(""),
+        version.map(|v| format!(" {v}")).unwrap_or_default(),
         if o["streaming"].as_bool().unwrap_or(false) {
             ", streaming"
         } else {
@@ -530,12 +733,68 @@ mod tests {
     #[test]
     fn the_report_is_cleaned_of_your_name_and_home() {
         let settings: Value = serde_json::from_str(include_str!("demo.json")).unwrap();
-        let report = build(&settings, &Live::default(), "6.4.2", None);
+        let window = [(
+            "Controllers".to_string(),
+            "none plugged in; 0 control(s) assigned".to_string(),
+        )];
+        let report = build(&settings, &Live::default(), "6.4.2", None, &window);
         let home = std::env::var("HOME").unwrap_or_default();
         if home.len() > 1 {
             assert!(!report.contains(&home), "the home folder is in the report");
         }
         assert!(report.contains("== Settings"));
         assert!(report.contains("mic:"));
+        // (0.15.0-beta.23) what was missing: warnings said out loud, the window's sections, the look's settings, apps,
+        // devices and effects' values
+        assert!(report.contains("== Warnings\nnone"), "{report}");
+        assert!(
+            report.contains("== Controllers\nnone plugged in"),
+            "{report}"
+        );
+        assert!(report.contains("smoothness smooth"), "{report}");
+        assert!(report.contains("plugins taken off: none"), "{report}");
+        assert!(report.contains("apps: spotify, vlc"), "{report}");
+        assert!(
+            report.contains("devices: alsa_input.usb-Elgato"),
+            "{report}"
+        );
+        assert!(
+            report.contains("highpass (cutoff_frequency_hz 80)"),
+            "{report}"
+        );
+    }
+
+    #[test]
+    fn its_own_use_is_read_from_proc() {
+        // (a made-up program, named with a space and a bracket as /proc allows)
+        let status =
+            "Name:\tsluice-window\nVmRSS:\t  110592 kB\nRssAnon:\t   50176 kB\nThreads:\t12\n";
+        let mut stat = vec!["4242", "(sluice) window)", "S"];
+        let rest: Vec<String> = (4..=52)
+            .map(|i| match i {
+                14 => "300".to_string(),  // utime: 3 s
+                15 => "100".to_string(),  // stime: 1 s
+                22 => "1000".to_string(), // started 10 s after boot
+                _ => "0".to_string(),
+            })
+            .collect();
+        stat.extend(rest.iter().map(String::as_str));
+        let text = usage_text(status, &stat.join(" "), "210.00 400.00", 100.0);
+        // busy 4 s over the 200 s it has run: 2%
+        assert_eq!(
+            text,
+            "memory 108 MB (49 MB its own), processor 2.0% on average since it started, 12 threads"
+        );
+    }
+
+    #[test]
+    fn an_effect_shows_its_values_and_whether_it_is_off() {
+        let e = serde_json::json!({"type": "noise_gate", "bypass": true, "params": {"threshold_db": -45.0, "depth_db": 24.0}});
+        assert_eq!(
+            effect_text(&e),
+            "noise_gate (depth_db 24, threshold_db -45) off"
+        );
+        let plain = serde_json::json!({"type": "eq", "bypass": false, "params": {}});
+        assert_eq!(effect_text(&plain), "eq");
     }
 }

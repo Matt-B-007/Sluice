@@ -38,6 +38,7 @@ impl qobject::Mixer {
     pub fn report_text(&self) -> QString {
         extern "C" {
             fn sluice_qt_version() -> *const std::os::raw::c_char;
+            fn sluice_graphics_info() -> *const std::os::raw::c_char;
         }
         let qt = unsafe { std::ffi::CStr::from_ptr(sluice_qt_version()) }
             .to_string_lossy()
@@ -55,18 +56,48 @@ impl qobject::Mixer {
         let mut settings = self.rust().data.clone();
         settings["hear_broadcast"] =
             Value::from(HEAR_BROADCAST.load(std::sync::atomic::Ordering::Relaxed));
-        let mut text = crate::report::build(&settings, &live, &qt, obs.as_ref());
-        // (whether desktop widgets use KDE's layer-shell, and why not: only the window knows, 0.15.0-beta.21)
-        if self.rust().data["desktop_widgets"]
+        // what only the window knows (0.15.0-beta.23: each says "none" out loud rather than being left out)
+        let graphics = format!(
+            "{}\n{}",
+            unsafe { std::ffi::CStr::from_ptr(sluice_graphics_info()) }.to_string_lossy(),
+            crate::report::graphics_cards()
+        );
+        let widgets = self.rust().data["desktop_widgets"]
             .as_array()
-            .is_some_and(|w| !w.is_empty())
-        {
-            text = text.replacen(
-                "== Log",
-                &format!("== Desktop widgets\n{}\n\n== Log", layer_status()),
-                1,
-            );
-        }
+            .map(|w| w.len())
+            .unwrap_or(0);
+        // (whether desktop widgets use KDE's layer-shell, and why not: 0.15.0-beta.21)
+        let widgets = if widgets == 0 {
+            "none".to_string()
+        } else {
+            format!("{widgets} on the desktop\n{}", layer_status())
+        };
+        let controllers = match MIDI.lock() {
+            Ok(m) => match m.as_ref() {
+                Some(h) => format!(
+                    "{}; {} control(s) assigned{}",
+                    if h.inputs() == 0 {
+                        "none plugged in".to_string()
+                    } else {
+                        h.port_names().join(", ")
+                    },
+                    h.bindings.len(),
+                    if h.denied.is_empty() {
+                        String::new()
+                    } else {
+                        format!("; not allowed to read: {}", h.denied.len())
+                    }
+                ),
+                None => "none plugged in".to_string(),
+            },
+            Err(_) => "unknown".to_string(),
+        };
+        let window = [
+            ("Window and graphics".to_string(), graphics),
+            ("Desktop widgets".to_string(), widgets),
+            ("Controllers".to_string(), controllers),
+        ];
+        let text = crate::report::build(&settings, &live, &qt, obs.as_ref(), &window);
         QString::from(text.as_str())
     }
 

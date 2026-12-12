@@ -99,12 +99,12 @@ ApplicationWindow {
 
     // Ctrl+M: mute or unmute your microphone (as in the Python window)
     Shortcut { sequence: "Ctrl+M"; context: Qt.ApplicationShortcut; onActivated: mixer.set_mic_muted(!mixer.mic_muted()) }
-    Shortcut { sequence: "Ctrl+,"; onActivated: settingsWindow.show() }
+    Shortcut { sequence: "Ctrl+,"; onActivated: lazy(settingsLoader).show() }
     Shortcut { sequence: "Ctrl+H"; onActivated: win.toggleHear() }
     Shortcut { sequence: "Ctrl+Shift+G"; onActivated: win.say(mixer.mark_glitch()) }
     Shortcut { sequence: "F11"; onActivated: win.toggleFullScreen() }
     Shortcut { sequence: "F1"; onActivated: win.showShortcuts() }
-    Shortcut { sequence: "Ctrl+Shift+O"; onActivated: { if (onAirPanel.visible) onAirPanel.close(); else onAirPanel.open() } }
+    Shortcut { sequence: "Ctrl+Shift+O"; onActivated: win.toggleOnAir() }
     property bool widgetsShown: true
     function toggleHear() {
         var on = !mixer.hear_broadcast()
@@ -178,12 +178,12 @@ ApplicationWindow {
             demo: mixer.demo
             skipped: win.settings.skipped_version || ""
             show: win.showing
-            onOpenSettings: settingsWindow.show()
-            onOpenHelp: function(from) { helpPanel.hearing = mixer.hear_broadcast(); helpPanel.open() }
+            onOpenSettings: lazy(settingsLoader).show()
+            onOpenHelp: function(from) { var h = lazy(helpLoader); h.hearing = mixer.hear_broadcast(); h.open() }
             onChooseShow: function(which) { win.showing = which }
-            onOpenOnAir: function(from) { onAirPanel.open() }
+            onOpenOnAir: function(from) { lazy(onAirLoader).open() }
             update: win.update
-            onUpdateClicked: settingsWindow.show()
+            onUpdateClicked: lazy(settingsLoader).show()
             healthy: mixer.demo || !!win.engineLive.running
             healthText: mixer.demo ? "All good" : (win.engineLive.running ? (!win.engineLive.health || win.engineLive.health.state === "ok" ? "All good" : win.engineLive.health.title) : (win.engineLive.status || "Starting"))
         }
@@ -452,11 +452,21 @@ ApplicationWindow {
         color: "#40ff453a"
         Text { anchors.centerIn: parent; text: mixer.problem; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(12)}
     }
-    SettingsWindow {
-        id: settingsWindow; mixer: theMixer; settings: win.settings; update: win.update; widgetsShown: win.widgetsShown
-        onAction: function(what) { win.act(what) }
+    // (0.15.0-beta.23) The side windows and dialogs below are made the first time they are needed, not when Sluice starts:
+    // most are never opened in a session, and together they were about a fifth of Sluice's own memory (10 MB).
+    // lazy(loader) makes one if it is not made yet and gives it; shown(loader) says whether it is open without making it.
+    function lazy(l) { l.active = true; return l.item }
+    function shown(l) { return l.item !== null && l.item.visible }
+    Loader {
+        id: settingsLoader; active: false
+        sourceComponent: Component {
+            SettingsWindow {
+                mixer: theMixer; settings: win.settings; update: win.update; widgetsShown: win.widgetsShown
+                onAction: function(what) { win.act(what) }
+            }
+        }
     }
-    HelpPanel { id: helpPanel; parent: shell; onChosen: function(what) { win.act(what) } }
+    Loader { id: helpLoader; active: false; sourceComponent: Component { HelpPanel { parent: shell; onChosen: function(what) { win.act(what) } } } }
     // A notice at the bottom of the window (0.15.0-beta.21): a voice app Sluice switched to Sluice: Mic, with Undo, and what
     // OBS records twice, with the way to fix it. Each is said once; it goes after half a minute or with ×.
     property real movesSeen: -1
@@ -516,16 +526,16 @@ ApplicationWindow {
     }
     // what Help and Settings ask for (0.15.0-beta.19: they were all in the Help menu)
     function act(what) {
-        if (what === "apps") appSetup.start()
+        if (what === "apps") lazy(appSetupLoader).start()
         else if (what === "tour") { tour.step = 0; tour.visible = true }
-        else if (what === "whatsnew") { whatsNew.notes = mixer.whats_new(); whatsNew.open() }
+        else if (what === "whatsnew") { var w = lazy(whatsNewLoader); w.notes = mixer.whats_new(); w.open() }
         else if (what === "shortcuts") win.showShortcuts()
         else if (what === "check") { textDialog.title = "Setup check"; textDialog.notes = "```\n" + mixer.cli(JSON.stringify(["--diagnose"])) + "\n```"; textDialog.open() }
         else if (what === "glitch") win.say(mixer.mark_glitch())
         else if (what === "refresh") { mixer.refresh_audio(); win.say("Looked at your devices and apps again.") }
-        else if (what === "report") reportDialog.start()
+        else if (what === "report") lazy(reportLoader).start()
         else if (what === "hear") win.toggleHear()
-        else if (what === "onair") onAirPanel.open()
+        else if (what === "onair") lazy(onAirLoader).open()
         else if (what === "about") win.showAbout()
         else if (what === "project") Qt.openUrlExternally("https://github.com/Matt-B-007/Sluice")
         else if (what === "discord") Qt.openUrlExternally("https://discord.gg/awDvJ5Vj2S")
@@ -533,10 +543,10 @@ ApplicationWindow {
         else if (what === "widgets-show") win.widgetsShown = true
         else if (what === "widgets-hide") win.widgetsShown = false
         else if (what === "widgets-close") win.edit("close_all_widgets", [])
-        else if (what === "controllers") { win.raiseWindow(); controllersDialog.open() }
+        else if (what === "controllers") { win.raiseWindow(); lazy(controllersLoader).open() }
         else if (what === "window-reset") { win.showNormal(); win.width = Math.min(1440, Screen.desktopAvailableWidth - 40); win.height = Math.min(900, Screen.desktopAvailableHeight - 40); win.raiseWindow() }
         else if (what === "reset") { win.raiseWindow(); resetDialog.open() }
-        else if (what === "uninstall") { win.raiseWindow(); uninstallDialog.start() }
+        else if (what === "uninstall") { win.raiseWindow(); lazy(uninstallLoader).start() }
     }
     function raiseWindow() { win.show(); win.raise(); win.requestActivate() }
     // A VST3 plugin that was on a channel: Sluice no longer loads them (0.15.0-beta.13), and the Python window said so once.
@@ -577,12 +587,17 @@ ApplicationWindow {
         return name
     }
     property string effectsChannel: ""
-    function openEffects(channel) { effectsChannel = channel.id; effectsWindow.show(); effectsWindow.raise() }
-    EffectsWindow {
-        id: effectsWindow
-        mixer: theMixer
-        channel: win.channels.find(function(c) { return c.id === win.effectsChannel }) || null
-        activity: win.engineLive.activity || ({})
+    function openEffects(channel) { effectsChannel = channel.id; var e = lazy(effectsLoader); e.show(); e.raise() }
+    function toggleOnAir() { if (shown(onAirLoader)) onAirLoader.item.close(); else lazy(onAirLoader).open() }
+    Loader {
+        id: effectsLoader; active: false
+        sourceComponent: Component {
+            EffectsWindow {
+                mixer: theMixer
+                channel: win.channels.find(function(c) { return c.id === win.effectsChannel }) || null
+                activity: win.engineLive.activity || ({})
+            }
+        }
     }
     ChannelDialogs { id: dialogs; parent: shell; anchors.fill: parent; mixer: theMixer; live: win.engineLive; sources: win.sourceList; apps: win.appList; channels: win.channels }
     Menu {
@@ -598,7 +613,7 @@ ApplicationWindow {
         MenuSeparator {}
         MenuItem { text: "Remove channel…"; enabled: cardMenu.channel && cardMenu.channel.id !== "desktop"; onTriggered: dialogs.openRemove(cardMenu.channel) }
     }
-    OnAirPanel { id: onAirPanel; parent: shell; mixer: theMixer; settings: win.settings; live: win.engineLive }
+    Loader { id: onAirLoader; active: false; sourceComponent: Component { OnAirPanel { parent: shell; mixer: theMixer; settings: win.settings; live: win.engineLive } } }
     Tour {
         id: tour
         parent: shell
@@ -607,7 +622,7 @@ ApplicationWindow {
         mixer: theMixer
         visible: mixer.snapshot === "" && (win.settings.hints_seen || []).indexOf("firstrun") < 0
     }
-    WhatsNew { id: whatsNew; parent: shell; mixer: theMixer }
+    Loader { id: whatsNewLoader; active: false; sourceComponent: Component { WhatsNew { parent: shell; mixer: theMixer } } }
     TextDialog { id: textDialog; parent: shell }
     SluiceDialog {
         id: resetDialog
@@ -623,10 +638,10 @@ ApplicationWindow {
             HudButton { text: "Reset"; tone: Theme.mute; onClicked: { resetDialog.close(); win.say(mixer.reset_settings()) } }
         ]
     }
-    UninstallDialog { id: uninstallDialog; parent: shell; mixer: theMixer }
-    AppSetupDialog { id: appSetup; parent: shell; mixer: theMixer; channels: win.channels; settings: win.settings }
-    ReportDialog { id: reportDialog; parent: shell; mixer: theMixer }
-    ControllersDialog { id: controllersDialog; parent: shell; mixer: theMixer; channels: win.channels }
+    Loader { id: uninstallLoader; active: false; sourceComponent: Component { UninstallDialog { parent: shell; mixer: theMixer } } }
+    Loader { id: appSetupLoader; active: false; sourceComponent: Component { AppSetupDialog { parent: shell; mixer: theMixer; channels: win.channels; settings: win.settings } } }
+    Loader { id: reportLoader; active: false; sourceComponent: Component { ReportDialog { parent: shell; mixer: theMixer } } }
+    Loader { id: controllersLoader; active: false; sourceComponent: Component { ControllersDialog { parent: shell; mixer: theMixer; channels: win.channels } } }
 
     // updates: checked once a day at start (Settings › Updates), shown as a pill in the top bar
     property var update: ({})
@@ -664,7 +679,7 @@ ApplicationWindow {
             })
             item.tooltip = Qt.binding(function() { return "Sluice: " + (win.micMuted ? "microphone muted" : "microphone live") })
             item.toggleWindow.connect(function() { if (win.visible) win.hide(); else { win.show(); win.raise(); win.requestActivate() } })
-            item.openOnAir.connect(function() { win.show(); onAirPanel.open() })
+            item.openOnAir.connect(function() { win.show(); lazy(onAirLoader).open() })
             item.quitSluice.connect(function() { win.quitting = true; Qt.quit() })
         }
     }
@@ -704,8 +719,8 @@ ApplicationWindow {
         onTriggered: {
             var seen = win.settings.notified_version || ""
             if (!mixer.demo && mixer.snapshot === "" && seen !== "" && seen !== mixer.version) {
-                whatsNew.notes = mixer.whats_new()
-                if (whatsNew.notes) whatsNew.open()
+                var notes = mixer.whats_new()
+                if (notes) { var w = lazy(whatsNewLoader); w.notes = notes; w.open() }
             } else if (!mixer.demo && seen === "") {
                 mixer.edit("set_notified_version", JSON.stringify([mixer.version]))
             }
@@ -719,7 +734,7 @@ ApplicationWindow {
         target: mixer
         function onControl_asked(asked) {
             if (asked.indexOf("show") >= 0) { win.show(); win.raise(); win.requestActivate() }
-            if (asked.indexOf("on-air") >= 0) { if (onAirPanel.visible) onAirPanel.close(); else onAirPanel.open() }
+            if (asked.indexOf("on-air") >= 0) win.toggleOnAir()
         }
         function onQuit_asked() { Qt.quit() }
         function onUpdate_changed() { win.readUpdate() }
@@ -770,19 +785,19 @@ ApplicationWindow {
             if (v === "effects" && mic) {
                 win.openEffects(mic)
                 // (with a size given, the effects window is drawn at its smallest)
-                if (mixer.snapshot_view.indexOf("@") >= 0) { effectsWindow.width = effectsWindow.minimumWidth; effectsWindow.height = effectsWindow.minimumHeight }
+                if (mixer.snapshot_view.indexOf("@") >= 0) { var e = lazy(effectsLoader); e.width = e.minimumWidth; e.height = e.minimumHeight }
             }
-            else if (v.indexOf("settings") === 0) { settingsWindow.section = Math.max(0, ["settings", "settings-desktop", "settings-updates", "settings-yours"].indexOf(v)); settingsWindow.show() }
-            else if (v === "onair") onAirPanel.open()
-            else if (v === "help") helpPanel.open()
+            else if (v.indexOf("settings") === 0) { var sw = lazy(settingsLoader); sw.section = Math.max(0, ["settings", "settings-desktop", "settings-updates", "settings-yours"].indexOf(v)); sw.show() }
+            else if (v === "onair") lazy(onAirLoader).open()
+            else if (v === "help") lazy(helpLoader).open()
             else if (v === "notice") notice.show("Discord now uses Sluice: Mic, so it gets your effects and your mute.", "Undo", "Discord")
             else if (v === "inputs" && mic) dialogs.openInputs(mic)
             else if (v === "apps") dialogs.openApps(win.channels.find(function(c) { return c.id === "music" }) || win.channels[1])
             else if (v === "add") dialogs.openAdd()
             else if (v === "tour") tour.visible = true
-            else if (v === "uninstall") uninstallDialog.start()
-            else if (v === "appsetup") appSetup.start()
-            else if (v === "measure" && mic) { win.openEffects(mic); effectsWindow.measure("room", mic) }
+            else if (v === "uninstall") lazy(uninstallLoader).start()
+            else if (v === "appsetup") lazy(appSetupLoader).start()
+            else if (v === "measure" && mic) { win.openEffects(mic); effectsLoader.item.measure("room", mic) }
             else if (v === "setup") { textDialog.title = "Setup check"; textDialog.notes = "```\nOK   PipeWire: running\n```"; textDialog.open() }
         }
     }
@@ -800,8 +815,8 @@ ApplicationWindow {
             // SLUICE_SNAPSHOT_VIEW: another part instead (effects, settings, onair, tour, inputs, apps)
             var view = win.snapView
             var target = shell
-            if (view === "effects" || view === "measure") target = effectsWindow.picture
-            else if (view.indexOf("settings") === 0) target = settingsWindow.picture
+            if (view === "effects" || view === "measure") target = lazy(effectsLoader).picture
+            else if (view.indexOf("settings") === 0) target = lazy(settingsLoader).picture
             else if (view === "readouts" && readoutGallery.item) target = readoutGallery.item
             target.grabToImage(function(result) { result.saveToFile(mixer.snapshot); Qt.quit() })
         }

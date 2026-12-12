@@ -59,18 +59,17 @@ The On Air panel (the On Air button in the top bar, Ctrl+Shift+O, or the tray ic
 ![On Air panel](docs/popover.png)
 ![Appearance](docs/appearance.png)
 
-## What's new in 0.15.0-beta.22
-- **Under a third of the processor time**: with the window open Sluice uses under a third of what beta.21 did. The dial readouts
-  draw only their own strip, and a silent channel's holds still; meters are drawn again only when they visibly move; the
-  window is told when there is something to do instead of asking 27 times a second.
-- **Dials no longer flicker**: while you drag or turn one, the sound follows at once and the change is saved when you let go.
-- **The voice chain tells the truth**: the gate, compressor and limiter show what the audio engine says they do (the gate
-  said "Open · talking" while nothing came out); the bar's halves say what they are, and *gate closed* when it is; its
-  groove looks the same along its whole length; long effect names fit.
-- **The bug report** says why OBS is not connected, where Broadcast really goes, and PipeWire's version in words.
+## What's new in 0.15.0-beta.23
+- **Less memory**: Settings, Effects, On Air, Help and five dialogs are made the first time you open them, not when Sluice
+  starts (about 8 MB less, a seventh of Sluice's own memory). A hidden window lets go of its drawings on the graphics card.
+- **A fuller bug report**: Sluice's own memory and processor use, each channel's devices and apps by name and each
+  effect's values, how the window draws (the graphics system, the screen's scale, your graphics cards), the look's
+  settings, and *none* said out loud for warnings, widgets, controllers and plugins.
+- **A clearer log**: one line when Sluice's devices are ready (not seventeen), which of your devices came late, and "from
+  nowhere yet" for an app that was not playing into anything.
 
-### In beta.21
-- Apps that go silent are caught; everything the Python window had is back; fuller bug reports.
+### In beta.22
+- Under a third of the processor time with the window open; dials no longer flicker; the voice chain tells the truth.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 
@@ -442,6 +441,8 @@ Sluice has two looks. *Settings › Look* has their choices (only those for the 
   on every channel, each channel its own, or *By each channel's kind* (a heartbeat for voices, warp rings for games, a spectrum for music).
   A channel with no sound holds its readout still after a few seconds, until the sound comes back.
 - **Reduce effects**: no glow, grid, scan lines or turning rings, and the readouts hold still.
+- **Smoothness**: how often the meters move. *Light* (15 times a second) uses the least processor time, about two thirds
+  of *Smooth* (30, the starting choice); *Max* (45) about a quarter more.
 
 The dials: drag up or down (Shift: finer), or select one and use the mouse
 wheel or the arrow keys; Home or a double-click puts it back to 0 dB; Enter or a right-click lets you type a level. The window is
@@ -517,23 +518,16 @@ hear it. To silence an app in the mix instead, keep it on its channel and mute t
 Normal runs log the important events. `sluice --debug` also logs every connection and command, and prints them in
 the terminal: use it when something does not connect. Nothing is ever logged from the audio thread.
 
-**To report a bug:** use **Help (?) › Report a problem** in the window, or run `sluice --report`. The file has the
-self-check results, versions, Sluice's devices and connections, your settings, CPU and USB details, how much CPU and memory
-Sluice itself uses (see below), and this session's log (with the end of the one before it). It
-contains device names, app names and plugin paths, so look it over before sharing. Please also say what you did,
-what you expected, and what happened (silence, crackling, the wrong output...). If a plugin crashed it, send
-`crash.log` too. **Settings › Your settings › Logs folder** opens the folder.
-
-**Sluice's own efficiency.** The first lines of the report carry a one-line summary (for example *Efficiency: CPU 1.2% of one core
-on average, RAM 180 MB (peak 210), audio load 4% average, 18% worst, no flags.*) and a section further down gives the detail: CPU
-(a percent of one core, the audio thread and helper programs included) with the window open and with it hidden, memory now and at its peak, how much of
-each audio block Sluice's own processing uses, how many meter updates a second it makes, where the CPU went (the window, the audio callback,
-other threads and helper programs) with the threads listed by name, how often it starts a helper program and what those cost, and
-which features were on (counts only:
-no device, app or channel names, and no audio). *Flags* name anything that looks wasteful, such as a hidden window using CPU,
-memory that keeps growing. A running Sluice keeps this in memory and saves a small snapshot
-once a minute and when it quits, so `sluice --report` from a terminal can show it too. The time each single effect takes is not
-measured: that would put a clock on the audio thread.
+**To report a bug:** use **Help (?) › Report a problem** in the window, or run `sluice --report`. The report has:
+Sluice's version and how much memory and processor time the window uses; your system, PipeWire and WirePlumber; Sluice's
+audio (running, dropouts, its load); the warnings showing now; your settings, with each channel's levels and mutes, its
+devices and apps by name and each effect's values; the look's settings that change how much drawing the window does; the
+mixes and where they go; every app playing, where Sluice asked it to go and where it really plays; OBS; Sluice's devices and
+links; how the window draws (the graphics system, the screen's scale, the window's size, your graphics cards and their
+drivers); desktop widgets and controllers; and the end of the log. A part with nothing in it says *none*. Your home folder,
+user name and computer name are taken out, but it contains device names and app names, so look it over before sharing.
+Please also say what you did, what you expected, and what happened (silence, crackling, the wrong output...).
+**Settings › Your settings › Logs folder** opens the folder.
 
 Reports are named with the Sluice version, date and time (for example `sluice-report-0.9.7-2026-11-14-1002.txt`), so
 several of them are easy to tell apart. Each save writes one file, and the newest ten are kept in the folder.

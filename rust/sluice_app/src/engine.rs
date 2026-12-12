@@ -397,24 +397,27 @@ impl Engine {
     // ------------------------------------------------------------- devices
     fn make_devices(&mut self, settings: &Settings) {
         let wanted = settings.devices();
+        let mut ready = 0;
         for (name, props) in &wanted {
             if self.made.get(name) == Some(props) {
                 continue;
             }
             match self.control.create_node(name, props.clone()) {
                 Ok(Ok(())) => {
-                    // (in the log again since 0.15.0-beta.19: the Rust window wrote almost nothing there)
-                    let label = props
-                        .iter()
-                        .find(|(k, _)| k == "node.description")
-                        .map(|(_, v)| v.as_str())
-                        .unwrap_or(name.as_str());
-                    crate::note!("sluice: device ready: {label} ({name})");
+                    ready += 1;
                     self.made.insert(name.clone(), props.clone());
                 }
                 Ok(Err(e)) => error(&self.live, format!("Could not make the device {name}: {e}")),
                 Err(e) => error(&self.live, format!("Could not make the device {name}: {e}")),
             }
+        }
+        // (one line, 0.15.0-beta.23: a line for each of the seventeen filled the log, and a bug report's 200 lines reached
+        // back only four sessions. A device that could not be made is still named, above.)
+        if ready > 0 {
+            crate::note!(
+                "sluice: {ready} device{} ready",
+                if ready == 1 { "" } else { "s" }
+            );
         }
         let names: Vec<String> = wanted.iter().map(|(n, _)| n.clone()).collect();
         let gone: Vec<String> = self

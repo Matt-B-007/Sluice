@@ -146,6 +146,8 @@ fn report(path: Option<&str>) -> i32 {
         &live,
         "(not loaded: written from the command line)",
         None,
+        // (the graphics cards; the window's own drawing, widgets and controllers only the window knows)
+        &[("Graphics".to_string(), report::graphics_cards())],
     );
     let saved = match path {
         Some(p) if !p.is_empty() => std::fs::write(p, &text)

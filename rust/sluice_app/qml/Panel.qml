@@ -27,7 +27,8 @@ Item {
             fillMode: Image.PreserveAspectCrop
             smooth: true
         }
-        layer.enabled: true
+        // (only while it shows: 0.15.0-beta.23. It was on with Glass at 0 too, where nothing shows through)
+        layer.enabled: visible
         layer.smooth: true
     }
     Canvas {

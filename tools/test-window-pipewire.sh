@@ -53,7 +53,7 @@ defaults() { pw-metadata -n default 0 2>/dev/null || true; }
 before_sink="$(defaults | sed -n 's/.*default.configured.audio.sink.*"name":"\([^"]*\)".*/\1/p')"
 # (the test tells the window to quit at the end, as a logout does; SLUICE_QUIT_AFTER is only a backstop. It used to be
 # the only way, after 32 seconds, which a slow GitHub machine could reach before the test had finished.)
-SLUICE_DEBUG_LEVELS=1 SLUICE_QUIT_AFTER=240 QT_QPA_PLATFORM=offscreen "$window" >"$XDG_RUNTIME_DIR/window.log" 2>&1 &
+SLUICE_TEST_REPORT="$XDG_RUNTIME_DIR/report.txt" SLUICE_DEBUG_LEVELS=1 SLUICE_QUIT_AFTER=240 QT_QPA_PLATFORM=offscreen "$window" >"$XDG_RUNTIME_DIR/window.log" 2>&1 &
 pid=$!
 doing "the window makes its devices and takes the defaults"
 ok=false
@@ -261,6 +261,18 @@ for _ in $(seq 1 40); do
     fi
 done
 "$back" || fail "Sluice did not take the default output back after WirePlumber restarted"
+doing "the bug report has every section"
+# (0.15.0-beta.23) the report the window makes, as Help › Report a problem does (SLUICE_TEST_REPORT, eight seconds after
+# it started): what used to be missing, and "none" said out loud
+report="$XDG_RUNTIME_DIR/report.txt"
+[ -s "$report" ] || fail "the window did not write its bug report"
+for part in "== Warnings" "== Window and graphics" "Qt Quick draws with" "graphics cards:" "== Desktop widgets" \
+    "== Controllers" "memory " "MB its own" "smoothness " "plugins taken off:" "  devices: " "  apps: " "  effects: " \
+    "PipeWire 1." "== Log"; do
+    grep -qF -- "$part" "$report" || fail "the bug report has no \"$part\""
+done
+grep -q "device ready:" "$XDG_STATE_HOME/sluice/sluice.log" && fail "the log still has a line for each device made"
+grep -qE "sluice: [0-9]+ devices ready" "$XDG_STATE_HOME/sluice/sluice.log" || fail "the log does not say the devices are ready"
 doing "the window quits and gives everything back"
 kill -TERM "$pid" 2>/dev/null || true
 for _ in $(seq 1 150); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
