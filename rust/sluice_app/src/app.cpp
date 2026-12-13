@@ -138,7 +138,7 @@ extern "C" const char *sluice_graphics_info()
         }
         break;
     }
-    // Which graphics card draws (0.15.0-beta.26: a computer with two, AMD and NVIDIA, did not say which). Asked of a
+    // Which graphics card draws (0.15.0-beta.27: a computer with two, AMD and NVIDIA, did not say which). Asked of a
     // small OpenGL context of our own, made once: it is given the same card and driver as the window's.
     static QString card;
     if (card.isEmpty()) {

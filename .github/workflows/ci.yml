@@ -32,6 +32,10 @@ jobs:
           pkgs="$pkgs qml6-module-qtquick-layouts qml6-module-qtquick-window qml6-module-qtquick-templates"
           pkgs="$pkgs qml6-module-qtqml-workerscript qml6-module-qt-labs-platform"
           opts="-o Acquire::Retries=2 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15"
+          # GitHub's machine comes with Microsoft's package source, which Sluice needs nothing from; when it refuses
+          # (403 Forbidden, December 2026) apt-get update fails even though Ubuntu's own sources worked. So it goes first.
+          # (0.15.0-beta.27)
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           if sudo apt-get $opts update && sudo apt-get $opts install -y --no-install-recommends $pkgs; then
             echo "Installed."
           else
@@ -63,7 +67,7 @@ jobs:
           pip install pyflakes "shellcheck-py==$SHELLCHECK_PY" "ruff==$RUFF_VERSION"
       - name: Check shell scripts (bash -n + shellcheck), the bridge and tools (pyflakes, ruff format --check) and the version files (scripts/check.sh shell python)
         run: bash scripts/check.sh shell python
-  # 0.15.0-beta.26: the same build and checks as the "rust" job, inside four other distributions, with the packages Sluice's own
+  # 0.15.0-beta.27: the same build and checks as the "rust" job, inside four other distributions, with the packages Sluice's own
   # installer asks for on each (bin/sluice-distro). So a package name that is wrong on Fedora, a build that only works on
   # Ubuntu's Qt, or a test that only passes on Debian's tools shows up here before a release. Ubuntu (and Mint, which is
   # Ubuntu underneath) is the "rust" job above.
@@ -94,7 +98,7 @@ jobs:
     container:
       image: ${{ matrix.image }}
       # (a real init as process 1, which collects stopped processes as a computer's does: without it a stopped
-      # WirePlumber stayed a zombie for good; 0.15.0-beta.26)
+      # WirePlumber stayed a zombie for good; 0.15.0-beta.27)
       options: --init
     defaults:
       run:
@@ -108,7 +112,7 @@ jobs:
             fedora) dnf install -y git-core ;;
             arch) pacman -Syu --noconfirm --needed git ;;
             # (Tumbleweed's image has busybox's cut-down gawk, which Qt's development files cannot use: the real one
-            # replaces it, as a desktop install has. 0.15.0-beta.26)
+            # replaces it, as a desktop install has. 0.15.0-beta.27)
             opensuse*) zypper --non-interactive install git-core && zypper --non-interactive install --force-resolution gawk ;;
           esac
       - uses: actions/checkout@v5
@@ -145,7 +149,10 @@ jobs:
           # (Fedora's rustup package gives rustup-init, which sets rustup up in ~/.cargo first)
           if ! command -v rustup >/dev/null 2>&1; then rustup-init -y --profile minimal --default-toolchain none; fi
           export PATH="$HOME/.cargo/bin:$PATH"
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          # (the whole PATH for the later steps, not GITHUB_PATH: in a container GitHub can make PATH from the image's own
+          # settings plus what was added, and an image that declares none was left with only ~/.cargo/bin, so the next
+          # step could not even find bash. 0.15.0-beta.27)
+          echo "PATH=$PATH" >> "$GITHUB_ENV"
           version="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust/sluice_dsp/rust-toolchain.toml)"
           rustup toolchain install "$version" --profile minimal --component rustfmt --component clippy
           cargo --version

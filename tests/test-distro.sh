@@ -22,7 +22,7 @@ test_the_window_s_packages_on_each_family() {
     assert_contains "$(distro "$(osr ID=ubuntu)" command qtquick)" "qml6-module-qt-labs-platform libqt6widgets6"
     assert_eq "$(distro "$(osr ID=fedora)" command qtquick)" "sudo dnf install qt6-qtdeclarative qt6-qtbase-gui"
     assert_eq "$(distro "$(osr ID=opensuse-leap)" command qtquick)" "sudo zypper install qt6-declarative-imports libQt6Widgets6"
-    # (openSUSE calls them Mesa-libGL1 and Mesa-libEGL1: "libGL1" and "libEGL1" do not exist there, 0.15.0-beta.26)
+    # (openSUSE calls them Mesa-libGL1 and Mesa-libEGL1: "libGL1" and "libEGL1" do not exist there, 0.15.0-beta.27)
     assert_eq "$(distro "$(osr ID=opensuse-tumbleweed)" packages gl)" "Mesa-libGL1 Mesa-libEGL1 libxkbcommon-x11-0 fontconfig"
 }
 

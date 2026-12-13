@@ -261,7 +261,7 @@ Item {
         visible: root.activeFocus && root.focusByKeys
     }
     // Whether the focus came from the keyboard (Tab, or a key pressed on the dial): only then is the mark shown, not after
-    // a click. (0.15.0-beta.26: until now nothing set it, so the mark never showed. Qt 6.4 has no focusReason, so the
+    // a click. (0.15.0-beta.27: until now nothing set it, so the mark never showed. Qt 6.4 has no focusReason, so the
     // click says so itself.)
     property bool focusByKeys: false
     property bool focusByMouse: false

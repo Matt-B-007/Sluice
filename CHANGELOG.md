@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.15.0-beta.26
+## 0.15.0-beta.27
 **No loud start to a video, a fuller bug report, and Sluice checked on four more distributions** (from a tester's bug
 report on CachyOS and a code review by their AI, Friday).
 
@@ -23,6 +23,12 @@ report on CachyOS and a code review by their AI, Friday).
   (The openSUSE check also puts the real `gawk` in its container first: Tumbleweed's image has busybox's cut-down one,
   which clashes with what Qt's development files need. A desktop install has the real one, so this is the container's,
   not Sluice's.)
+- GitHub's checks: the new distributions' Rust step handed the later steps a PATH of only Rust's folder in some
+  containers (GitHub's `GITHUB_PATH` there), so the next step could not find bash; it now passes the whole PATH. And the
+  Ubuntu check drops the Microsoft package source GitHub's machines come with before refreshing: it answered 403
+  Forbidden, which made `apt-get update` fail though Ubuntu's own sources worked. Neither is in Sluice itself. The
+  release workflow drops it too, before both of its package refreshes (nothing else in it changed: not the signing, not
+  the files a release has).
 
 **The bug report** now also has:
 - which graphics card draws the window and its driver (a computer with an AMD and an NVIDIA card did not say which);

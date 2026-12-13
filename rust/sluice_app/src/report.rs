@@ -220,7 +220,7 @@ pub fn build(
     // every app's stream, where Sluice asked PipeWire to send it and where it really goes (0.15.0-beta.21: a stream that
     // went nowhere, as Chrome's did, was not in the report at all)
     out.push_str(&section("Apps playing", &streams(&dump)));
-    // how soon each app was moved to its channel after it started playing (0.15.0-beta.26)
+    // how soon each app was moved to its channel after it started playing (0.15.0-beta.27)
     out.push_str(&section(
         "App moves (the last ten: how soon after the app appeared)",
         &if live.app_moves.is_empty() {
@@ -433,7 +433,7 @@ fn usage_text(status: &str, stat: &str, uptime: &str, hz: f64) -> String {
     } else {
         0.0
     };
-    // (0.15.0-beta.26: the highest it has been and how long it has run, so a slow leak shows)
+    // (0.15.0-beta.27: the highest it has been and how long it has run, so a slow leak shows)
     let secs = alive.max(0.0) as u64;
     let running = if secs >= 3600 {
         format!("{} h {} min", secs / 3600, secs % 3600 / 60)
@@ -450,7 +450,7 @@ fn usage_text(status: &str, stat: &str, uptime: &str, hz: f64) -> String {
     )
 }
 
-/// The computer: its processor and memory (0.15.0-beta.26), from /proc/cpuinfo and /proc/meminfo.
+/// The computer: its processor and memory (0.15.0-beta.27), from /proc/cpuinfo and /proc/meminfo.
 fn computer_text(cpuinfo: &str, meminfo: &str) -> String {
     let model = cpuinfo
         .lines()
@@ -474,7 +474,7 @@ fn computer_text(cpuinfo: &str, meminfo: &str) -> String {
     )
 }
 
-/// How this copy was installed and where (0.15.0-beta.26).
+/// How this copy was installed and where (0.15.0-beta.27).
 fn install_text() -> String {
     let Ok(exe) = std::env::current_exe() else {
         return "unknown".into();
@@ -497,14 +497,14 @@ fn install_text() -> String {
         .and_then(|r| std::fs::read_to_string(r.join(".installed-by")).ok())
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty())
-        .unwrap_or_else(|| "install.sh or the one-line installer (which one was not written down before 0.15.0-beta.26)".into());
+        .unwrap_or_else(|| "install.sh or the one-line installer (which one was not written down before 0.15.0-beta.27)".into());
     format!(
         "in {}, by {by}",
         root.map(|r| r.display().to_string()).unwrap_or(folder)
     )
 }
 
-/// The settings that change how Qt draws or which graphics card it uses, when any is set (0.15.0-beta.26).
+/// The settings that change how Qt draws or which graphics card it uses, when any is set (0.15.0-beta.27).
 fn drawing_settings(get: impl Fn(&str) -> Option<String>) -> String {
     let set: Vec<String> = [
         "QT_QPA_PLATFORM",
@@ -531,7 +531,7 @@ fn drawing_settings(get: impl Fn(&str) -> Option<String>) -> String {
     }
 }
 
-/// Your real sound devices (not Sluice's), each with how it runs now (0.15.0-beta.26), from pw-dump.
+/// Your real sound devices (not Sluice's), each with how it runs now (0.15.0-beta.27), from pw-dump.
 fn sound_devices(dump: &str) -> String {
     let Ok(Value::Array(objects)) = serde_json::from_str::<Value>(dump) else {
         return "(pw-dump gave nothing)".into();
@@ -597,7 +597,7 @@ fn sound_devices(dump: &str) -> String {
     }
 }
 
-/// How the session before this one ended (0.15.0-beta.26), from the log: each session starts with a "--- sluice session
+/// How the session before this one ended (0.15.0-beta.27), from the log: each session starts with a "--- sluice session
 /// started" line, and a clean end says "shut down cleanly".
 fn last_session(log: &str) -> String {
     let starts: Vec<usize> = log
@@ -630,7 +630,7 @@ fn levels_and_mutes(c: &Value) -> String {
             100.0 * 10f64.powf(db / 60.0)
         };
         let muted = c["mutes"][id].as_bool().unwrap_or(false);
-        // (rounded first, and -0.0 made 0.0: a level a hair under zero said "-0.0 dB", 0.15.0-beta.26)
+        // (rounded first, and -0.0 made 0.0: a level a hair under zero said "-0.0 dB", 0.15.0-beta.27)
         let db = (db * 10.0).round() / 10.0 + 0.0;
         parts.push(format!(
             "{name} {pct:.0}% ({db:+.1} dB){}",

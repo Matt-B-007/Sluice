@@ -30,7 +30,7 @@ const REPLY_WAIT: Duration = Duration::from_secs(5);
 #[derive(Default, Clone)]
 struct NodeEntry {
     props: BTreeMap<String, String>,
-    /// when PipeWire announced it (0.15.0-beta.26: how soon after an app starts playing Sluice moves it, for the log)
+    /// when PipeWire announced it (0.15.0-beta.27: how soon after an app starts playing Sluice moves it, for the log)
     seen: Option<std::time::Instant>,
 }
 

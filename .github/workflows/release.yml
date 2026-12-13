@@ -60,6 +60,9 @@ jobs:
       # x86_64 only for now; another CPU builds them from rust/ (install.sh does it).
       - name: What Sluice is built with (libpipewire-0.3-dev, clang, Qt 6's development files)
         run: |
+          # GitHub's machine comes with Microsoft's package source, which Sluice needs nothing from; when it refuses
+          # (403 Forbidden, December 2026) apt-get update fails. So it goes first. (0.15.0-beta.27)
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y libpipewire-0.3-dev libspa-0.2-dev clang qt6-base-dev qt6-base-dev-tools qt6-declarative-dev \
             qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-window \
@@ -92,7 +95,10 @@ jobs:
           # 0.13.1: one list of every file's checksum (the House Standard's SHA256SUMS); both lists are signed below
           (cd out && sha256sum "sluice-${TAG}.zip") > out/SHA256SUMS
       - name: Install minisign
-        run: sudo apt-get update -q && sudo apt-get install -y minisign
+        run: |
+          # (Microsoft's package source goes first here too, as above)
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo apt-get update -q && sudo apt-get install -y minisign
       - name: Sign SHA256SUMS and the zip's checksum file with minisign
         env:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
