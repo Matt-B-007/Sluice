@@ -150,7 +150,7 @@ which puts it in its own folder (your settings stay), then delete the old folder
 | Arch, CachyOS, Manjaro, EndeavourOS | `sudo pacman -S --needed pipewire pipewire-pulse wireplumber libpulse xcb-util-cursor qt6-declarative qt6-base` |
 | Debian, Ubuntu (24.04+), Linux Mint, Pop!_OS | `sudo apt install pipewire pipewire-pulse wireplumber pulseaudio-utils libxcb-cursor0 libgl1 libegl1 libxkbcommon-x11-0 libfontconfig1 qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtqml-workerscript qml6-module-qt-labs-platform libqt6widgets6` |
 | Fedora, Nobara | `sudo dnf install pipewire pipewire-pulseaudio wireplumber pulseaudio-utils xcb-util-cursor mesa-libGL mesa-libEGL libxkbcommon-x11 fontconfig qt6-qtdeclarative qt6-qtbase-gui` |
-| openSUSE | `sudo zypper install pipewire pipewire-pulseaudio wireplumber pulseaudio-utils libxcb-cursor0 libGL1 libEGL1 libxkbcommon-x11-0 fontconfig qt6-declarative-imports libQt6Widgets6` |
+| openSUSE | `sudo zypper install pipewire pipewire-pulseaudio wireplumber pulseaudio-utils libxcb-cursor0 Mesa-libGL1 Mesa-libEGL1 libxkbcommon-x11-0 fontconfig qt6-declarative-imports libQt6Widgets6` |
 
 Only the Arch family has been run for real. The others use each distribution's documented package names and are
 covered by the script tests, but if one is wrong for your release, tell me with `sluice --report`.

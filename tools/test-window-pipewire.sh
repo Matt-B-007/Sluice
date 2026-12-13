@@ -47,6 +47,16 @@ pw-link() { timeout 15 pw-link "$@"; }
 pw-dump() { timeout 15 pw-dump; }
 pw-top() { timeout 15 pw-top "$@"; }
 ctl() { timeout 15 "$window" ctl "$@"; }
+# Whether a process still runs: there, and not a zombie (one that has stopped but was not yet collected by its parent).
+# (0.15.0-beta.25: WirePlumber is started by tools/start-test-pipewire.sh, which exits, so it is handed to process 1. In
+# GitHub's containers process 1 is a placeholder that never collects anything, so a stopped WirePlumber stayed a zombie,
+# `kill -0` still found it, and the test said "the old WirePlumber did not stop" on Debian, Fedora and Arch.)
+still_running() {
+    kill -0 "$1" 2>/dev/null || return 1
+    local state
+    state="$(sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f1)"
+    [ -n "$state" ] && [ "$state" != Z ] && [ "$state" != X ]
+}
 # what the test is doing now, so a log that stops shows where
 doing() { echo "  ... $*" >&2; }
 defaults() { pw-metadata -n default 0 2>/dev/null || true; }
@@ -239,8 +249,8 @@ doing "WirePlumber restarts"
 # told the window to quit before the new one was up; or the two ran together for a moment.)
 wp_pid="$(sed -n 3p "$XDG_RUNTIME_DIR/pids")"
 kill "$wp_pid"
-for _ in $(seq 1 50); do kill -0 "$wp_pid" 2>/dev/null || break; sleep 0.1; done
-kill -0 "$wp_pid" 2>/dev/null && fail "the old WirePlumber did not stop"
+for _ in $(seq 1 50); do still_running "$wp_pid" || break; sleep 0.1; done
+still_running "$wp_pid" && fail "the old WirePlumber did not stop"
 wireplumber >"$XDG_RUNTIME_DIR/wireplumber2.log" 2>&1 &
 echo $! >>"$XDG_RUNTIME_DIR/pids"
 seen=false
@@ -278,8 +288,8 @@ grep -q "device ready:" "$XDG_STATE_HOME/sluice/sluice.log" && fail "the log sti
 grep -qE "sluice: [0-9]+ devices ready" "$XDG_STATE_HOME/sluice/sluice.log" || fail "the log does not say the devices are ready"
 doing "the window quits and gives everything back"
 kill -TERM "$pid" 2>/dev/null || true
-for _ in $(seq 1 150); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
-kill -0 "$pid" 2>/dev/null && fail "the window did not quit within 30 seconds of being asked"
+for _ in $(seq 1 150); do still_running "$pid" || break; sleep 0.2; done
+still_running "$pid" && fail "the window did not quit within 30 seconds of being asked"
 wait "$pid" || fail "the window did not quit cleanly"
 defaults | grep -q sluice_ && fail "Sluice's devices are still the defaults after it quit"
 after_sink="$(defaults | sed -n 's/.*default.configured.audio.sink.*"name":"\([^"]*\)".*/\1/p')"

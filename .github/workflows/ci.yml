@@ -93,6 +93,9 @@ jobs:
             family: suse
     container:
       image: ${{ matrix.image }}
+      # (a real init as process 1, which collects stopped processes as a computer's does: without it a stopped
+      # WirePlumber stayed a zombie for good; 0.15.0-beta.25)
+      options: --init
     defaults:
       run:
         shell: bash   # (a container's steps run in sh otherwise; all four images have bash)

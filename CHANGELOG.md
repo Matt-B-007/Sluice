@@ -18,6 +18,9 @@ report on CachyOS and a code review by their AI, Friday).
 - tools/blender/render16.py renders into a new folder of its own in /tmp (or SLUICE_RENDER_OUT), not always
   /tmp/sluice-render/, which anyone on the computer could have made first.
 
+- openSUSE: the install command asked for `libGL1` and `libEGL1`, which openSUSE does not have, so zypper stopped; they
+  are `Mesa-libGL1` and `Mesa-libEGL1` (bin/sluice-distro, and the README's table). Found by the new openSUSE check.
+
 **The bug report** now also has:
 - which graphics card draws the window and its driver (a computer with an AMD and an NVIDIA card did not say which);
 - the computer's processor and memory;
@@ -47,6 +50,12 @@ As before, your home folder, user name and computer name are taken out.
 
 **Tests** (none loosened)
 - The real-PipeWire test checks the report's new parts (and keeps a copy with SLUICE_KEEP_REPORT=file).
+- The real-PipeWire test's "the old WirePlumber did not stop" was wrong in GitHub's containers (Debian, Fedora, Arch),
+  not Sluice: WirePlumber, started by a script that exits, is handed to process 1, which in those containers is a
+  placeholder that never collects stopped processes. The stopped WirePlumber stayed a "zombie", and `kill -0` (is this
+  number still taken?) said yes. The test now asks whether the process still runs (there, and not a zombie), for the
+  window's quitting too; and the containers start with `--init`, a real process 1, as on a computer. No check was
+  loosened: a WirePlumber or window that really keeps running still fails it.
 - New window tests: the computer, the drawing settings, the sound devices, how the last session ended, -0.0 dB, the most
   memory and the running time (the memory test's expected line gained them).
 
