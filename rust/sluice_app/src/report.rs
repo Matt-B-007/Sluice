@@ -70,18 +70,28 @@ pub fn build(
             usage()
         ),
     ));
+    out.push_str(&section(
+        "Last session",
+        &last_session(&std::fs::read_to_string(crate::log::log_path()).unwrap_or_default()),
+    ));
     let env = |k: &str| std::env::var(k).unwrap_or_else(|_| "(not set)".into());
     out.push_str(&section(
         "System",
         &format!(
-            "{}\nkernel {}\ndesktop {} ({})\nQt {}",
+            "{}\nkernel {}\ndesktop {} ({})\nQt {}\n{}\ninstalled: {}\nset for drawing: {}",
             os_name(),
             std::fs::read_to_string("/proc/sys/kernel/osrelease")
                 .unwrap_or_default()
                 .trim(),
             env("XDG_CURRENT_DESKTOP"),
             env("XDG_SESSION_TYPE"),
-            qt_version
+            qt_version,
+            computer_text(
+                &std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default(),
+                &std::fs::read_to_string("/proc/meminfo").unwrap_or_default()
+            ),
+            install_text(),
+            drawing_settings(|k| std::env::var(k).ok())
         ),
     ));
     let pw = run("pw-cli", &["info", "0"]);
@@ -118,6 +128,8 @@ pub fn build(
             pactl_kept.join("\n")
         ),
     ));
+    let dump = run("pw-dump", &[]);
+    out.push_str(&section("Your sound devices", &sound_devices(&dump)));
     out.push_str(&section(
         "Sluice's audio",
         &format!(
@@ -207,7 +219,20 @@ pub fn build(
     }
     // every app's stream, where Sluice asked PipeWire to send it and where it really goes (0.15.0-beta.21: a stream that
     // went nowhere, as Chrome's did, was not in the report at all)
-    out.push_str(&section("Apps playing", &streams(&run("pw-dump", &[]))));
+    out.push_str(&section("Apps playing", &streams(&dump)));
+    // how soon each app was moved to its channel after it started playing (0.15.0-beta.25)
+    out.push_str(&section(
+        "App moves (the last ten: how soon after the app appeared)",
+        &if live.app_moves.is_empty() {
+            "none since Sluice started".to_string()
+        } else {
+            live.app_moves
+                .iter()
+                .map(|(name, to, ms)| format!("{name} to {to}: {ms} ms"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        },
+    ));
     if let Some(o) = obs {
         out.push_str(&section("OBS", &obs_text(o)));
     }
@@ -408,13 +433,190 @@ fn usage_text(status: &str, stat: &str, uptime: &str, hz: f64) -> String {
     } else {
         0.0
     };
+    // (0.15.0-beta.25: the highest it has been and how long it has run, so a slow leak shows)
+    let secs = alive.max(0.0) as u64;
+    let running = if secs >= 3600 {
+        format!("{} h {} min", secs / 3600, secs % 3600 / 60)
+    } else {
+        format!("{} min", secs / 60)
+    };
     format!(
-        "memory {} MB ({} MB its own), processor {:.1}% on average since it started, {} threads",
+        "memory {} MB ({} MB its own, the most {} MB), processor {:.1}% on average since it started, {} threads\nrunning for {running}",
         field("VmRSS:") / 1024,
         field("RssAnon:") / 1024,
+        field("VmHWM:") / 1024,
         cpu,
         field("Threads:")
     )
+}
+
+/// The computer: its processor and memory (0.15.0-beta.25), from /proc/cpuinfo and /proc/meminfo.
+fn computer_text(cpuinfo: &str, meminfo: &str) -> String {
+    let model = cpuinfo
+        .lines()
+        .find(|l| l.starts_with("model name"))
+        .and_then(|l| l.split_once(':'))
+        .map(|(_, v)| v.trim().to_string())
+        .unwrap_or_else(|| "an unknown processor".into());
+    let threads = cpuinfo
+        .lines()
+        .filter(|l| l.starts_with("processor"))
+        .count();
+    let kb: f64 = meminfo
+        .lines()
+        .find(|l| l.starts_with("MemTotal:"))
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.0);
+    format!(
+        "computer: {model}, {threads} threads, {:.1} GB of memory",
+        kb / 1024.0 / 1024.0
+    )
+}
+
+/// How this copy was installed and where (0.15.0-beta.25).
+fn install_text() -> String {
+    let Ok(exe) = std::env::current_exe() else {
+        return "unknown".into();
+    };
+    let exe = exe.canonicalize().unwrap_or(exe);
+    let folder = exe
+        .parent()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
+    if exe.starts_with("/usr") {
+        return format!(
+            "by your package manager (the AUR's package or your distribution's), in {folder}"
+        );
+    }
+    if exe.components().any(|c| c.as_os_str() == "target") {
+        return format!("built from source, running from {folder}");
+    }
+    let root = exe.parent().and_then(|p| p.parent());
+    let by = root
+        .and_then(|r| std::fs::read_to_string(r.join(".installed-by")).ok())
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| "install.sh or the one-line installer (which one was not written down before 0.15.0-beta.25)".into());
+    format!(
+        "in {}, by {by}",
+        root.map(|r| r.display().to_string()).unwrap_or(folder)
+    )
+}
+
+/// The settings that change how Qt draws or which graphics card it uses, when any is set (0.15.0-beta.25).
+fn drawing_settings(get: impl Fn(&str) -> Option<String>) -> String {
+    let set: Vec<String> = [
+        "QT_QPA_PLATFORM",
+        "QSG_RHI_BACKEND",
+        "QT_QUICK_BACKEND",
+        "QSG_RENDER_LOOP",
+        "QT_SCALE_FACTOR",
+        "QT_SCREEN_SCALE_FACTORS",
+        "QT_ENABLE_HIGHDPI_SCALING",
+        "QT_FONT_DPI",
+        "DRI_PRIME",
+        "__NV_PRIME_RENDER_OFFLOAD",
+        "__GLX_VENDOR_LIBRARY_NAME",
+        "__EGL_VENDOR_LIBRARY_FILENAMES",
+        "LIBGL_ALWAYS_SOFTWARE",
+    ]
+    .iter()
+    .filter_map(|k| get(k).map(|v| format!("{k}={v}")))
+    .collect();
+    if set.is_empty() {
+        "nothing".into()
+    } else {
+        set.join(", ")
+    }
+}
+
+/// Your real sound devices (not Sluice's), each with how it runs now (0.15.0-beta.25), from pw-dump.
+fn sound_devices(dump: &str) -> String {
+    let Ok(Value::Array(objects)) = serde_json::from_str::<Value>(dump) else {
+        return "(pw-dump gave nothing)".into();
+    };
+    let mut lines = vec![];
+    for o in &objects {
+        if o["type"].as_str() != Some("PipeWire:Interface:Node") {
+            continue;
+        }
+        let props = &o["info"]["props"];
+        let class = props["media.class"].as_str().unwrap_or("");
+        let kind = match class {
+            "Audio/Sink" => "output",
+            "Audio/Source" => "input",
+            _ => continue,
+        };
+        let name = props["node.name"].as_str().unwrap_or("?");
+        if name.starts_with(crate::engine::PREFIX) {
+            continue;
+        }
+        let format = &o["info"]["params"]["Format"][0];
+        let pick = |key: &str, prop: &str| {
+            format[key]
+                .as_u64()
+                .map(|v| v.to_string())
+                .or_else(|| format[key].as_str().map(str::to_string))
+                .or_else(|| props[prop].as_u64().map(|v| v.to_string()))
+                .or_else(|| props[prop].as_str().map(str::to_string))
+        };
+        let how = match (
+            pick("format", "audio.format"),
+            pick("rate", "audio.rate"),
+            pick("channels", "audio.channels"),
+        ) {
+            (None, None, None) => "format not known while it is idle".to_string(),
+            (f, r, c) => format!(
+                "{} {} Hz, {} channels",
+                f.unwrap_or_else(|| "?".into()),
+                r.unwrap_or_else(|| "?".into()),
+                c.unwrap_or_else(|| "?".into())
+            ),
+        };
+        let virt = if props["node.virtual"].as_str() == Some("true")
+            || props["node.virtual"].as_bool() == Some(true)
+        {
+            ", virtual"
+        } else {
+            ""
+        };
+        lines.push(format!(
+            "{kind}: {name} ({}): {how}, {}{virt}",
+            props["node.description"]
+                .as_str()
+                .unwrap_or("no description"),
+            o["info"]["state"].as_str().unwrap_or("?")
+        ));
+    }
+    lines.sort();
+    if lines.is_empty() {
+        "none found".into()
+    } else {
+        lines.join("\n")
+    }
+}
+
+/// How the session before this one ended (0.15.0-beta.25), from the log: each session starts with a "--- sluice session
+/// started" line, and a clean end says "shut down cleanly".
+fn last_session(log: &str) -> String {
+    let starts: Vec<usize> = log
+        .match_indices("--- sluice session started")
+        .map(|(i, _)| i)
+        .collect();
+    let [.., before, now] = starts[..] else {
+        return "no earlier session in the log".into();
+    };
+    let earlier = &log[before..now];
+    if earlier.contains("shut down cleanly") {
+        return "ended cleanly".into();
+    }
+    let last = earlier
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty() && !l.starts_with("---"))
+        .unwrap_or("(nothing)");
+    format!("did NOT end cleanly (it crashed, froze, or was stopped); its last line: {last}")
 }
 
 /// A channel's levels and mutes: "Listen 80%, Broadcast 100% (muted)".
@@ -428,6 +630,8 @@ fn levels_and_mutes(c: &Value) -> String {
             100.0 * 10f64.powf(db / 60.0)
         };
         let muted = c["mutes"][id].as_bool().unwrap_or(false);
+        // (rounded first, and -0.0 made 0.0: a level a hair under zero said "-0.0 dB", 0.15.0-beta.25)
+        let db = (db * 10.0).round() / 10.0 + 0.0;
         parts.push(format!(
             "{name} {pct:.0}% ({db:+.1} dB){}",
             if muted { " muted" } else { "" }
@@ -722,6 +926,12 @@ mod tests {
             levels_and_mutes(&c),
             "Listen 0% (-60.0 dB) muted, Broadcast 100% (+0.0 dB)"
         );
+        // a level a hair under zero is +0.0 dB, never -0.0
+        let c = serde_json::json!({"levels": {"monitor": -0.02, "stream": -0.04}});
+        assert_eq!(
+            levels_and_mutes(&c),
+            "Listen 100% (+0.0 dB), Broadcast 100% (+0.0 dB)"
+        );
         let o = serde_json::json!({"status": "connected", "version": "33.0.3", "streaming": true, "recording": false,
             "sources": [{"name": "Mic", "kind": "pulse_input_capture", "device": "sluice_stream_mic", "muted": false}]});
         assert_eq!(
@@ -765,10 +975,62 @@ mod tests {
     }
 
     #[test]
+    fn the_computer_drawing_settings_and_devices_are_in_words() {
+        let cpu = "processor\t: 0\nmodel name\t: AMD Ryzen 7 9800X3D 8-Core Processor\n\nprocessor\t: 1\nmodel name\t: AMD Ryzen 7 9800X3D 8-Core Processor\n";
+        assert_eq!(
+            computer_text(cpu, "MemTotal:       65536000 kB\nMemFree: 1 kB\n"),
+            "computer: AMD Ryzen 7 9800X3D 8-Core Processor, 2 threads, 62.5 GB of memory"
+        );
+        assert_eq!(
+            computer_text("", ""),
+            "computer: an unknown processor, 0 threads, 0.0 GB of memory"
+        );
+        assert_eq!(drawing_settings(|_| None), "nothing");
+        assert_eq!(
+            drawing_settings(|k| (k == "DRI_PRIME").then(|| "1".to_string())),
+            "DRI_PRIME=1"
+        );
+        let dump = r#"[
+            {"type": "PipeWire:Interface:Node", "info": {"state": "running", "props": {"media.class": "Audio/Sink",
+              "node.name": "alsa_output.usb-Elgato", "node.description": "Wave XLR"},
+              "params": {"Format": [{"format": "S24LE", "rate": 48000, "channels": 2}]}}},
+            {"type": "PipeWire:Interface:Node", "info": {"state": "suspended", "props": {"media.class": "Audio/Source",
+              "node.name": "alsa_input.usb-Elgato", "node.description": "Wave XLR mic"}}},
+            {"type": "PipeWire:Interface:Node", "info": {"state": "running", "props": {"media.class": "Audio/Sink",
+              "node.name": "sluice_desktop", "node.description": "Sluice: Desktop"}}},
+            {"type": "PipeWire:Interface:Node", "info": {"props": {"media.class": "Stream/Output/Audio", "node.name": "chrome"}}}
+        ]"#;
+        assert_eq!(
+            sound_devices(dump),
+            "input: alsa_input.usb-Elgato (Wave XLR mic): format not known while it is idle, suspended\n\
+             output: alsa_output.usb-Elgato (Wave XLR): S24LE 48000 Hz, 2 channels, running"
+        );
+        assert_eq!(sound_devices("[]"), "none found");
+    }
+
+    #[test]
+    fn the_last_session_says_whether_it_ended_cleanly() {
+        let clean = "--- sluice session started 1\na\nsluice: shut down cleanly; x\n--- sluice session started 2\nb\n";
+        assert_eq!(last_session(clean), "ended cleanly");
+        let crashed = "--- sluice session started 1\n2026 sluice: moved Chrome\n--- sluice session started 2\nb\n";
+        assert_eq!(
+            last_session(crashed),
+            "did NOT end cleanly (it crashed, froze, or was stopped); its last line: 2026 sluice: moved Chrome"
+        );
+        assert_eq!(
+            last_session("--- sluice session started 1\n"),
+            "no earlier session in the log"
+        );
+        // an update in between: the session before it shut down cleanly first
+        let updated = "--- sluice session started 1\nsluice: shut down cleanly\n--- sluice putting in an update 2\n--- sluice session started 2\n";
+        assert_eq!(last_session(updated), "ended cleanly");
+    }
+
+    #[test]
     fn its_own_use_is_read_from_proc() {
         // (a made-up program, named with a space and a bracket as /proc allows)
         let status =
-            "Name:\tsluice-window\nVmRSS:\t  110592 kB\nRssAnon:\t   50176 kB\nThreads:\t12\n";
+            "Name:\tsluice-window\nVmHWM:\t  131072 kB\nVmRSS:\t  110592 kB\nRssAnon:\t   50176 kB\nThreads:\t12\n";
         let mut stat = vec!["4242", "(sluice) window)", "S"];
         let rest: Vec<String> = (4..=52)
             .map(|i| match i {
@@ -783,7 +1045,7 @@ mod tests {
         // busy 4 s over the 200 s it has run: 2%
         assert_eq!(
             text,
-            "memory 108 MB (49 MB its own), processor 2.0% on average since it started, 12 threads"
+            "memory 108 MB (49 MB its own, the most 128 MB), processor 2.0% on average since it started, 12 threads\nrunning for 3 min"
         );
     }
 

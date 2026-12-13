@@ -21,6 +21,9 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
+#include <QOffscreenSurface>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
 #include <QSize>
 #include <QTimer>
 #include <algorithm>
@@ -135,8 +138,30 @@ extern "C" const char *sluice_graphics_info()
         }
         break;
     }
-    text = QStringLiteral("Qt Quick draws with %1 (Qt platform %2)\nwindow %3")
-               .arg(api, QGuiApplication::platformName(), window).toStdString();
+    // Which graphics card draws (0.15.0-beta.25: a computer with two, AMD and NVIDIA, did not say which). Asked of a
+    // small OpenGL context of our own, made once: it is given the same card and driver as the window's.
+    static QString card;
+    if (card.isEmpty()) {
+        card = QStringLiteral("unknown");
+        if (QQuickWindow::graphicsApi() == QSGRendererInterface::OpenGL) {
+            QOffscreenSurface surface;
+            surface.create();
+            QOpenGLContext context;
+            if (context.create() && context.makeCurrent(&surface)) {
+                QOpenGLFunctions *gl = context.functions();
+                auto said = [gl](GLenum what) {
+                    const GLubyte *v = gl->glGetString(what);
+                    return v ? QString::fromLatin1(reinterpret_cast<const char *>(v)) : QStringLiteral("?");
+                };
+                card = QStringLiteral("%1 (%2), OpenGL %3").arg(said(GL_RENDERER), said(GL_VENDOR), said(GL_VERSION));
+                context.doneCurrent();
+            }
+        } else if (QQuickWindow::graphicsApi() == QSGRendererInterface::Software) {
+            card = QStringLiteral("none (drawn by the processor)");
+        }
+    }
+    text = QStringLiteral("Qt Quick draws with %1 (Qt platform %2)\ngraphics card drawing: %3\nwindow %4")
+               .arg(api, QGuiApplication::platformName(), card, window).toStdString();
     return text.c_str();
 }
 

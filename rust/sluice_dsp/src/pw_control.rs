@@ -30,6 +30,8 @@ const REPLY_WAIT: Duration = Duration::from_secs(5);
 #[derive(Default, Clone)]
 struct NodeEntry {
     props: BTreeMap<String, String>,
+    /// when PipeWire announced it (0.15.0-beta.25: how soon after an app starts playing Sluice moves it, for the log)
+    seen: Option<std::time::Instant>,
 }
 
 #[derive(Default, Clone)]
@@ -193,6 +195,7 @@ fn run_loop(
                                 global.id,
                                 NodeEntry {
                                     props: props.clone(),
+                                    seen: Some(std::time::Instant::now()),
                                 },
                             );
                             g.changed();
@@ -557,6 +560,12 @@ impl ControlCore {
                     .map(|(k, v)| (k.clone(), Value::from(v.as_str())))
                     .collect();
                 d.insert("id".into(), Value::from(*id));
+                if let Some(seen) = node.seen {
+                    d.insert(
+                        "seen_ms_ago".into(),
+                        Value::from(seen.elapsed().as_millis() as u64),
+                    );
+                }
                 Value::Object(d)
             })
             .collect();

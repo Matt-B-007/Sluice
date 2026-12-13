@@ -60,17 +60,15 @@ The On Air panel (the On Air button in the top bar, Ctrl+Shift+O, or the tray ic
 ![On Air panel](docs/popover.png)
 ![Settings › Look, with a picture of each look](docs/appearance.png)
 
-## What's new in 0.15.0-beta.24
-- **New looks**: Glass with a real frost, a magnified rim and a new Vivid background; Console with lit panels, a faint
-  grid and glowing tabs; Clean with soft gradients and shadows. Processor time as in beta.23 (measured).
-- **Tidier menus**: one popup frame everywhere; Settings in six pages with a search; **Set up apps** in the top bar with
-  how many apps need a look; Help only for help; Hear my stream in On Air; compact effect rows you drag to reorder; a
-  channel's apps with filters and **Move here**.
-- **Lighter**: fonts cut down (3 MB to 0.5 MB), no leftover icons, no Python bridge, a shorter changelog inside.
-- The README is now a start page, with everything else in [the guide](docs/GUIDE.md).
+## What's new in 0.15.0-beta.25
+- **No loud start to a video**: an app that starts to play is moved to its channel within 50 ms, not up to half a second.
+- **A fuller bug report**: which graphics card draws, your computer, how Sluice was installed, your sound devices, the
+  most memory used, how fast apps were moved, and whether the last session ended cleanly.
+- **Checked on more distributions**: GitHub now builds and tests Sluice on Debian, Fedora, Arch and openSUSE too.
+- A dial reached with Tab shows its focus ring.
 
-### In beta.23
-- Less memory (dialogs made when first opened), a fuller bug report and a clearer log.
+### In beta.24
+- New looks (Glass, Console, Clean), tidier menus and popups, a lighter download, and the guide in docs/GUIDE.md.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 

@@ -7,7 +7,7 @@ test_help_version_and_unknown_options() {
     fake_tree "$HOME/s"
     local cli="$HOME/s/bin/sluice-cli"
     assert_contains "$("$cli" --help)" "remote control (Stream Deck buttons, scripts): sluice ctl --help"
-    assert_eq "$("$cli" --version)" "sluice 0.15.0-beta.24"
+    assert_eq "$("$cli" --version)" "sluice 0.15.0-beta.25"
     local code=0
     "$cli" --frobnicate 2>/dev/null || code=$?
     assert_eq "$code" 2
@@ -29,13 +29,14 @@ test_the_quick_self_test_passes_on_a_whole_copy_and_names_what_is_missing() {
 test_the_bug_report_is_written_and_cleaned_of_names() {
     fake_tree "$HOME/s"
     mkdir -p "$HOME/.local/state/sluice"
-    echo "a line about $HOME/secret and token=abc123def456" > "$HOME/.local/state/sluice/sluice.log"
+    # (the token is made up: the test checks the report strips it out. gitleaks:allow tells secret scanners so.)
+    echo "a line about $HOME/secret and token=abc123def456" > "$HOME/.local/state/sluice/sluice.log" # gitleaks:allow
     "$HOME/s/bin/sluice-cli" --report "$HOME/report.txt" >/dev/null
     assert_file "$HOME/report.txt"
     local text
     text="$(cat "$HOME/report.txt")"
     assert_contains "$text" "Sluice bug report"
-    assert_contains "$text" "0.15.0-beta.24"
+    assert_contains "$text" "0.15.0-beta.25"
     assert_not_contains "$text" "$HOME"
     assert_not_contains "$text" "abc123def456"
 }

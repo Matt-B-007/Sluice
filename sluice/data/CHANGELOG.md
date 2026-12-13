@@ -1,5 +1,55 @@
 # Changelog
 
+## 0.15.0-beta.25
+**No loud start to a video, a fuller bug report, and Sluice checked on four more distributions** (from a tester's bug
+report on CachyOS and a code review by their AI, Friday).
+
+**Fixes**
+- An app that starts to play is moved to its channel within 50 ms; until now it could be up to half a second. Chrome makes
+  a new stream for each video, which plays into Desktop until it is moved: at Desktop's level (100%) instead of Browser's
+  (60%), a short loud start. Sluice looked at PipeWire every half second; now it acts on the next frame after PipeWire
+  changes, and looking is one number compared, so it costs nothing while nothing changes. Measured with the real-PipeWire
+  test: 22 and 48 ms.
+- (Not a bug: the log's "moved Google Chrome (stream 321)" again and again is a new stream each time, for each video,
+  with a number PipeWire gave out again. Something moving it back would say "keeps being moved back".)
+- A dial reached with Tab shows its focus ring. Nothing ever switched it on (`focusByKeys` stayed false); Qt 6.4 cannot
+  say how an item got the focus, so the dial notes a click itself.
+- The bug report says +0.0 dB for a level a hair under zero, not -0.0 dB.
+- tools/blender/render16.py renders into a new folder of its own in /tmp (or SLUICE_RENDER_OUT), not always
+  /tmp/sluice-render/, which anyone on the computer could have made first.
+
+**The bug report** now also has:
+- which graphics card draws the window and its driver (a computer with an AMD and an NVIDIA card did not say which);
+- the computer's processor and memory;
+- how Sluice was installed and where (install.sh now writes `.installed-by` in Sluice's folder; Sluice's own updates
+  keep it);
+- the most memory the window has used this session, and how long it has run, so a slow leak shows;
+- your real sound devices, each with its format, rate and channels;
+- how soon after it appeared each of the last ten apps was moved to its channel;
+- any setting that changes how Qt draws or which card it uses (QT_QPA_PLATFORM, QSG_RHI_BACKEND, DRI_PRIME, …);
+- whether the session before ended cleanly, and if not its last line.
+As before, your home folder, user name and computer name are taken out.
+
+**Checked on more distributions**
+- GitHub now builds Sluice and runs every check (the Rust tests, drawing every part of the window, the script tests, and
+  Sluice against a real PipeWire) on Debian 13, Fedora 45, Arch and openSUSE Tumbleweed too, besides Ubuntu 24.04. Each
+  installs the packages Sluice's own installer asks for on it (bin/sluice-distro), so a wrong package name fails there.
+  It runs on GitHub, so its first results come with the first push.
+
+**From the code review (Friday): what was not a bug**
+- "A secret in tests/test-cli.sh": a made-up token the test plants to check the report takes it out; now marked
+  `gitleaks:allow`, with a comment.
+- "Command injection through wpctl": wpctl is run without a shell, with its arguments one by one.
+- "Unsafe JSON.parse": the text is made by Sluice's own Rust, and JSON.parse makes `__proto__` a plain key.
+- "Unreachable drawing in the Clean dial": on purpose; the Clean dial has no tick marks.
+- "Path traversal in LookCard": it is only given Sluice's own background picture.
+- "git from PATH in check-version.py": a developer's tool; whoever can change PATH already runs the shell.
+
+**Tests** (none loosened)
+- The real-PipeWire test checks the report's new parts (and keeps a copy with SLUICE_KEEP_REPORT=file).
+- New window tests: the computer, the drawing settings, the sound devices, how the last session ended, -0.0 dB, the most
+  memory and the running time (the memory test's expected line gained them).
+
 ## 0.15.0-beta.24
 **New looks, tidier menus, and a lighter download** (from a tester's wishes: "the glass design can look more like an
 actual glass design", "make sure all of the UX is looking good, all menus are organized", and "are there things that can
@@ -234,48 +284,5 @@ Chrome went silent until the page was reloaded).
   be told to quit before the new one was up; the failure handler shows the window's messages rather than its level
   readings. No test was loosened.
 - The drawing test draws 63 parts: the notice bar is new, the demo has a pretend OBS and a list of installed programs.
-
-## 0.15.0-beta.20
-**Dials you can drag, steps you can see, and lists that fit and hold still** (from a tester's notes on beta.19).
-
-**Dials**
-- Dragging a dial works again. The window made every card again from the settings on each change, so the dial you were
-  dragging was replaced after its first step and the drag stopped (since beta.16). The cards, the outputs, the effects in
-  the Effects window and the desktop widgets are now made from their names, which change only when one is added, removed
-  or moved; a change of level or mute updates them in place. A dial also keeps its drag when the page around it could
-  scroll.
-- One notch of the wheel, or an arrow key, moves the number you see by one: 1% when the dials show percent, 1 dB when
-  they show dB (*Settings › Look › Show levels as*); Shift is a fine step of 0.1 dB. Beta.19 moved 1 dB, which is about 4%
-  near 100%. Just above silence (0%) the next step is 11%, the quietest level the dials have.
-- The effects' sliders keep showing the setting after you have dragged them (they stopped following a change made
-  elsewhere, such as a controller).
-
-**Lists that fit and hold still**
-- *Inputs…* wraps long device names inside the dialog (a real Elgato's "What … plays" ran past its edge), lists your
-  microphones first and what your outputs play under their own heading, with checkboxes in Sluice's look.
-- *Apps…* wraps long app names, and its buttons shorten a name that is too long for the dialog with "…".
-- The Headphones output list, the inputs, the apps playing now and OBS's sources in On Air were made again every time
-  the engine's numbers came (many times a second, twice a second for OBS), so an open list or a checkbox could be
-  replaced under the mouse. They are kept until a device, an app or a source really comes or goes. The Audio health
-  numbers and its Delay menu no longer remake themselves either.
-
-**Sluice's look everywhere**
-- Dropdowns (Settings, the Headphones output, the controllers) and checkboxes in Sluice's look: Qt's own were plain grey.
-  A dropdown keeps showing its setting after you choose, also when the setting changes elsewhere.
-
-**The README**
-- It says what the Rust window does today. Several passages still described the Python window: the searchable *App or
-  game* list, the Effects window's Room and Voice style choices and presets, OBS sources' levels, *Undo* for voice apps,
-  a warning when OBS records something twice, KDE's layer-shell for widgets, a status bar, a File menu. Those features
-  are listed under *Not back in the Rust window yet* in the README and on the road to 1.0. (Beta.17 said everything the
-  Python window had was back; these were missed.)
-
-**Tests**
-- New: a drag test. The window is started small, so the cards' page scrolls, and a dial is dragged with real mouse
-  events; the test fails if the level does not follow, or if the dial was made again during the drag. It failed on the
-  old code and passes now.
-- The demo has devices and apps with names as long as real ones, and the drawing test draws the main window, *Inputs…*
-  and the Effects window at their smallest (1000 × 640, and 520 × 400 for Effects): 60 parts, from 51. No test was
-  loosened.
 
 Earlier versions: CHANGELOG.md in Sluice's source, https://github.com/Matt-B-007/Sluice/blob/main/CHANGELOG.md

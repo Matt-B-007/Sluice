@@ -11,11 +11,15 @@ mockups shown while the look was chosen."""
 import math
 import os
 import sys
+import tempfile
 
 import bpy
 import mathutils
 
-OUT = os.environ.get("SLUICE_RENDER_OUT", "/tmp/sluice-render/")
+# Where the renders go: SLUICE_RENDER_OUT, or a new folder of your own in /tmp (0.15.0-beta.25: it was always
+# /tmp/sluice-render/, which anyone on the computer could make first, or point elsewhere with a link).
+OUT = os.environ.get("SLUICE_RENDER_OUT") or tempfile.mkdtemp(prefix="sluice-render-") + "/"
+print(f"Renders go to {OUT}")
 BLUE = (0.12, 0.45, 1.0, 1)
 ORANGE = (1.0, 0.42, 0.04, 1)
 

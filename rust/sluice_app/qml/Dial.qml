@@ -258,9 +258,14 @@ Item {
         anchors.centerIn: parent
         width: 120 * root.k - 2; height: width; radius: width / 2
         color: "transparent"; border.color: Theme.text; border.width: 1
-        visible: root.activeFocus && focusByKeys
-        property bool focusByKeys: false
+        visible: root.activeFocus && root.focusByKeys
     }
+    // Whether the focus came from the keyboard (Tab, or a key pressed on the dial): only then is the mark shown, not after
+    // a click. (0.15.0-beta.25: until now nothing set it, so the mark never showed. Qt 6.4 has no focusReason, so the
+    // click says so itself.)
+    property bool focusByKeys: false
+    property bool focusByMouse: false
+    onActiveFocusChanged: { if (activeFocus) focusByKeys = !focusByMouse; focusByMouse = false }
 
     onShownDbChanged: setLayer.requestPaint()
     // (0.15.0-beta.22) the sound's ring is drawn again only when what it shows changes: in the Console look one of its 40
@@ -294,7 +299,7 @@ Item {
         property real startY: 0
         property real startPos: 0
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onPressed: function(e) { startY = e.y; startPos = root.pos; root.forceActiveFocus(); if (e.button === Qt.RightButton) root.typeLevel(); else root.begin() }
+        onPressed: function(e) { startY = e.y; startPos = root.pos; root.focusByMouse = !root.activeFocus; root.forceActiveFocus(); root.focusByKeys = false; if (e.button === Qt.RightButton) root.typeLevel(); else root.begin() }
         onReleased: root.finish()
         onCanceled: root.finish()
         onDoubleClicked: function(e) { if (e.button === Qt.LeftButton) root.moved(0) }
@@ -320,6 +325,7 @@ Item {
     // Home puts it back to 0 dB; Enter (or a right-click) lets you type a level: "-6" or "-6 dB" in dB, "80%" in percent
     // (0.15.0-beta.19: the README promised these, but the Rust dial had lost them)
     Keys.onPressed: function(e) {
+        root.focusByKeys = true
         if (e.key === Qt.Key_Home) { root.moved(0); e.accepted = true }
         else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && !root.editing) { root.typeLevel(); e.accepted = true }
     }
@@ -362,6 +368,6 @@ Item {
         }
         return Math.max(Theme.minDb, Math.min(Theme.maxDb, to))
     }
-    Keys.onUpPressed: function(e) { root.moved(root.stepped(root.db, 1, (e.modifiers & Qt.ShiftModifier) !== 0)) }
-    Keys.onDownPressed: function(e) { root.moved(root.stepped(root.db, -1, (e.modifiers & Qt.ShiftModifier) !== 0)) }
+    Keys.onUpPressed: function(e) { root.focusByKeys = true; root.moved(root.stepped(root.db, 1, (e.modifiers & Qt.ShiftModifier) !== 0)) }
+    Keys.onDownPressed: function(e) { root.focusByKeys = true; root.moved(root.stepped(root.db, -1, (e.modifiers & Qt.ShiftModifier) !== 0)) }
 }

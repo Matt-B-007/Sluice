@@ -475,7 +475,7 @@ impl Engine {
             } else {
                 name
             };
-            streams.push(json!({"index": index, "key": key, "name": shown,
+            streams.push(json!({"index": index, "key": key, "name": shown, "age_ms": n["seen_ms_ago"].as_u64(),
                 "sink": sinks.get(&index).cloned().unwrap_or_default(), "names": aliases}));
         }
         if let Ok(mut l) = self.live.lock() {
@@ -543,10 +543,29 @@ impl Engine {
                     Some(target.to_string()),
                 )
                 .unwrap_or(false);
+            // how long after the app appeared (only for one that just started: an old one moved again says nothing)
+            let age = streams
+                .iter()
+                .find(|s| s["index"].as_u64() == Some(index))
+                .and_then(|s| s["age_ms"].as_u64())
+                .filter(|ms| *ms < 60_000);
+            if ok {
+                if let (Some(ms), Ok(mut l)) = (age, self.live.lock()) {
+                    l.app_moves.push((
+                        action["name"].as_str().unwrap_or("an app").to_string(),
+                        target.to_string(),
+                        ms,
+                    ));
+                    let extra = l.app_moves.len().saturating_sub(10);
+                    l.app_moves.drain(..extra);
+                }
+            }
             crate::note!(
-                "sluice: {} {} (stream {index}) from {} to {target}",
+                "sluice: {} {} (stream {index}){} from {} to {target}",
                 if ok { "moved" } else { "could not move" },
                 action["name"].as_str().unwrap_or("an app"),
+                age.map(|ms| format!(", {ms} ms after it appeared,"))
+                    .unwrap_or_default(),
                 action["from"]
                     .as_str()
                     .filter(|f| !f.is_empty())

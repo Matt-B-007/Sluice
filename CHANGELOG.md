@@ -1,5 +1,55 @@
 # Changelog
 
+## 0.15.0-beta.25
+**No loud start to a video, a fuller bug report, and Sluice checked on four more distributions** (from a tester's bug
+report on CachyOS and a code review by their AI, Friday).
+
+**Fixes**
+- An app that starts to play is moved to its channel within 50 ms; until now it could be up to half a second. Chrome makes
+  a new stream for each video, which plays into Desktop until it is moved: at Desktop's level (100%) instead of Browser's
+  (60%), a short loud start. Sluice looked at PipeWire every half second; now it acts on the next frame after PipeWire
+  changes, and looking is one number compared, so it costs nothing while nothing changes. Measured with the real-PipeWire
+  test: 22 and 48 ms.
+- (Not a bug: the log's "moved Google Chrome (stream 321)" again and again is a new stream each time, for each video,
+  with a number PipeWire gave out again. Something moving it back would say "keeps being moved back".)
+- A dial reached with Tab shows its focus ring. Nothing ever switched it on (`focusByKeys` stayed false); Qt 6.4 cannot
+  say how an item got the focus, so the dial notes a click itself.
+- The bug report says +0.0 dB for a level a hair under zero, not -0.0 dB.
+- tools/blender/render16.py renders into a new folder of its own in /tmp (or SLUICE_RENDER_OUT), not always
+  /tmp/sluice-render/, which anyone on the computer could have made first.
+
+**The bug report** now also has:
+- which graphics card draws the window and its driver (a computer with an AMD and an NVIDIA card did not say which);
+- the computer's processor and memory;
+- how Sluice was installed and where (install.sh now writes `.installed-by` in Sluice's folder; Sluice's own updates
+  keep it);
+- the most memory the window has used this session, and how long it has run, so a slow leak shows;
+- your real sound devices, each with its format, rate and channels;
+- how soon after it appeared each of the last ten apps was moved to its channel;
+- any setting that changes how Qt draws or which card it uses (QT_QPA_PLATFORM, QSG_RHI_BACKEND, DRI_PRIME, …);
+- whether the session before ended cleanly, and if not its last line.
+As before, your home folder, user name and computer name are taken out.
+
+**Checked on more distributions**
+- GitHub now builds Sluice and runs every check (the Rust tests, drawing every part of the window, the script tests, and
+  Sluice against a real PipeWire) on Debian 13, Fedora 45, Arch and openSUSE Tumbleweed too, besides Ubuntu 24.04. Each
+  installs the packages Sluice's own installer asks for on it (bin/sluice-distro), so a wrong package name fails there.
+  It runs on GitHub, so its first results come with the first push.
+
+**From the code review (Friday): what was not a bug**
+- "A secret in tests/test-cli.sh": a made-up token the test plants to check the report takes it out; now marked
+  `gitleaks:allow`, with a comment.
+- "Command injection through wpctl": wpctl is run without a shell, with its arguments one by one.
+- "Unsafe JSON.parse": the text is made by Sluice's own Rust, and JSON.parse makes `__proto__` a plain key.
+- "Unreachable drawing in the Clean dial": on purpose; the Clean dial has no tick marks.
+- "Path traversal in LookCard": it is only given Sluice's own background picture.
+- "git from PATH in check-version.py": a developer's tool; whoever can change PATH already runs the shell.
+
+**Tests** (none loosened)
+- The real-PipeWire test checks the report's new parts (and keeps a copy with SLUICE_KEEP_REPORT=file).
+- New window tests: the computer, the drawing settings, the sound devices, how the last session ended, -0.0 dB, the most
+  memory and the running time (the memory test's expected line gained them).
+
 ## 0.15.0-beta.24
 **New looks, tidier menus, and a lighter download** (from a tester's wishes: "the glass design can look more like an
 actual glass design", "make sure all of the UX is looking good, all menus are organized", and "are there things that can

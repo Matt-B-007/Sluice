@@ -106,6 +106,9 @@ pub struct Live {
     pub sources: Vec<(String, String)>,
     /// the apps playing now: (key, name)
     pub apps: Vec<(String, String)>,
+    /// the last apps Sluice moved to their channel, newest last: (name, channel's device, ms after the app appeared), for
+    /// the bug report (0.15.0-beta.25)
+    pub app_moves: Vec<(String, String, u64)>,
     /// the apps recording now: what each records from, and what Sluice changed (app setup's live checks)
     pub recordings: Vec<Recording>,
     /// what Sluice changed in other apps' recordings, newest last: (app, kind "obs" | "obs-back" | "mic", was)
@@ -745,12 +748,20 @@ impl Engine {
                 self.take_over(settings);
             }
             self.heal_silent_inputs(settings);
-            if restarted || self.control.generation() != self.generation {
+            if restarted {
                 self.relink(settings);
                 self.route_apps(settings);
             }
             self.autoroute(settings);
             self.check_moves();
+        }
+        // Something changed in PipeWire (an app started to play, a device came or went): acted on in this frame, within
+        // 50 ms. (0.15.0-beta.25: until now only every half second, so an app starting to play, Chrome's new stream for
+        // each video, played into Desktop at Desktop's volume for up to half a second before it was moved to its channel.
+        // Looking is one number compared; the work is done only when it changed.)
+        if self.control.generation() != self.generation {
+            self.relink(settings);
+            self.route_apps(settings);
         }
         let (load, _) = self.node.take_load();
         let mut channels = BTreeMap::new();

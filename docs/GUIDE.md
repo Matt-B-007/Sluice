@@ -336,12 +336,15 @@ Normal runs log the important events. `sluice --debug` also logs every connectio
 the terminal: use it when something does not connect. Nothing is ever logged from the audio thread.
 
 **To report a bug:** use **Help (?) › Report a problem** in the window, or run `sluice --report`. The report has:
-Sluice's version and how much memory and processor time the window uses; your system, PipeWire and WirePlumber; Sluice's
+Sluice's version, how much memory (now and at most) and processor time the window uses and how long it has run; whether
+the session before ended cleanly; your system, your processor and memory, how Sluice was installed, and any setting that
+changes how Qt draws; PipeWire and WirePlumber; your sound devices and their formats; Sluice's
 audio (running, dropouts, its load); the warnings showing now; your settings, with each channel's levels and mutes, its
 devices and apps by name and each effect's values; the look's settings that change how much drawing the window does; the
-mixes and where they go; every app playing, where Sluice asked it to go and where it really plays; OBS; Sluice's devices and
-links; how the window draws (the graphics system, the screen's scale, the window's size, your graphics cards and their
-drivers); desktop widgets and controllers; and the end of the log. A part with nothing in it says *none*. Your home folder,
+mixes and where they go; every app playing, where Sluice asked it to go and where it really plays; how soon after appearing the last apps were
+moved to their channels; OBS; Sluice's devices and
+links; how the window draws (the graphics system, which graphics card draws and its driver, the screen's scale, the window's size,
+your graphics cards and their drivers); desktop widgets and controllers; and the end of the log. A part with nothing in it says *none*. Your home folder,
 user name and computer name are taken out, but it contains device names and app names, so look it over before sharing.
 Please also say what you did, what you expected, and what happened (silence, crackling, the wrong output...).
 **Settings › Backup and reset › Logs folder** opens the folder.

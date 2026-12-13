@@ -63,3 +63,96 @@ jobs:
           pip install pyflakes "shellcheck-py==$SHELLCHECK_PY" "ruff==$RUFF_VERSION"
       - name: Check shell scripts (bash -n + shellcheck), the bridge and tools (pyflakes, ruff format --check) and the version files (scripts/check.sh shell python)
         run: bash scripts/check.sh shell python
+  # 0.15.0-beta.25: the same build and checks as the "rust" job, inside four other distributions, with the packages Sluice's own
+  # installer asks for on each (bin/sluice-distro). So a package name that is wrong on Fedora, a build that only works on
+  # Ubuntu's Qt, or a test that only passes on Debian's tools shows up here before a release. Ubuntu (and Mint, which is
+  # Ubuntu underneath) is the "rust" job above.
+  #
+  # Pinned: Debian 13 and Fedora 45 by number. Arch and openSUSE Tumbleweed roll, so they are always the newest, the way
+  # their users have them. Each job's own toolchain is the pinned Rust (rust-toolchain.toml), installed with the
+  # distribution's rustup, so cargo fmt and clippy give the same answers everywhere.
+  distros:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false   # (one distribution failing does not stop the others: each says what broke on it)
+      matrix:
+        include:
+          - name: Debian 13
+            image: debian:13
+            family: debian
+          - name: Fedora 45
+            image: fedora:45
+            family: fedora
+          - name: Arch (rolling)
+            image: archlinux:base
+            family: arch
+          - name: openSUSE Tumbleweed (rolling)
+            image: opensuse/tumbleweed
+            family: suse
+    container:
+      image: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: bash   # (a container's steps run in sh otherwise; all four images have bash)
+    steps:
+      - name: What the job itself needs (git, for the checkout)
+        run: |
+          . /etc/os-release
+          case "$ID" in
+            debian) apt-get update && apt-get install -y --no-install-recommends git ca-certificates ;;
+            fedora) dnf install -y git-core ;;
+            arch) pacman -Syu --noconfirm --needed git ;;
+            opensuse*) zypper --non-interactive install git-core ;;
+          esac
+      - uses: actions/checkout@v5
+      - name: Sluice knows which distribution this is
+        run: |
+          found="$(sh bin/sluice-distro family)"
+          echo "sluice-distro says: $found ($(sh bin/sluice-distro name))"
+          if [ "$found" != "${{ matrix.family }}" ]; then
+            echo "::error::bin/sluice-distro says $found, but this is ${{ matrix.family }}"
+            exit 1
+          fi
+      - name: Install what Sluice's installer asks for, and what the checks use
+        timeout-minutes: 15
+        run: |
+          # Sluice's own list: if a name in it is wrong here, the package manager stops and this step fails.
+          sluice="$(sh bin/sluice-distro packages pipewire pulse session pactl qtquick xcb gl clang pwdev qtdev)"
+          echo "Sluice's packages: $sluice"
+          # and what the checks themselves use (the compilers, Python, the PipeWire test's tools, zip for the tests)
+          case "${{ matrix.family }}" in
+            debian) extra="rustup g++ pkg-config python3 dbus wireplumber pipewire-bin procps zip unzip curl file" ;;
+            fedora) extra="rustup gcc-c++ pkgconf-pkg-config python3 dbus-daemon wireplumber pipewire-utils procps-ng zip unzip curl file findutils" ;;
+            arch) extra="rustup gcc pkgconf python dbus wireplumber procps-ng zip unzip curl file" ;;
+            suse) extra="rustup gcc-c++ pkgconf python3 dbus-1 wireplumber pipewire-tools procps zip unzip curl file findutils" ;;
+          esac
+          read -ra pkgs <<< "$sluice $extra"   # (one package per word)
+          case "${{ matrix.family }}" in
+            debian) apt-get install -y --no-install-recommends "${pkgs[@]}" ;;
+            fedora) dnf install -y "${pkgs[@]}" ;;
+            arch) pacman -S --noconfirm --needed "${pkgs[@]}" ;;
+            suse) zypper --non-interactive install "${pkgs[@]}" ;;
+          esac
+      - name: Install the pinned Rust toolchain with rustfmt and clippy (rust/sluice_dsp/rust-toolchain.toml)
+        run: |
+          # (Fedora's rustup package gives rustup-init, which sets rustup up in ~/.cargo first)
+          if ! command -v rustup >/dev/null 2>&1; then rustup-init -y --profile minimal --default-toolchain none; fi
+          export PATH="$HOME/.cargo/bin:$PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          version="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust/sluice_dsp/rust-toolchain.toml)"
+          rustup toolchain install "$version" --profile minimal --component rustfmt --component clippy
+          cargo --version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/sluice_dsp/target
+            rust/sluice_app/target
+            rust/sluice_cli/target
+          key: cargo-${{ matrix.family }}-${{ hashFiles('rust/sluice_dsp/Cargo.lock', 'rust/sluice_app/Cargo.lock', 'rust/sluice_cli/Cargo.lock') }}
+      - name: Check, build and test the Rust code, draw the window, run the script tests (scripts/check.sh rust tests)
+        run: bash scripts/check.sh rust tests
+      - name: Sluice against a real PipeWire (scripts/check.sh pipewire; a private PipeWire, never a desktop's)
+        run: bash scripts/check.sh pipewire
