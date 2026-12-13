@@ -48,7 +48,7 @@ pw-dump() { timeout 15 pw-dump; }
 pw-top() { timeout 15 pw-top "$@"; }
 ctl() { timeout 15 "$window" ctl "$@"; }
 # Whether a process still runs: there, and not a zombie (one that has stopped but was not yet collected by its parent).
-# (0.15.0-beta.25: WirePlumber is started by tools/start-test-pipewire.sh, which exits, so it is handed to process 1. In
+# (0.15.0-beta.26: WirePlumber is started by tools/start-test-pipewire.sh, which exits, so it is handed to process 1. In
 # GitHub's containers process 1 is a placeholder that never collects anything, so a stopped WirePlumber stayed a zombie,
 # `kill -0` still found it, and the test said "the old WirePlumber did not stop" on Debian, Fedora and Arch.)
 still_running() {

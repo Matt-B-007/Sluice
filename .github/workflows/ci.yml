@@ -63,7 +63,7 @@ jobs:
           pip install pyflakes "shellcheck-py==$SHELLCHECK_PY" "ruff==$RUFF_VERSION"
       - name: Check shell scripts (bash -n + shellcheck), the bridge and tools (pyflakes, ruff format --check) and the version files (scripts/check.sh shell python)
         run: bash scripts/check.sh shell python
-  # 0.15.0-beta.25: the same build and checks as the "rust" job, inside four other distributions, with the packages Sluice's own
+  # 0.15.0-beta.26: the same build and checks as the "rust" job, inside four other distributions, with the packages Sluice's own
   # installer asks for on each (bin/sluice-distro). So a package name that is wrong on Fedora, a build that only works on
   # Ubuntu's Qt, or a test that only passes on Debian's tools shows up here before a release. Ubuntu (and Mint, which is
   # Ubuntu underneath) is the "rust" job above.
@@ -94,7 +94,7 @@ jobs:
     container:
       image: ${{ matrix.image }}
       # (a real init as process 1, which collects stopped processes as a computer's does: without it a stopped
-      # WirePlumber stayed a zombie for good; 0.15.0-beta.25)
+      # WirePlumber stayed a zombie for good; 0.15.0-beta.26)
       options: --init
     defaults:
       run:
@@ -107,7 +107,9 @@ jobs:
             debian) apt-get update && apt-get install -y --no-install-recommends git ca-certificates ;;
             fedora) dnf install -y git-core ;;
             arch) pacman -Syu --noconfirm --needed git ;;
-            opensuse*) zypper --non-interactive install git-core ;;
+            # (Tumbleweed's image has busybox's cut-down gawk, which Qt's development files cannot use: the real one
+            # replaces it, as a desktop install has. 0.15.0-beta.26)
+            opensuse*) zypper --non-interactive install git-core && zypper --non-interactive install --force-resolution gawk ;;
           esac
       - uses: actions/checkout@v5
       - name: Sluice knows which distribution this is

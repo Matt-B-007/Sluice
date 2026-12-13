@@ -1,6 +1,6 @@
 [project]
 name = "sluice"
-version = "0.15.0-beta.25"
+version = "0.15.0-beta.26"
 description = "An open-source virtual audio mixer for PipeWire on Linux: channels, per-output mixes and effects"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -13,7 +13,7 @@ classifiers = [
     "Operating System :: POSIX :: Linux",
     "Topic :: Multimedia :: Sound/Audio :: Mixers",
 ]
-# Sluice is a Rust program (0.15.0-beta.17); the Python bridge went in 0.15.0-beta.25. This file stays for the version
+# Sluice is a Rust program (0.15.0-beta.17); the Python bridge went in 0.15.0-beta.26. This file stays for the version
 # (tools/check-version.py) and the layout of the developer tools' Python (tools/*.py): it installs nothing.
 dependencies = []
 

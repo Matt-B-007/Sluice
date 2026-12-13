@@ -60,7 +60,7 @@ The On Air panel (the On Air button in the top bar, Ctrl+Shift+O, or the tray ic
 ![On Air panel](docs/popover.png)
 ![Settings › Look, with a picture of each look](docs/appearance.png)
 
-## What's new in 0.15.0-beta.25
+## What's new in 0.15.0-beta.26
 - **No loud start to a video**: an app that starts to play is moved to its channel within 50 ms, not up to half a second.
 - **A fuller bug report**: which graphics card draws, your computer, how Sluice was installed, your sound devices, the
   most memory used, how fast apps were moved, and whether the last session ended cleanly.

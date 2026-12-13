@@ -118,7 +118,7 @@ if [ "$target_real" != "$here" ]; then
             --exclude=./rust/sluice_dsp/target --exclude=./rust/sluice_app/target --exclude=./rust/sluice_cli/target \
             --exclude=__pycache__ --exclude=.pytest_cache --exclude='*.egg-info' \
             -cf - . | tar -C "$target" -xf - || { say "Could not copy Sluice to $target." >&2; exit 1; }
-        # how this copy was put in, for the bug report (0.15.0-beta.25; Sluice's own updates leave it as it is)
+        # how this copy was put in, for the bug report (0.15.0-beta.26; Sluice's own updates leave it as it is)
         if [ -n "${SLUICE_FROM_GET:-}" ]; then by="the one-line installer (get.sh)"; else by="install.sh (from the zip or the source)"; fi
         printf '%s, %s\n' "$by" "$(date -u +%Y-%m-%d)" > "$target/.installed-by" || true
         say "Copied."

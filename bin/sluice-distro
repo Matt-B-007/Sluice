@@ -53,7 +53,7 @@ packages() {
         debian:xcb|suse:xcb) echo libxcb-cursor0 ;;
         debian:gl) echo libgl1 libegl1 libxkbcommon-x11-0 libfontconfig1 ;;
         fedora:gl) echo mesa-libGL mesa-libEGL libxkbcommon-x11 fontconfig ;;
-        suse:gl) echo Mesa-libGL1 Mesa-libEGL1 libxkbcommon-x11-0 fontconfig ;;  # (Mesa-…: the names on openSUSE, 0.15.0-beta.25)
+        suse:gl) echo Mesa-libGL1 Mesa-libEGL1 libxkbcommon-x11-0 fontconfig ;;  # (Mesa-…: the names on openSUSE, 0.15.0-beta.26)
         void:gl) echo libGL libEGL libxkbcommon-x11 fontconfig ;;
         arch:layershell|fedora:layershell|void:layershell) echo layer-shell-qt ;;
         debian:layershell) echo liblayershellqtinterface6 ;;

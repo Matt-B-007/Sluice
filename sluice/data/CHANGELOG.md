@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.15.0-beta.25
+## 0.15.0-beta.26
 **No loud start to a video, a fuller bug report, and Sluice checked on four more distributions** (from a tester's bug
 report on CachyOS and a code review by their AI, Friday).
 
@@ -20,6 +20,9 @@ report on CachyOS and a code review by their AI, Friday).
 
 - openSUSE: the install command asked for `libGL1` and `libEGL1`, which openSUSE does not have, so zypper stopped; they
   are `Mesa-libGL1` and `Mesa-libEGL1` (bin/sluice-distro, and the README's table). Found by the new openSUSE check.
+  (The openSUSE check also puts the real `gawk` in its container first: Tumbleweed's image has busybox's cut-down one,
+  which clashes with what Qt's development files need. A desktop install has the real one, so this is the container's,
+  not Sluice's.)
 
 **The bug report** now also has:
 - which graphics card draws the window and its driver (a computer with an AMD and an NVIDIA card did not say which);

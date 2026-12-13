@@ -16,7 +16,7 @@ import tempfile
 import bpy
 import mathutils
 
-# Where the renders go: SLUICE_RENDER_OUT, or a new folder of your own in /tmp (0.15.0-beta.25: it was always
+# Where the renders go: SLUICE_RENDER_OUT, or a new folder of your own in /tmp (0.15.0-beta.26: it was always
 # /tmp/sluice-render/, which anyone on the computer could make first, or point elsewhere with a link).
 OUT = os.environ.get("SLUICE_RENDER_OUT") or tempfile.mkdtemp(prefix="sluice-render-") + "/"
 print(f"Renders go to {OUT}")
