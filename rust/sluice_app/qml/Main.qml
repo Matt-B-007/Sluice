@@ -804,6 +804,8 @@ ApplicationWindow {
             else if (v === "inputs" && mic) dialogs.openInputs(mic)
             else if (v === "apps") dialogs.openApps(win.channels.find(function(c) { return c.id === "music" }) || win.channels[1])
             else if (v === "add") dialogs.openAdd()
+            // a channel's ⋯ menu, open (0.15.0-beta.28: its words were drawn as symbols on a computer with Inter installed)
+            else if (v === "menu") { cardMenu.channel = win.channels.find(function(c) { return c.id === "chat" }) || win.channels[1]; cardMenu.popup(shell, shell.width / 2, 120) }
             else if (v === "tour") tour.visible = true
             else if (v === "uninstall") lazy(uninstallLoader).start()
             else if (v === "appsetup") lazy(appSetupLoader).start()
@@ -828,6 +830,7 @@ ApplicationWindow {
             if (view === "effects" || view === "measure") target = lazy(effectsLoader).picture
             else if (view.indexOf("settings") === 0) target = lazy(settingsLoader).picture
             else if (view === "readouts" && readoutGallery.item) target = readoutGallery.item
+            else if (view === "menu") target = cardMenu.contentItem   // (the menu itself: it draws above the window, not in it)
             target.grabToImage(function(result) { result.saveToFile(mixer.snapshot); Qt.quit() })
         }
     }

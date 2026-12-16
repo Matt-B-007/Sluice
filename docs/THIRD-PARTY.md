@@ -16,7 +16,10 @@ your system, as any Qt program's is.
 | serde_json, base64, libc | JSON, the WebSocket key for OBS, the system's calls | MIT or Apache-2.0 |
 
 Fonts Sluice carries (sluice/data/fonts), each cut down to the letters and signs Sluice shows (0.15.0-beta.24), as the
-SIL Open Font License allows; each one's licence is beside it:
+SIL Open Font License allows; each one's licence is beside it. Being changed, they carry names of their own ("Sluice
+Inter", "Sluice Chakra Petch", "Sluice JetBrains Mono", 0.15.0-beta.28), as the licence asks of a changed font and so
+they are never taken for the full fonts a computer may have installed (Qt mixed the two up: the menus' words came out
+as symbols). None of the three reserves its name.
 
 | Font | Used for | License |
 |---|---|---|

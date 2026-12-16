@@ -60,15 +60,13 @@ The On Air panel (the On Air button in the top bar, Ctrl+Shift+O, or the tray ic
 ![On Air panel](docs/popover.png)
 ![Settings › Look, with a picture of each look](docs/appearance.png)
 
-## What's new in 0.15.0-beta.27
-- **No loud start to a video**: an app that starts to play is moved to its channel within 50 ms, not up to half a second.
-- **A fuller bug report**: which graphics card draws, your computer, how Sluice was installed, your sound devices, the
-  most memory used, how fast apps were moved, and whether the last session ended cleanly.
-- **Checked on more distributions**: GitHub now builds and tests Sluice on Debian, Fedora, Arch and openSUSE too.
-- A dial reached with Tab shows its focus ring.
+## What's new in 0.15.0-beta.28
+- **Menus read properly again**: on a computer with the Inter font installed, a channel's menu drew its words as
+  symbols. Sluice's fonts now have names of their own.
 
-### In beta.24
-- New looks (Glass, Console, Clean), tidier menus and popups, a lighter download, and the guide in docs/GUIDE.md.
+### In beta.27
+- No loud start to a video (apps move to their channel within 50 ms), a fuller bug report, and checks on Debian,
+  Fedora, Arch and openSUSE.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 

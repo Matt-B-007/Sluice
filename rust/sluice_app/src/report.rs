@@ -561,18 +561,19 @@ fn sound_devices(dump: &str) -> String {
                 .or_else(|| props[prop].as_u64().map(|v| v.to_string()))
                 .or_else(|| props[prop].as_str().map(str::to_string))
         };
-        let how = match (
+        // (only what is known: an idle device often says only its channels; 0.15.0-beta.28, it said "? ? Hz")
+        let format_rate: Vec<String> = [
             pick("format", "audio.format"),
-            pick("rate", "audio.rate"),
-            pick("channels", "audio.channels"),
-        ) {
-            (None, None, None) => "format not known while it is idle".to_string(),
-            (f, r, c) => format!(
-                "{} {} Hz, {} channels",
-                f.unwrap_or_else(|| "?".into()),
-                r.unwrap_or_else(|| "?".into()),
-                c.unwrap_or_else(|| "?".into())
-            ),
+            pick("rate", "audio.rate").map(|r| format!("{r} Hz")),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let how = match (format_rate.join(" "), pick("channels", "audio.channels")) {
+            (fr, None) if fr.is_empty() => "format not known while it is idle".to_string(),
+            (fr, None) => fr,
+            (fr, Some(c)) if fr.is_empty() => format!("{c} channels"),
+            (fr, Some(c)) => format!("{fr}, {c} channels"),
         };
         let virt = if props["node.virtual"].as_str() == Some("true")
             || props["node.virtual"].as_bool() == Some(true)
@@ -1006,6 +1007,13 @@ mod tests {
              output: alsa_output.usb-Elgato (Wave XLR): S24LE 48000 Hz, 2 channels, running"
         );
         assert_eq!(sound_devices("[]"), "none found");
+        // an idle device that says only its channels: no "? ? Hz"
+        let idle = r#"[{"type": "PipeWire:Interface:Node", "info": {"state": "suspended", "props": {"media.class": "Audio/Sink",
+              "node.name": "alsa_output.hdmi", "node.description": "HDMI", "audio.channels": 2}}}]"#;
+        assert_eq!(
+            sound_devices(idle),
+            "output: alsa_output.hdmi (HDMI): 2 channels, suspended"
+        );
     }
 
     #[test]

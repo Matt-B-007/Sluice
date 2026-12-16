@@ -63,3 +63,18 @@ test_every_source_file_says_its_licence() {
         head -n 3 "$file" | grep -q "SPDX-License-Identifier: GPL-3.0-or-later" || fail "no licence line in $file"
     done
 }
+
+# The fonts Sluice ships are cut down (tools: fontTools), so they must not share a name with the full fonts a computer may
+# have installed: Qt mixed the two up and drew the channel menu's words as symbols (0.15.0-beta.28, on a computer with
+# Inter installed). Each one's family name starts with "Sluice ".
+test_the_shipped_fonts_have_names_of_their_own() {
+    command -v fc-scan >/dev/null 2>&1 || { echo "SKIPPED: no fc-scan (fontconfig)"; return 0; }
+    local font family
+    for font in "$ROOT"/sluice/data/fonts/*.ttf; do
+        family="$(fc-scan --format '%{family}' "$font")"
+        case "$family" in
+            Sluice\ *) ;;
+            *) fail "$(basename "$font") is called \"$family\": it needs a name starting with \"Sluice \"" ;;
+        esac
+    done
+}

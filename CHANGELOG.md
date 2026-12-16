@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.15.0-beta.28
+**Menus drew their words as symbols** (a tester's screenshot of a channel's ⋯ menu, on CachyOS with KDE).
+
+- The fonts Sluice carries were cut down in beta.24 (to the letters Sluice shows), which renumbers the letters inside
+  them, but they kept their names: Inter, Chakra Petch, JetBrains Mono. On a computer with the full Inter installed too,
+  Qt took one for the other in the menus, looked letters up in one and drew them from the other, and every word came
+  out as symbols. They now have names of their own ("Sluice Inter", "Sluice Chakra Petch", "Sluice JetBrains Mono"),
+  as the fonts' licence asks of a changed font. Seen and fixed on a computer with Inter installed (the test machine has
+  it): the menu was symbols before and words after.
+- The bug report says only what it knows of a sound device that is idle ("2 channels", not "? ? Hz, 2 channels").
+
+**Tests** (none loosened)
+- The window-drawing test also opens a channel's menu (SLUICE_SNAPSHOT_VIEW=menu).
+- A script test checks that every font Sluice carries has a name starting with "Sluice " (it caught a name the first
+  fix missed: Inter SemiBold's "family for weights and widths" still said "Inter").
+- A window test for an idle sound device's line in the report.
+
 ## 0.15.0-beta.27
 **No loud start to a video, a fuller bug report, and Sluice checked on four more distributions** (from a tester's bug
 report on CachyOS and a code review by their AI, Friday).

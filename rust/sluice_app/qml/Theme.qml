@@ -88,9 +88,9 @@ QtObject {
     property FontLoader interRegular: FontLoader { source: dataDir ? dataDir + "fonts/Inter-Regular.ttf" : "" }
     property FontLoader chakra: FontLoader { source: dataDir ? dataDir + "fonts/ChakraPetch-SemiBold.ttf" : "" }
     property FontLoader mono: FontLoader { source: dataDir ? dataDir + "fonts/JetBrainsMono-Medium.ttf" : "" }
-    readonly property string textFamily: inter.name || "Inter"
-    readonly property string hudFamily: chakra.name || "Chakra Petch"
-    readonly property string monoFamily: mono.name || "JetBrains Mono"
+    readonly property string textFamily: inter.name || "Sluice Inter"
+    readonly property string hudFamily: chakra.name || "Sluice Chakra Petch"
+    readonly property string monoFamily: mono.name || "Sluice JetBrains Mono"
 
     function mixColor(id) { return id === "monitor" ? listen : id === "stream" ? cast : record }
     function mixTextColor(id) { return id === "monitor" ? listenText : id === "stream" ? castText : record }
