@@ -7,14 +7,14 @@ import Sluice
 
 MenuItem {
     id: item
-    implicitHeight: Math.max(34, label.implicitHeight + 12)
+    implicitHeight: Math.max(30, label.implicitHeight + 10)
     contentItem: Text {
         id: label
         leftPadding: item.checkable ? 24 : 6
         rightPadding: 6
         text: item.text
         color: !item.enabled ? Theme.faint : item.highlighted ? Theme.text : Theme.text2
-        font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
+        font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
         wrapMode: Text.WordWrap
         verticalAlignment: Text.AlignVCenter
     }
@@ -25,7 +25,7 @@ MenuItem {
         font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
     }
     background: Rectangle {
-        radius: Theme.clean ? 6 : 0
-        color: item.highlighted && item.enabled ? (Theme.clean ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)) : "transparent"
+        radius: 2
+        color: item.highlighted && item.enabled ? Theme.fillHi : "transparent"
     }
 }

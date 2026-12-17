@@ -55,7 +55,7 @@ impl Channel {
     }
 }
 
-/// A mix (model.Mix): Listen ("monitor") plays to your headphones, Broadcast ("stream") to "Sluice: Broadcast".
+/// A mix (model.Mix): You ("monitor") plays to your headphones, Stream ("stream") to "Sluice: Stream".
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mix {
     pub id: String,
@@ -68,8 +68,10 @@ pub struct Mix {
 impl Mix {
     pub fn label(&self) -> String {
         match self.id.as_str() {
-            MONITOR => "Listen".into(),
-            STREAM => "Broadcast".into(),
+            // (0.16.0-beta.1: Listen and Broadcast were renamed; PipeWire knows the stream as "Sluice: Stream" now. OBS
+            // finds it by its node name, sluice_stream, which did not change)
+            MONITOR => "You".into(),
+            STREAM => "Stream".into(),
             other => other.to_string(),
         }
     }

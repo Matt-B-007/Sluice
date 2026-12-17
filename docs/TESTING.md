@@ -27,30 +27,30 @@ Then start Sluice from your applications menu, or type `sluice`.
 Tick what worked and note what did not. Exact words on the screen help a lot.
 
 1. **First start.** Does the window open? Does it pick your microphone and your headphones?
-2. **Your voice.** Talk: does the Mic card's ring move? Does the voice chain at the top show your voice going through it
-   (the band and the IN and OUT meters)?
-3. **Apps.** Play something in a browser, a game or a music player. Does it appear on the right channel by itself? Do its
-   dials change how loud it is?
-4. **Listen and Broadcast.** Mute a channel's Broadcast: is it still in your headphones? Turn on *Hear my stream* under
-   Headphones: do you hear what an audience would?
-5. **A recorder.** In OBS (or any recorder, or a Discord call), choose **Sluice: Broadcast** or **Sluice: Mic** as the
+2. **Your voice.** Talk: does the mic card's circle move, and its In and Out bars? Try **Tune my mic**, then **Hear myself**:
+   do you hear your last five seconds back?
+3. **Apps.** Play something in a browser, a game or a music player. Does it appear on the right channel by itself? Does its
+   circle change how loud it is?
+4. **You and Stream.** Take a channel off the Stream (its *Stream* button): is it still in your headphones? Turn on *Hear my
+   stream* on the Output card: do you hear what an audience would?
+5. **A recorder.** In OBS (or any recorder, or a Discord call), choose **Sluice: Stream** or **Sluice: Mic** as the
    microphone. Is your voice there, cleaned up?
 6. **OBS** (if you use it). Turn on *Tools › WebSocket Server Settings › Enable* in OBS. Does Sluice connect by itself
-   (*Set up apps* in the top bar › OBS)? Does the Broadcast dial on OBS's channel move OBS's own sounds?
-7. **Both looks.** *Settings › Look*: switch between Console and Clean. Is anything cut off or overlapping? Try
-   making the window small and large.
+   (System › Audio health › *Apps* › OBS)? Does the inner (Stream) ring on OBS's channel move OBS's own sounds?
+7. **Sizes.** Make the window small and large: it goes from the full mixer to a compact one and, narrow, to a strip. Is
+   anything cut off or overlapping?
 8. **The tray.** Close the window: does Sluice stay in the tray? Does clicking the tray icon bring it back? Does the
    On Air panel open? Does the tray icon look as big as the others, and does it match your desktop's theme (white on a
    dark one, dark on a light one)?
-9. **Audio health.** Is it *Audio healthy*? Click **Delay** and try 1024: does the number change at once? If you hear
-   crackles, does the count go up, and does a **Fix** button appear?
+9. **Audio health** (the System tab). Does it say *All good*? In *Sound*, try the 21 ms delay: does the number change at
+   once? If you hear crackles, does the count go up, and does a button offer a larger delay?
 10. **A Stream Deck** (if you have one): give a button the command `~/.local/bin/sluice ctl mic-mute toggle`. Does it
     mute and unmute your microphone?
 11. **Quit.** Quit Sluice from the tray. Do your own speakers and microphone work normally again?
 
 ## 3. Send a report
 
-In Sluice: **Help (?) › Report a problem** (or `sluice --report` in a terminal). It makes one text file.
+In Sluice: **System › Report a problem** (or `sluice --report` in a terminal). It makes one text file.
 
 - It leaves out your user name, computer name, home folder and serial numbers, and it **never** contains OBS's password.
   It still has device names, app names and the names of OBS's sources: look it over before you send it.
@@ -62,6 +62,6 @@ Say which distribution and desktop you use, and whether it was Wayland or X11 (t
 ## 4. Removing it
 
 - Installed from the AUR: `yay -R sluice` (your settings stay in `~/.config/sluice`; delete that folder too if you like).
-- Installed with the command: in Sluice, *Settings › Backup and reset › Uninstall Sluice*, or run the same command with `--uninstall`.
+- Installed with the command: in Sluice, *System › Backup › Uninstall*, or run the same command with `--uninstall`.
 
 Thank you.

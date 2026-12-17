@@ -12,8 +12,8 @@ Menu {
     padding: 6
     background: Rectangle {
         implicitWidth: 220
-        color: Theme.clean ? "#262930" : "#0f141c"
-        border.color: Theme.clean ? Qt.rgba(1, 1, 1, 0.10) : "#2a3748"
-        radius: Theme.clean ? 10 : 0
+        color: Theme.sheet
+        border.color: Theme.edge
+        radius: 2
     }
 }

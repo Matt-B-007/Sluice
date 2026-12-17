@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Sluice's window (0.15.0-beta.16: Qt Quick, hosted by Rust). The microphone, the voice chain and the audio health on top;
-// the channels' cards; where each mix goes on the right. Both looks: Console and Clean (with Glass).
+// Sluice's window (0.16.0-beta.1: one look, two tabs). Mixer: the mic card on the left (with the voice), the channels'
+// cards in the middle, Output on the right; System: Audio health and every setting. A status line at the bottom.
+// The window adapts: full from 1100 pixels wide, compact (smaller cards) from 760, and a strip of rows below that.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
@@ -8,23 +9,22 @@ import Sluice
 
 ApplicationWindow {
     id: win
-    // Qt's own controls (lists, switches, sliders, menus) in Sluice's dark colours, in both looks
-    palette.window: Theme.clean ? "#1c1e24" : "#0b0e13"
+    palette.window: Theme.bg
     palette.windowText: Theme.text
-    palette.base: Theme.clean ? "#2a2d35" : "#111720"
-    palette.alternateBase: Theme.clean ? "#30333b" : "#151c26"
+    palette.base: Theme.surface
+    palette.alternateBase: Theme.surfaceHi
     palette.text: Theme.text
-    palette.button: Theme.clean ? "#30333b" : "#151c26"
+    palette.button: Theme.surfaceHi
     palette.buttonText: Theme.text
-    palette.highlight: Theme.listen
-    palette.highlightedText: "#ffffff"
+    palette.highlight: Theme.stream
+    palette.highlightedText: Theme.bg
     palette.mid: Theme.edgeHi
     palette.dark: Theme.edge
-    palette.light: Theme.clean ? "#3a3d46" : "#1d2530"
+    palette.light: Theme.surfaceHi
     palette.placeholderText: Theme.dim
-    width: 1440; height: 900
+    width: 1280; height: 720
     readonly property string snapView: mixer.snapshot_view.split("@")[0]
-    minimumWidth: 1000; minimumHeight: 640
+    minimumWidth: 300; minimumHeight: 480
     visible: !mixer.minimized
     title: "Sluice"
     color: Theme.bg
@@ -32,33 +32,30 @@ ApplicationWindow {
     Mixer { id: theMixer }
     property alias mixer: theMixer
     readonly property var settings: mixer.state ? JSON.parse(mixer.state) : ({})
+    property int settingsTick: 0
     readonly property var channels: settings.channels || []
     readonly property var mixes: (settings.mixes || []).filter(function(m) { return m.id === "monitor" || m.id === "stream" })
-    // The cards and the outputs are made from these names, which change only when a channel or a mix is added, removed or
-    // moved (0.15.0-beta.20). They were made from the settings themselves, so every change (a
-    // level, a mute) made them all again: a dial being dragged was destroyed after its first step and the drag stopped.
+    // The cards are made from these names, which change only when a channel is added, removed or moved (0.15.0-beta.20: a
+    // card made again on every change lost a dial being dragged).
     property var channelIds: []
-    property var mixIds: []
     function sameList(a, b) { return a.length === b.length && a.every(function(x, i) { return x === b[i] }) }
-    // (0.15.0-beta.29) read the new settings themselves: when settings changes, `channels` and `mixes` above may not have
-    // caught up yet, so an added channel got no card until a restart and a removed one left a card behind
     function syncLists() {
-        var s = settings
-        var c = (s.channels || []).map(function(x) { return x.id })
-        var m = (s.mixes || []).filter(function(x) { return x.id === "monitor" || x.id === "stream" }).map(function(x) { return x.id })
+        var c = (settings.channels || []).map(function(x) { return x.id })
         if (!sameList(c, channelIds)) channelIds = c
-        if (!sameList(m, mixIds)) mixIds = m
+        settingsTick++
     }
     onSettingsChanged: syncLists()
-    // (while a channel or mix is being added or taken away its card can briefly have no settings: an empty one, not an error)
     function channelById(id) { return channels.find(function(x) { return x.id === id }) || ({ id: id, label: "", levels: {}, mutes: {}, effects: [], apps: [], devices: [] }) }
     function mixById(id) { return mixes.find(function(x) { return x.id === id }) || ({ id: id }) }
-    // your outputs and inputs, kept until they really change: the engine's numbers come many times a second, and lists made
-    // from them each time remade the Headphones list and the inputs' checkboxes under the mouse (0.15.0-beta.20)
+    function mixLive(id) {
+        if (mixer.demo) return id === "monitor" ? 0.62 + 0.1 * Math.sin(phase * 2) : 0.55 + 0.1 * Math.sin(phase * 2 + 1)
+        var m = levels.__mixes || {}
+        return m[id] !== undefined && m[id] > -60 ? Theme.dbToPos(m[id]) : 0
+    }
+    // outputs, inputs and apps, kept until they really change (0.15.0-beta.20)
     property var sinkList: []
     property var sourceList: []
     property var appList: []
-    // the programs installed, by key (0.15.0-beta.21: a channel's apps by their names, a Steam game by its title)
     property var appNames: ({})
     function loadAppNames() {
         var names = {}
@@ -67,77 +64,87 @@ ApplicationWindow {
         appNames = names
     }
     function keepDevices(live) {
-        var k = JSON.stringify(live.sinks || []), q = JSON.stringify(live.sources || []), a = JSON.stringify(live.apps || [])
-        if (k !== JSON.stringify(sinkList)) sinkList = live.sinks || []
-        if (q !== JSON.stringify(sourceList)) sourceList = live.sources || []
-        if (a !== JSON.stringify(appList)) appList = live.apps || []
+        if (JSON.stringify(live.sinks || []) !== JSON.stringify(sinkList)) sinkList = live.sinks || []
+        if (JSON.stringify(live.sources || []) !== JSON.stringify(sourceList)) sourceList = live.sources || []
+        if (JSON.stringify(live.apps || []) !== JSON.stringify(appList)) appList = live.apps || []
     }
-    // the demo's devices, with names as long as real ones (the inputs dialog ran past its edge with a real Elgato's names)
     readonly property var demoDevices: ({
         sinks: [["alsa_output.usb-Elgato_Systems_Elgato_Wave_XLR_Pro.analog-stereo", "Elgato Wave XLR Pro Analog Stereo"],
                 ["alsa_output.pci-0000_0b_00.4.analog-stereo", "Family 17h/19h/1ah HD Audio Controller Analog Stereo"],
                 ["bluez_output.AC_80_0A_12_34_56.1", "Sony WH-1000XM5 Wireless Noise Cancelling Headphones"]],
         sources: [["alsa_input.usb-Elgato_Systems_Elgato_Wave_XLR_Pro.multichannel-input", "Elgato Wave XLR Pro Multichannel Input"],
                   ["alsa_input.usb-046d_HD_Pro_Webcam_C920.analog-stereo", "HD Pro Webcam C920 Analog Stereo"],
-                  ["alsa_output.usb-Elgato_Systems_Elgato_Wave_XLR_Pro.analog-stereo.monitor", "What Elgato Wave XLR Pro Analog Stereo plays"],
-                  ["alsa_output.pci-0000_0b_00.4.analog-stereo.monitor", "What Family 17h/19h/1ah HD Audio Controller Analog Stereo plays"]],
-        apps: [["spotify", "Spotify"], ["vlc", "VLC media player (LibVLC 3.0.24)"], ["chrome", "Google Chrome"], ["steam_app_1086940", "Baldur's Gate 3 (Vulkan) — steam_app_1086940"]] })
+                  ["alsa_output.usb-Elgato_Systems_Elgato_Wave_XLR_Pro.analog-stereo.monitor", "What Elgato Wave XLR Pro Analog Stereo plays"]],
+        apps: [["spotify", "Spotify"], ["vlc", "VLC media player (LibVLC 3.0.24)"], ["firefox", "Firefox"], ["steam_app_1086940", "Baldur's Gate 3 (Vulkan) — steam_app_1086940"]] })
     readonly property var micChannel: channels.find(function(c) { return (c.devices || []).length > 0 }) || null
-    Binding { target: Theme; property: "look"; value: mixer.look }
-    Binding { target: Theme; property: "glass"; value: mixer.glass }
     Binding { target: Theme; property: "dataDir"; value: mixer.data_dir }
     Binding { target: Theme; property: "textSize"; value: win.settings.text_size || "normal" }
     Binding { target: Theme; property: "reduce"; value: !!win.settings.reduce_effects }
-    Binding { target: Theme; property: "accentKey"; value: win.settings.accent || "plasma" }
-    readonly property bool micMuted: !!win.engineLive.mic_muted
+    readonly property bool micMuted: mixer.demo ? demoMuted : !!win.engineLive.mic_muted
+    property bool demoMuted: false
     function edit(op, args) { return mixer.edit(op, JSON.stringify(args)) }
 
-    // Ctrl+M: mute or unmute your microphone (as in the Python window)
-    Shortcut { sequence: "Ctrl+M"; context: Qt.ApplicationShortcut; onActivated: mixer.set_mic_muted(!mixer.mic_muted()) }
-    Shortcut { sequence: "Ctrl+,"; onActivated: win.openSettings("") }
+    // the layout: full, compact or the strip; and the tab
+    readonly property string layout: width >= 1100 ? "full" : width >= 760 ? "compact" : "strip"
+    property int tab: 0
+    property string selected: ""
+    readonly property real margin: layout === "full" ? 32 : 24
+
+    // keys (F1 lists them)
+    Shortcut { sequence: "Ctrl+M"; context: Qt.ApplicationShortcut; onActivated: win.setMicMuted(!win.micMuted) }
+    Shortcut { sequence: "Ctrl+,"; onActivated: win.tab = 1 }
     Shortcut { sequence: "Ctrl+H"; onActivated: win.toggleHear() }
     Shortcut { sequence: "Ctrl+Shift+G"; onActivated: win.say(mixer.mark_glitch()) }
     Shortcut { sequence: "F11"; onActivated: win.toggleFullScreen() }
     Shortcut { sequence: "F1"; onActivated: win.showShortcuts() }
     Shortcut { sequence: "Ctrl+Shift+O"; onActivated: win.toggleOnAir() }
-    // how many apps in Set up your apps need something (a card that is not right, or a problem it lists), every ten seconds
-    // while the window shows (0.15.0-beta.24: for the count on Set up apps)
+    Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
+    // M mutes the selected card in your headphones, Shift+M takes it off the stream
+    Shortcut { sequence: "M"; enabled: win.selected !== "" && win.tab === 0; onActivated: { var c = win.channelById(win.selected); mixer.set_mute(c.id, "monitor", !(c.mutes && c.mutes.monitor)) } }
+    Shortcut { sequence: "Shift+M"; enabled: win.selected !== "" && win.tab === 0; onActivated: { var c = win.channelById(win.selected); mixer.set_mute(c.id, "stream", !(c.mutes && c.mutes.stream)) } }
+    Shortcut { sequence: "Escape"; enabled: advanced.visible && !dialogs.visible; onActivated: win.closeAdvanced() }
+    function setMicMuted(on) { if (mixer.demo) demoMuted = on; else mixer.set_mic_muted(on) }
+
     property int appsAttention: 0
     function countAttention() {
+        if (mixer.demo) { appsAttention = 1; return }
         var a = JSON.parse(mixer.app_setup() || "{}")
         appsAttention = (a.problems || []).length + (a.cards || []).filter(function(c) { return c.status && c.status.ok === false }).length
     }
     Timer { interval: 10000; repeat: true; running: win.visible && win.visibility !== Window.Minimized; triggeredOnStart: true; onTriggered: win.countAttention() }
+    readonly property int appsOnChannels: channels.reduce(function(n, c) { return n + (c.apps || []).length }, 0)
+
+    property bool hearing: false
     function toggleHear() {
         var on = !mixer.hear_broadcast()
         mixer.set_hear_broadcast(on)
-        win.say(on ? "Hear my stream: your headphones play what your audience hears (Ctrl+H to go back)." : "Your headphones play your Listen mix again.")
+        hearing = on
+        notice.show(on ? "Hear my stream: your headphones play what OBS gets. Ctrl+H to go back." : "Your headphones play your own mix again.", "", "", [])
     }
     function toggleFullScreen() { if (win.visibility === Window.FullScreen) win.showNormal(); else win.showFullScreen() }
     function say(text) { textDialog.title = "Sluice"; textDialog.notes = text; textDialog.open() }
     function showShortcuts() {
         textDialog.title = "Keyboard shortcuts"
-        textDialog.notes = "| Keys | What they do |\n|---|---|\n| Ctrl+M | Mute or unmute your microphone |\n| Ctrl+H | Hear my stream (your headphones play Broadcast) |\n" +
-            "| Ctrl+, | Settings |\n| Ctrl+Shift+G | I heard a glitch (a mark in the log) |\n| F11 | Full screen |\n| F1 | These shortcuts |\n| Ctrl+Q | Quit |\n" +
+        textDialog.notes = "| Keys | What they do |\n|---|---|\n| Ctrl+M | Mute or unmute your microphone |\n| M · Shift+M | The selected card: mute it in your headphones · take it off the stream |\n" +
+            "| Tab | Move between the cards |\n| Ctrl+H | Hear my stream (your headphones play what OBS gets) |\n| Ctrl+, | The System tab |\n" +
+            "| Ctrl+Shift+G | I heard a glitch (a mark in the log) |\n| F11 | Full screen |\n| F1 | These shortcuts |\n| Ctrl+Q | Quit |\n" +
             "| Meta+Shift+M | Mute my microphone, from anywhere (the desktop's shortcut; KDE: System Settings › Shortcuts › Sluice) |\n" +
-            "| Meta+Shift+O | The On Air panel, from anywhere |\n| Ctrl+Shift+O | The On Air panel |\n\n" +
-            "On a dial: drag up or down, one notch of the mouse wheel or an arrow key is 1% (Shift+arrow: 0.1 dB); Home or a double-click puts it back to 100%; Enter or a right-click lets you type a level (\"-6\" in dB, \"80%\")."
+            "| Meta+Shift+O · Ctrl+Shift+O | The On Air panel |\n\n" +
+            "On a circle: drag up or down (linked, both move by the same amount); the mouse wheel or an arrow key is 1% (Shift: 5%); double-click the number to type a level (\"80\" or \"-6 dB\"); double-click a ring to put it back to 100%."
         textDialog.open()
     }
     function showAbout() {
         textDialog.title = "About Sluice"
-        textDialog.notes = "**Sluice " + mixer.version + "**\n\nA virtual audio mixer for PipeWire: channels, a Listen mix, a Broadcast mix and voice effects, with OBS built in.\n\n" +
+        textDialog.notes = "**Sluice " + mixer.version + "**\n\nA virtual audio mixer for PipeWire: channels, what you hear and what your stream gets, voice settings, with OBS built in.\n\n" +
             "Free software under the GNU General Public License, version 3 or later. Third-party parts and their licences: docs/THIRD-PARTY.md.\n\n" +
             "[Project page](https://github.com/Matt-B-007/Sluice)"
         textDialog.open()
     }
-    Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
 
-    // the sound now: the engine's levels (below), or in the demo some movement, as the screenshots have
+    // the sound now: the engine's levels, or in the demo some movement
     property var levels: ({})
     property real phase: 0
     readonly property var demoSound: ({ game: 0.7, chat: 0.45, music: 0.55, browser: 0.3, mic: 0.6, system: 0.1, desktop: 0.35 })
-    // something on screen shows the sound: the window (desktop widgets went in 0.15.0-beta.29)
     readonly property bool showingSound: win.visible && win.visibility !== Window.Minimized
     Timer {
         interval: Theme.frameMs; repeat: true; running: mixer.demo && mixer.snapshot === "" && win.showingSound
@@ -147,7 +154,7 @@ ApplicationWindow {
         var out = {}
         for (var i = 0; i < channels.length; i++) {
             var c = channels[i], base = demoSound[c.id] || 0.3
-            var v = Math.max(0, Math.min(1, base * (0.75 + 0.25 * Math.sin(t * 3 + i * 1.7))))
+            var v = Math.max(0, Math.min(1, base * (0.72 + 0.28 * Math.sin(t * 3 + i * 1.7) * Math.sin(t * 1.3 + i))))
             out[c.id] = { monitor: c.mutes && c.mutes.monitor ? 0 : v, stream: c.mutes && c.mutes.stream ? 0 : v * 0.95 }
         }
         out.__in = -18 + 6 * Math.sin(t * 2); out.__out = -14 + 4 * Math.sin(t * 2)
@@ -158,327 +165,251 @@ ApplicationWindow {
         loadAppNames()
         readUpdate()
         mixer.start_pulse()
-        if (mixer.demo) { levels = demoLevels(0.6); keepDevices(demoDevices) }
-        // (the drawing test: SLUICE_SNAPSHOT_VIEW=view@WIDTHxHEIGHT draws the window at that size, to find what does not fit)
+        if (mixer.demo) { levels = demoLevels(0.6); keepDevices(demoDevices); obs = { status: "connected", version: "31.0", streaming: true } }
         var at = mixer.snapshot_view.split("@")[1]
         if (at) { var wh = at.split("x"); win.width = parseInt(wh[0]); win.height = parseInt(wh[1]) }
+        if (mixer.snapshot === "" && (win.settings.hints_seen || []).indexOf("firstrun") < 0 && !mixer.demo) firstRun.open()
     }
+
+    // OBS, once a second (the top bar's On air, Output's "connected")
+    property var obs: ({})
+    Timer {
+        interval: 1000; repeat: true; running: !mixer.demo && win.visible
+        triggeredOnStart: true
+        onTriggered: win.obs = JSON.parse(mixer.obs_state() || "{}")
+    }
+    readonly property string onAir: obs.status === "connected" ? (obs.streaming ? "streaming" : obs.recording ? "recording" : "") : ""
 
     Item {   // everything in the window (a snapshot is taken of this)
-    id: shell
-    anchors.fill: parent
-    Backdrop { id: theBackdrop; anchors.fill: parent; mixer: theMixer; wallpaper: mixer.wallpaper; picture: win.settings.wallpaper_picture || "" }
-
-    Item {
-        id: page
+        id: shell
         anchors.fill: parent
-        anchors.margins: 24
+        Rectangle { anchors.fill: parent; color: Theme.bg }
         TopBar {
             id: top
-            width: parent.width
-            version: mixer.version
-            demo: mixer.demo
-            skipped: win.settings.skipped_version || ""
-            onOpenSettings: win.openSettings("")
-            onOpenHelp: function(from) { var h = lazy(helpLoader); h.hearing = mixer.hear_broadcast(); h.open() }
-            onOpenOnAir: function(from) { lazy(onAirLoader).open() }
+            x: win.margin; width: parent.width - 2 * win.margin
+            tab: win.tab
+            tabsX: win.layout === "full" ? 384 + 16 : win.layout === "compact" ? 256 + 12 : 0
+            small: win.layout === "strip"
             update: win.update
-            onUpdateClicked: win.openSettings("settings-updates")
+            onAir: win.onAir
+            obsUp: win.obs.status === "connected"
+            demo: mixer.demo
+            onTabChosen: function(i) { win.tab = i; if (i !== 0) win.closeAdvanced() }
+            onOpenOnAir: win.toggleOnAir()
+            onUpdateClicked: win.tab = 1
             onDemoClicked: demoDialog.open()
-            onOpenApps: win.act("apps")
-            appsAttention: win.appsAttention
-            healthy: mixer.demo || !!win.engineLive.running
-            healthText: mixer.demo ? "All good" : (win.engineLive.running ? (!win.engineLive.health || win.engineLive.health.state === "ok" ? "All good" : win.engineLive.health.title) : (win.engineLive.status || "Starting"))
         }
-        Row {
-            id: youBand
-            anchors.top: top.bottom; anchors.topMargin: 36
-            width: parent.width
-            height: 192
-            spacing: 14
-            Panel {
-                id: micPanel
-                width: 420; height: parent.height
-                tone: Theme.live
-                backdrop: theBackdrop
-                Row {
-                    anchors.fill: parent
-                    spacing: 18
-                    MicRing {
-                        width: 150; height: 150
-                        anchors.verticalCenter: parent.verticalCenter
-                        muted: win.micMuted
-                        level: win.micChannel && win.levels[win.micChannel.id] ? win.levels[win.micChannel.id].stream : 0
-                        onClicked: mixer.set_mic_muted(!win.micMuted)
-                    }
-                    Column {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 168
-                        spacing: 6
-                        Text { text: Theme.cased("Microphone"); color: Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(11)}
-                        Text {
-                            width: parent.width
-                            text: Theme.cased(win.micMuted ? "Muted" : (win.micChannel && (win.micChannel.mutes || {}).stream ? "Not on stream" : "Live on stream"))
-                            color: Theme.text; font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily
-                            font.pixelSize: Theme.px(Theme.clean ? 26 : 24); font.weight: Font.DemiBold; font.letterSpacing: Theme.clean ? 0 : 3
-                            fontSizeMode: Text.HorizontalFit; minimumPixelSize: 14
-                        }
-                        Text { width: parent.width; wrapMode: Text.WordWrap; text: (win.micChannel && win.micChannel.mutes && !win.micChannel.mutes.monitor ? "You hear yourself in Listen" : "You don't hear yourself") + " · Ctrl+M to " + (win.micMuted ? "unmute" : "mute"); color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(13)}
-                        Row {
-                        spacing: 6
-                        HudButton {
-                            id: micDevice
-                            height: 30
-                            // (never wider than the panel: a long name ends in "…" and shows whole when you point at it, 0.15.0-beta.21;
-                            // "ELGATO WAVE XLR PRO MULTICHANNEL INPUT" ran under the voice chain)
-                            width: Math.min(implicitWidth, parent.parent.width - 40)
-                            ToolTip.visible: hovered && width < implicitWidth
-                            ToolTip.text: text.replace(" ▾", "")
-                            ToolTip.delay: 400
-                            text: win.micChannel ? (win.micChannel.devices[0] === "" ? "Default mic ▾" : win.sourceName(win.micChannel.devices[0]) + " ▾") : "Add a microphone ▾"
-                            onClicked: if (win.micChannel) dialogs.openInputs(win.micChannel)
-                            Accessible.name: "Change the microphone"
-                        }
-                        }
-                    }
+        Item {
+            id: area
+            x: win.margin; y: top.height + (win.layout === "strip" ? 8 : 24)
+            width: parent.width - 2 * win.margin
+            height: parent.height - y - statusBar.height - 8
+            MixerPage {
+                id: mixerPage
+                anchors.fill: parent
+                visible: win.tab === 0 && win.layout !== "strip"
+                win: win
+                compact: win.layout === "compact"
+                selected: win.selected
+                advancedOpen: advanced.visible
+                hearState: win.hearState
+                hearing: win.hearing
+                obs: win.obs
+                onChooseChannel: function(id) { win.selected = id }
+                onMenuAsked: function(channel, from) {
+                    cardMenu.channel = channel
+                    var p = from.mapToItem(shell, from.width, from.height)
+                    cardMenu.x = Math.max(8, Math.min(shell.width - cardMenu.width - 8, p.x - cardMenu.width))
+                    cardMenu.y = Math.min(shell.height - 360, p.y + 4)
+                    cardMenu.open()
                 }
             }
-            Panel {
-                width: parent.width - micPanel.width - healthPanel.width - 2 * parent.spacing
-                height: parent.height
-                tone: Theme.listen
-                backdrop: theBackdrop
-                Text { id: chainTitle; text: Theme.clean ? "Voice chain" : "// VOICE CHAIN"; color: Theme.clean ? Theme.text : Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(Theme.clean ? 13 : 11); font.weight: Font.DemiBold; font.letterSpacing: Theme.clean ? 0 : 2 }
-                VoiceChain {
-                    anchors.top: chainTitle.bottom; anchors.topMargin: 12
-                    width: parent.width
-                    effects: win.micChannel ? (win.micChannel.effects || []) : []
-                    inDb: win.levels.__in !== undefined ? win.levels.__in : -90
-                    outDb: win.levels.__out !== undefined ? win.levels.__out : -90
-                    muted: win.micMuted
-                    tint: win.micChannel ? win.micChannel.color : Theme.live
-                    activity: win.engineLive.activity || ({})
-                    onOpenEffects: if (win.micChannel) win.openEffects(win.micChannel)
-                }
+            StripPage {
+                anchors.fill: parent
+                visible: win.tab === 0 && win.layout === "strip"
+                win: win
             }
-            Panel {
-                id: healthPanel
-                width: 300; height: parent.height
-                tone: Theme.live
-                backdrop: theBackdrop
-                // the crackles, the delay and the quality, really measured (0.15.0-beta.19: beta.16 to 18 showed fixed numbers),
-                // the last ten minutes as a strip, and the delay to change right here (it was in Settings)
-                readonly property var h: mixer.demo
-                    ? ({ state: "ok", title: "Audio healthy", delay: "11 ms", quality: "48 kHz", total: 0, ours: 0, minute: 0, last: null, bars: [], offer: null, frames: 512, choices: [[256, "5 ms"], [512, "11 ms"], [1024, "21 ms"], [2048, "43 ms"]] })
-                    : (win.engineLive.health || ({ state: "ok", title: win.engineLive.status || "Starting", delay: "–", quality: "–", total: 0, bars: [], choices: [] }))
-                readonly property color stateColor: h.state === "bad" ? Theme.mute : h.state === "crackle" ? Theme.warn : Theme.live
-                Column {
-                    spacing: 7
-                    width: parent.width
-                    Text { text: Theme.clean ? "Audio health" : "// AUDIO HEALTH"; color: Theme.clean ? Theme.text : Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(Theme.clean ? 13 : 11); font.weight: Font.DemiBold; font.letterSpacing: Theme.clean ? 0 : 2 }
-                    Text {
-                        text: Theme.cased(healthPanel.h.title || "Audio healthy")
-                        color: healthPanel.h.state === "ok" ? Theme.text : healthPanel.stateColor
-                        font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily; font.pixelSize: Theme.px(20); font.weight: Font.DemiBold; font.letterSpacing: Theme.clean ? 0 : 2
-                        width: parent.width; elide: Text.ElideRight
-                    }
-                    Row {
-                        width: parent.width
-                        Repeater {
-                            // (a fixed list, with the numbers bound inside: a list made from the numbers was made again many times
-                            // a second, with the Delay button in it, 0.15.0-beta.20)
-                            model: ["delay", "quality", "crackles"]
-                            Item {
-                                required property string modelData
-                                readonly property var entry: modelData === "delay" ? [healthPanel.h.delay, "Delay ›", "delay"] : modelData === "quality" ? [healthPanel.h.quality, "Quality", ""] : [String(healthPanel.h.total || 0), "Crackles", "crackles"]
-                                width: parent.width / 3; height: 40
-                                Rectangle {
-                                    anchors.fill: parent; radius: 8
-                                    visible: entry[2] === "delay" && delayMouse.containsMouse
-                                    color: Qt.rgba(1, 1, 1, 0.06)
-                                }
-                                Column {
-                                    anchors.centerIn: parent
-                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: entry[0]; color: entry[2] === "crackles" && healthPanel.h.state !== "ok" ? healthPanel.stateColor : Theme.text; font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily; font.pixelSize: Theme.px(17); font.weight: Font.DemiBold }
-                                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: Theme.cased(entry[1]); color: entry[2] === "delay" ? Theme.listenText : Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(10) }
-                                }
-                                MouseArea {
-                                    id: delayMouse
-                                    anchors.fill: parent
-                                    enabled: entry[2] === "delay" && !mixer.demo
-                                    hoverEnabled: true
-                                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                    // (0.15.0-beta.29: the delay is chosen in one place, Settings › Sound)
-                                    onClicked: win.openSettings("settings-sound")
-                                }
-                                Accessible.role: entry[2] === "delay" ? Accessible.Button : Accessible.StaticText
-                                Accessible.name: entry[1].replace(" ›", "") + ": " + entry[0]
-                            }
-                        }
-                    }
-                    // the last ten minutes: one bar per ten seconds, coloured where it crackled
-                    Row {
-                        id: strip
-                        width: parent.width; height: 12
-                        spacing: 1
-                        Repeater {
-                            model: 60
-                            Rectangle {
-                                required property int index
-                                readonly property int n: (healthPanel.h.bars || [])[index] || 0
-                                width: (strip.width - 59) / 60; height: n > 0 ? strip.height : 3
-                                anchors.bottom: parent ? parent.bottom : undefined
-                                radius: 1
-                                color: n >= 8 ? Theme.mute : n > 0 ? Theme.warn : Theme.segOff
-                            }
-                        }
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: "The last ten minutes: " + (healthPanel.h.minute || 0) + " crackles in the last minute"
-                    }
-                    Item {
-                        width: parent.width; height: 26
-                        Text {
-                            anchors.left: parent.left; anchors.right: fix.visible ? fix.left : parent.right; anchors.rightMargin: 8
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: healthPanel.h.last ? "Last crackle " + healthPanel.h.last + ((healthPanel.h.ours || 0) > 0 ? " · " + healthPanel.h.ours + " while Sluice ran late" : "") : "No crackles since Sluice started"
-                            color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
-                            elide: Text.ElideRight
-                        }
-                        HudButton {
-                            id: fix
-                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                            height: 26
-                            visible: !!healthPanel.h.offer && healthPanel.h.offer > (healthPanel.h.frames || 0)
-                            tone: healthPanel.stateColor
-                            text: "Fix: " + (healthPanel.h.offer_delay || "")
-                            onClicked: mixer.choose_setting("buffer_frames", JSON.stringify(healthPanel.h.offer))
-                            Accessible.name: "Raise the delay to " + (healthPanel.h.offer_delay || "") + " for fewer crackles"
-                        }
-                    }
-                }
-            }
-        }
-        Row {
-            id: mixLine
-            anchors.top: youBand.bottom; anchors.topMargin: 14
-            spacing: 16
-            Text { text: Theme.clean ? "The mix" : "// THE MIX"; color: Theme.clean ? Theme.text : Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(Theme.clean ? 13 : 11); font.weight: Font.DemiBold; font.letterSpacing: Theme.clean ? 0 : 2 }
-            Text { text: "Drag a dial up or down to set its level. The " + (Theme.clean ? "inner" : "lit") + " ring is the sound right now."; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(13)}
-        }
-        Flickable {
-            id: cards
-            anchors.top: mixLine.bottom; anchors.topMargin: 12
-            anchors.bottom: parent.bottom
-            width: parent.width - outputs.width - 24
-            contentHeight: grid.implicitHeight
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            Grid {
-                id: grid
-                // (the last tile adds a channel)
-                width: parent.width
-                columns: Math.max(1, Math.floor(width / 340))
-                spacing: 14
-                Repeater {
-                    model: win.channelIds
-                    delegate: ChannelCard {
-                        required property string modelData
-                        channel: win.channelById(modelData)
-                        sourceList: win.sourceList
-                        appNames: win.appNames
-                        width: (grid.width - (grid.columns - 1) * grid.spacing) / grid.columns
-                        levels: win.levels[modelData] || ({})
-                        mixer: theMixer
-                        backdrop: theBackdrop
-                        onEffectsRequested: win.openEffects(channel)
-                        onMenuRequested: function(from) { cardMenu.channel = channel; cardMenu.popup(from, 0, from.height) }
-                        onWhatRequested: dialogs.openWhat(channel)
-                        onRenameRequested: dialogs.openRename(channel)
-                    }
-                }
-                Item {
-                    width: (grid.width - (grid.columns - 1) * grid.spacing) / grid.columns
-                    height: 120
-                    HudButton {
-                        anchors.centerIn: parent
-                        text: "+ Add a channel"
-                        tone: Theme.listen
-                        onClicked: dialogs.openAdd()
-                    }
-                }
-            }
-        }
-        Column {
-            id: outputs
-            anchors.top: mixLine.bottom; anchors.topMargin: 12
-            anchors.right: parent.right
-            width: 300
-            spacing: 14
-            Repeater {
-                model: win.mixIds
-                OutputBlock {
-                    required property string modelData
-                    mix: win.mixById(modelData)
-                    width: outputs.width
-                    mixer: theMixer
-                    backdrop: theBackdrop
-                    sinks: win.sinkList
-                    live: mixer.demo ? 0.6 : (win.levels.__mixes && win.levels.__mixes[modelData] !== undefined && win.levels.__mixes[modelData] > -60 ? Theme.dbToPos(win.levels.__mixes[modelData]) : 0)
-                }
-            }
-        }
-    }
-    }
-    Rectangle {   // a problem with the settings, said plainly
-        visible: mixer.problem !== ""
-        anchors.bottom: parent.bottom; width: parent.width; height: 30
-        color: "#40ff453a"
-        Text { anchors.centerIn: parent; text: mixer.problem; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(12)}
-    }
-    // (0.15.0-beta.23) The side windows and dialogs below are made the first time they are needed, not when Sluice starts:
-    // most are never opened in a session, and together they were about a fifth of Sluice's own memory (10 MB).
-    // lazy(loader) makes one if it is not made yet and gives it; shown(loader) says whether it is open without making it.
-    function lazy(l) { l.active = true; return l.item }
-    // Settings, on one of its pages, brought to the front (0.15.0-beta.29: an open Settings window stayed behind the
-    // main one, and the update button opened Settings without going to Updates)
-    readonly property var settingsPages: ["settings", "settings-sound", "settings-desktop", "settings-updates", "settings-yours"]
-    function openSettings(page) {
-        var sw = lazy(settingsLoader)
-        if (page) sw.section = Math.max(0, settingsPages.indexOf(page))
-        sw.show(); sw.raise(); sw.requestActivate()
-    }
-    function shown(l) { return l.item !== null && l.item.visible }
-    Loader {
-        id: settingsLoader; active: false
-        sourceComponent: Component {
-            SettingsWindow {
-                mixer: theMixer; settings: win.settings; update: win.update
+            SystemPage {
+                anchors.fill: parent
+                visible: win.tab === 1
+                colWidth: win.layout === "full" ? 384 : win.layout === "compact" ? 256 : 0
+                gap: win.layout === "full" ? 16 : 12
+                mixer: theMixer
+                settings: win.settings
+                update: win.update
+                health: mixer.demo ? ({ state: "ok", title: "All good", delay: "11 ms", quality: "48 kHz", total: 0, bars: [], frames: 512 }) : (win.engineLive.health || ({ state: "ok", title: win.engineLive.status || "Starting", delay: "–", quality: "–", total: 0, bars: [] }))
+                micChannel: win.micChannel
+                mixes: win.mixes
+                sinkList: win.sinkList
+                sourceList: win.sourceList
+                appsOnChannels: win.appsOnChannels
+                appsAttention: win.appsAttention
+                obs: win.obs
+                lastCheck: win.lastCheckWords
                 onAction: function(what) { win.act(what) }
             }
         }
+        // the status line: how the sound is, and Solo while it is on
+        Item {
+            id: statusBar
+            x: win.margin; width: parent.width - 2 * win.margin
+            y: parent.height - height
+            height: 40
+            Rectangle { width: parent.width; height: 1; color: "#14d4eef6" }
+            readonly property var h: mixer.demo ? ({ state: "ok" }) : (win.engineLive.health || ({ state: "ok" }))
+            readonly property bool good: mixer.demo || (!!win.engineLive.running && (!h.state || h.state === "ok"))
+            Rectangle {
+                x: 0; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 1
+                width: 8; height: 8; radius: 4
+                color: win.solo !== "" ? Theme.yellow : statusBar.good ? Theme.you : statusBar.h.state === "bad" ? Theme.red : Theme.yellow
+            }
+            Text {
+                x: 16; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 1
+                width: parent.width - 16 - (key.visible ? key.width + 16 : 0)
+                elide: Text.ElideRight
+                textFormat: Text.StyledText
+                text: win.solo !== "" ? "<font color='" + Theme.yellow + "'>Solo: you hear only " + win.soloName + " · click to stop</font>"
+                    : (statusBar.good ? "All good" : (statusBar.h.title || win.engineLive.status || "Starting"))
+                      + "<font color='" + Theme.dim + "'>"
+                      + (mixer.demo ? " &nbsp;·&nbsp; 11 ms &nbsp;·&nbsp; 48 kHz" : (statusBar.h.delay ? " &nbsp;·&nbsp; " + statusBar.h.delay : "") + (statusBar.h.quality ? " &nbsp;·&nbsp; " + statusBar.h.quality : ""))
+                      + (win.settings.duck_music && win.layout === "full" ? " &nbsp;·&nbsp; music lowers while you talk" : "") + "</font>"
+                color: Theme.you
+                font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
+                MouseArea { anchors.fill: parent; enabled: win.solo !== ""; cursorShape: Qt.PointingHandCursor; onClicked: win.setSolo("") }
+            }
+            Text {
+                id: key
+                visible: win.layout !== "strip" && win.tab === 0
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 1
+                textFormat: Text.StyledText
+                text: "outer ring <font color='" + Theme.you + "'>You</font> &nbsp;·&nbsp; inner ring <font color='" + Theme.stream + "'>Stream</font>"
+                color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(11)
+            }
+        }
+        // Voice › Advanced, beside the mic card
+        VoiceAdvanced {
+            id: advanced
+            visible: false
+            z: 40
+            property var forChannel: null
+            x: win.layout === "strip" ? 8 : area.x + (win.layout === "full" ? 384 : 256) + 8
+            y: top.height + 8
+            width: Math.min(580, shell.width - x - 8)
+            height: shell.height - y - statusBar.height - 8
+            channel: forChannel ? win.channelById(forChannel.id) : null
+            mixer: theMixer
+            voice: { win.settingsTick; return forChannel ? JSON.parse(mixer.voice(forChannel.id) || "{}") : ({}) }
+            settings: win.settings
+            solo: win.solo
+            onClosed: win.closeAdvanced()
+            onSoloRequested: function(id) { win.setSolo(id) }
+            onSavedPreset: win.settingsTick++
+        }
+        Rectangle {   // the little pointer from the drawer to the mic card
+            visible: advanced.visible && win.layout !== "strip"
+            z: 41
+            x: advanced.x - 6; y: area.y + 300
+            width: 12; height: 12; rotation: 45
+            color: Theme.sheet
+            Rectangle { width: 1; height: 12; color: Theme.edge }
+            Rectangle { y: 11; width: 12; height: 1; color: Theme.edge }
+        }
     }
-    Loader { id: helpLoader; active: false; sourceComponent: Component { HelpPanel { parent: shell; onChosen: function(what) { win.act(what) } } } }
-    // A notice at the bottom of the window (0.15.0-beta.21): a voice app Sluice switched to Sluice: Mic, with Undo, and what
-    // OBS records twice, with the way to fix it. Each is said once; it goes after half a minute or with ×.
+    function toggleAdvanced(channel) { if (advanced.visible && advanced.forChannel && channel && advanced.forChannel.id === channel.id) closeAdvanced(); else { advanced.forChannel = channel; advanced.visible = !!channel } }
+    function closeAdvanced() { advanced.visible = false; setSolo("") }
+    // Solo: one effect heard alone (Advanced's S); said in the status line while it is on
+    property string solo: ""
+    readonly property string soloName: {
+        var c = advanced.channel, e = c ? (c.effects || []).find(function(x) { return x.id === solo }) : null
+        var names = { noise_gate: "the gate", noise_reducer: "noise removal", echo_reducer: "room echo", highpass: "the rumble cut", eq: "the tone curve", deesser: "Soften S sounds", compressor: "Even out", limiter: "the limit", gain: "the input level" }
+        return e ? (names[e.type] || e.type) : ""
+    }
+    function setSolo(id) {
+        var ch = advanced.forChannel
+        solo = id
+        if (ch) mixer.set_preview(ch.id, id ? "solo:" + id : "")
+    }
+
+    // Tune my mic (the three measurements), with Undo afterwards
+    property var beforeTune: null
+    function tuneMic() {
+        if (!micChannel) return
+        beforeTune = JSON.parse(JSON.stringify(micChannel.effects || []))
+        measure.tune(micChannel)
+    }
+    function afterTune() {
+        if (!beforeTune || !micChannel) return
+        var was = beforeTune; beforeTune = null
+        var now = micChannel.effects || []
+        var moved = now.filter(function(e) { var o = was.find(function(x) { return x.id === e.id }); return !o || JSON.stringify(o.params || {}) !== JSON.stringify(e.params || {}) || !!o.bypass !== !!e.bypass })
+        if (!moved.length) return
+        var words = { noise_gate: "gate", noise_reducer: "noise removal", echo_reducer: "room echo", gain: "input level" }
+        notice.show("Tuned your mic: " + moved.map(function(e) { return words[e.type] || e.type }).join(", ") + ".", "Undo", "", was)
+    }
+    function undoTune(was) {
+        var ch = micChannel
+        if (!ch) return
+        for (var i = 0; i < was.length; i++) edit("restore_effect", [ch.id, was[i]])
+        // an effect Tune my mic added (the Gain) goes again
+        ;(ch.effects || []).forEach(function(e) { if (!was.some(function(x) { return x.id === e.id })) edit("remove_effect", [ch.id, e.id]) })
+    }
+    // Hear myself: five seconds recorded, then played back
+    property string hearState: "idle"
+    function hearMyself() {
+        if (!micChannel) return
+        var why = mixer.hear_myself(micChannel.id)
+        if (why) { say(why); return }
+        hearState = "recording"; hearPoll.start()
+    }
+    Timer {
+        id: hearPoll; interval: 250; repeat: true
+        onTriggered: {
+            var st = JSON.parse(mixer.hear_myself_state() || "{}")
+            win.hearState = st.state || "idle"
+            if (st.error) win.say("Hear myself could not finish: " + st.error)
+            if (win.hearState === "idle") stop()
+        }
+    }
+
+    Rectangle {   // a problem with the settings, said plainly
+        visible: mixer.problem !== ""
+        anchors.bottom: parent.bottom; width: parent.width; height: 30
+        color: "#40ff4d3d"
+        Text { anchors.centerIn: parent; text: mixer.problem; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
+    }
+    function lazy(l) { l.active = true; return l.item }
+    function shown(l) { return l.item !== null && l.item.visible }
+
+    // A strip over the mixer (0.15.0-beta.21; 0.16.0-beta.1 its new look): a voice app moved to Sluice: Mic (Undo), what
+    // OBS records twice, a new app (which channel?), talking while muted, Tune my mic's Undo. Each is said once; it goes
+    // after half a minute or with ✕.
     property real movesSeen: -1
     property var noticesSeen: []
     function noticeLive(l) {
         var total = l.moves_total || 0
         if (movesSeen >= 0 && total > movesSeen) {
             var fresh = (l.moves || []).slice(0, total - movesSeen).filter(function(m) { return m[1] === "mic" })
-            if (fresh.length) notice.show(fresh[0][0] + " now uses Sluice: Mic, so it gets your effects and your mute.", "Undo", fresh[0][0])
+            if (fresh.length) notice.show(fresh[0][0] + " now uses Sluice: Mic, so it gets your voice settings and your mute.", "Undo", fresh[0][0], [])
         }
         movesSeen = total
         var newNotices = (l.notices || []).filter(function(n) { return noticesSeen.indexOf(n) < 0 })
-        if (newNotices.length) notice.show(newNotices[0], "Set up your apps", "")
+        if (newNotices.length) notice.show(newNotices[0], "Set up your apps", "", [])
         noticesSeen = l.notices || []
         if (!newNotices.length) askAboutDesktop(l.apps || [])
     }
-    // (0.15.0-beta.29) a program that starts to play on Desktop, on no channel of its own: asked once, at the bottom of the
-    // window, which channel it belongs on. Sluice's own sound, OBS and voice apps (which use Sluice: Mic) are not asked about.
     function onAChannel(key, name) {
         var k = key.toLowerCase(), n = (name || "").toLowerCase()
         return win.channels.some(function(c) { return (c.apps || []).some(function(a) { a = a.toLowerCase(); return a === k || a === n }) })
+    }
+    // the best guess for a new app's channel, by its name
+    function guessChannel(key, name) {
+        var t = (key + " " + name).toLowerCase()
+        var by = [["browser", ["firefox", "chrome", "chromium", "brave", "vivaldi", "edge", "opera", "librewolf", "zen"]],
+                  ["music", ["spotify", "music", "rhythmbox", "lollypop", "tidal", "deezer", "strawberry", "audacious", "vlc", "mpv"]],
+                  ["chat", ["discord", "vesktop", "webcord", "teamspeak", "mumble", "zoom", "teams", "slack", "signal", "telegram"]],
+                  ["game", ["steam", "game", "wine", "proton", "lutris", "heroic", "minecraft"]]]
+        for (var i = 0; i < by.length; i++) if (by[i][1].some(function(w) { return t.indexOf(w) >= 0 }) && channels.some(function(c) { return c.id === by[i][0] })) return by[i][0]
+        return ""
     }
     function askAboutDesktop(apps) {
         if (notice.visible || mixer.snapshot !== "") return
@@ -490,19 +421,23 @@ ApplicationWindow {
         })
         if (!fresh) return
         mixer.edit("mark_seen", JSON.stringify(["desktop-app:" + fresh[0].toLowerCase()]))
-        notice.show(fresh[1] + " is playing on Desktop. Put it on a channel of its own?", "Choose a channel…", fresh[0])
+        newApp(fresh[0], fresh[1])
     }
-    // (0.15.0-beta.29) talking while your microphone is muted: said once each time it is muted, after 1.5 s of voice
+    function newApp(key, name) {
+        var choices = channels.filter(function(c) { return (c.devices || []).length === 0 && c.id !== "desktop" }).map(function(c) { return [c.id, c.label] })
+        notice.show((name || key).replace(/ — .*$/, "") + " started playing sound. Which channel?", "", key, choices, guessChannel(key, name))
+    }
+    // talking while your microphone is muted: said once each time it is muted, after 1.5 s of voice
     property real talkingSince: 0
     property bool toldMuted: false
     function watchMutedTalk(inDb) {
-        if (!win.micMuted || inDb === undefined) { talkingSince = 0; toldMuted = false; return }
+        if (!win.micMuted || inDb === undefined || win.settings.warn_talking_muted === false) { talkingSince = 0; toldMuted = false; return }
         if (inDb > -30) {
             if (!talkingSince) talkingSince = Date.now()
             else if (!toldMuted && Date.now() - talkingSince > 1500) {
                 toldMuted = true
                 var words = "You're talking, but your microphone is muted."
-                if (win.visible && win.visibility !== Window.Minimized) notice.show(words, "Unmute", "")
+                if (win.visible && win.visibility !== Window.Minimized) notice.show(words, "Unmute", "", [])
                 else if (tray.up) tray.item.tell("Sluice", words + " Ctrl+M or the tray's menu unmutes it.")
             }
         } else if (inDb < -45) talkingSince = 0
@@ -513,65 +448,101 @@ ApplicationWindow {
         z: 50
         property string action: ""
         property string app: ""
+        property var choices: []        // a new app: [[channel id, label], …]
+        property string guess: ""
+        property var undo: []           // Tune my mic: the effects as they were
         property alias text: noticeText.text
-        function show(words, act, who) { text = words; action = act; app = who; visible = true; noticeTimer.restart() }
+        function show(words, act, who, extra, guessed) {
+            text = words; action = act; app = who || ""
+            choices = act === "" && who ? (extra || []) : []
+            undo = act === "Undo" && !who ? (extra || []) : []
+            guess = guessed || ""
+            visible = true; noticeTimer.restart()
+        }
         visible: false
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom; anchors.bottomMargin: 24
-        width: Math.min(parent.width - 48, 760); height: Math.max(52, noticeText.implicitHeight + 24)
-        radius: Theme.clean ? 14 : 0
-        color: Theme.clean ? "#2a2d35" : "#0e1218"
-        border.color: Theme.clean ? Theme.edgeHi : Theme.accent
+        x: win.layout === "strip" ? 8 : area.x + (win.layout === "full" ? 384 : 256) + 16
+        width: (win.layout === "strip" ? shell.width - 16 : area.width - (win.layout === "full" ? 384 : 256) - 32)
+        y: shell.height - statusBar.height - height - 16
+        height: choicesRow.visible ? 84 : Math.max(48, noticeText.implicitHeight + 24)
+        color: Theme.sheet
+        border.color: "#88d4eef6"
+        radius: 2
+        Rectangle { width: 3; height: parent.height; color: Theme.you }
         Accessible.role: Accessible.AlertMessage
         Accessible.name: text
         Text {
             id: noticeText
-            anchors.left: parent.left; anchors.leftMargin: 18
-            anchors.right: noticeButton.left; anchors.rightMargin: 12
-            anchors.verticalCenter: parent.verticalCenter
+            x: 18; y: notice.choices.length ? 14 : (notice.height - height) / 2
+            width: notice.width - x - (noticeButton.visible ? noticeButton.width + 12 : 0) - 48
             wrapMode: Text.WordWrap
-            color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
+            color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
+        }
+        Flow {
+            id: choicesRow
+            visible: notice.choices.length > 0
+            x: 18; y: 44; width: notice.width - 140
+            spacing: 6
+            Repeater {
+                model: notice.choices
+                HudButton {
+                    required property var modelData
+                    height: 26; text: modelData[1]
+                    checked: modelData[0] === notice.guess
+                    onClicked: { win.edit("assign_app", [notice.app, modelData[0]]); notice.visible = false }
+                }
+            }
         }
         HudButton {
             id: noticeButton
-            anchors.right: noticeClose.left; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
-            text: notice.action
+            visible: notice.action !== "" || notice.choices.length > 0
+            anchors.right: noticeClose.left; anchors.rightMargin: 8
+            y: notice.choices.length ? 44 : (notice.height - height) / 2
+            height: 26
+            text: notice.choices.length ? "Ask later" : notice.action
             onClicked: {
-                if (notice.action === "Undo") {
+                if (notice.choices.length) { notice.visible = false; return }
+                if (notice.action === "Undo" && notice.app) {
                     var skip = (win.settings.mic_auto_skip || []).slice()
                     var key = notice.app.toLowerCase()
                     if (skip.indexOf(key) < 0) skip.push(key)
                     mixer.choose_setting("mic_auto_skip", JSON.stringify(skip))
-                } else if (notice.action === "Unmute") mixer.set_mic_muted(false)
-                else if (notice.action === "Choose a channel…") { noticeChannels.app = notice.app; noticeChannels.popup(noticeButton, 0, -noticeChannels.implicitHeight); return }
+                } else if (notice.action === "Undo") win.undoTune(notice.undo)
+                else if (notice.action === "Unmute") win.setMicMuted(false)
                 else win.act("apps")
                 notice.visible = false
             }
         }
-        SluiceMenu {
-            id: noticeChannels
-            property string app: ""
-            Repeater {
-                model: win.channels.filter(function(c) { return c.id !== "desktop" && (c.devices || []).length === 0 })
-                SluiceMenuItem {
-                    required property var modelData
-                    text: "Put on " + modelData.label
-                    onTriggered: { win.edit("assign_app", [noticeChannels.app, modelData.id]); notice.visible = false }
-                }
-            }
+        Text {
+            id: noticeClose
+            anchors.right: parent.right; anchors.rightMargin: 16; y: 12
+            text: "✕"; color: closeMouse.containsMouse ? Theme.you : Theme.dim
+            font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
+            MouseArea { id: closeMouse; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: notice.visible = false }
+            Accessible.role: Accessible.Button; Accessible.name: "Close the notice"
         }
-        HudButton { id: noticeClose; text: "×"; width: 32; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; onClicked: notice.visible = false; Accessible.name: "Close the notice" }
+        Text {
+            visible: notice.choices.length > 0
+            anchors.right: noticeClose.left; anchors.rightMargin: 12; y: 13
+            text: "plays on Desktop until you pick"; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(10.5)
+        }
         Timer { id: noticeTimer; interval: 30000; onTriggered: notice.visible = false }
     }
-    // what Help and Settings ask for (0.15.0-beta.19: they were all in the Help menu)
+    // what System › Help and the health column ask for
+    property string lastCheckWords: ""
+    property real lastCheckAt: 0
+    Timer { interval: 30000; repeat: true; running: win.lastCheckAt > 0; onTriggered: win.lastCheckWords = win.agoWords(win.lastCheckAt) }
+    function agoWords(t) { var m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m === 1 ? "a minute ago" : m + " minutes ago" }
     function act(what) {
         if (what === "apps") lazy(appSetupLoader).start()
-        else if (what === "tour") { tour.step = 0; tour.visible = true }
+        else if (what === "firstrun") firstRun.open()
         else if (what === "whatsnew") { var w = lazy(whatsNewLoader); w.notes = mixer.whats_new(); w.open() }
         else if (what === "shortcuts") win.showShortcuts()
-        else if (what === "check") { textDialog.title = "Setup check"; textDialog.notes = win.setupText(mixer.cli(JSON.stringify(["--diagnose"]))); textDialog.open() }
+        else if (what === "check") {
+            textDialog.title = "Setup check"; textDialog.notes = win.setupText(mixer.cli(JSON.stringify(["--diagnose"]))); textDialog.open()
+            lastCheckAt = Date.now(); lastCheckWords = "just now"
+        }
         else if (what === "glitch") win.say(mixer.mark_glitch())
-        else if (what === "report") lazy(reportLoader).start()
+        else if (what === "report") { var r = lazy(reportLoader); r.extra = win.reportExtra(); r.start() }
         else if (what === "hear") win.toggleHear()
         else if (what === "onair") lazy(onAirLoader).open()
         else if (what === "about") win.showAbout()
@@ -579,15 +550,27 @@ ApplicationWindow {
         else if (what === "discord") Qt.openUrlExternally("https://discord.gg/awDvJ5Vj2S")
         else if (what === "uninstall") { win.raiseWindow(); lazy(uninstallLoader).start() }
     }
-    // The setup check (sluice --diagnose), to read in the window (0.15.0-beta.29: it was the terminal's text in a box that
-    // did not wrap): a mark and the line for each check, what needs doing first, and a command only as a thing to copy.
+    // (0.16.0-beta.1) what only the window knows, for the bug report: its size and layout, the tab, the voice dials,
+    // Solo, first run and the last setup check
+    function reportExtra() {
+        var v = micChannel ? JSON.parse(mixer.voice(micChannel.id) || "{}") : {}
+        var lines = ["window " + win.width + "×" + win.height + ", layout " + win.layout + ", tab " + ["Mixer", "System"][win.tab]
+                     + (advanced.visible ? ", Advanced open" : "") + (win.solo ? ", Solo on (" + win.soloName + ")" : ""),
+                     "first run " + ((win.settings.hints_seen || []).indexOf("firstrun") >= 0 ? "done or skipped" : "not done"),
+                     "setup check " + (lastCheckAt ? "run " + agoWords(lastCheckAt) : "not run in this session"),
+                     "voice: style " + (v.style || (v.base_style ? v.base_style + " (changed)" : "your own")) + ", noise " + (v.noise || "?")
+                     + ", tone " + (v.tone_custom ? "custom" : (v.tone || 0) + " dB") + ", steady " + (v.steady ? "on" : "off")
+                     + ((v.changed || []).length ? ", moved since the style: " + v.changed.join(" ") : ""),
+                     "hear my stream " + (win.hearing ? "on" : "off") + ", talking-while-muted warning " + (win.settings.warn_talking_muted === false ? "off" : "on")]
+        return lines.join("\n")
+    }
+    // The setup check (sluice --diagnose), to read in the window: a mark and the line for each check, what needs doing first
     function setupText(raw) {
-        var bad = [], good = [], other = [], end = ""
+        var bad = [], good = [], other = []
         raw.split("\n").forEach(function(l) {
             var m = /^(OK|FAIL|MISS|--)\s+(.*)$/.exec(l)
-            if (!m) { if (l.trim()) end = l.trim(); return }
+            if (!m) return
             var parts = m[2].split(/: (.*)/), name = parts[0], said = parts[1] || ""
-            // (a command to type is shown as one, so it can be copied, and it may break anywhere when it is long)
             said = said.replace(/(sudo [^;.]+|systemctl [^;.]+|sluice --[a-z-]+)/g, "`$1`")
             var line = "**" + name + "**: " + said
             if (m[1] === "FAIL" || m[1] === "MISS") bad.push("- ✗ " + line)
@@ -600,50 +583,56 @@ ApplicationWindow {
         return out
     }
     function raiseWindow() { win.show(); win.raise(); win.requestActivate() }
-    // (0.15.0-beta.29: the one-time notice about VST3 plugins taken off went; the tour and What's new are the only
-    // things said once. The bug report still lists plugins taken off.)
     function sourceName(name) {
-        var list = win.sourceList
-        for (var i = 0; i < list.length; i++) if (list[i][0] === name) return list[i][1]
+        for (var i = 0; i < sourceList.length; i++) if (sourceList[i][0] === name) return sourceList[i][1]
         return name
     }
-    property string effectsChannel: ""
-    function openEffects(channel) { effectsChannel = channel.id; var e = lazy(effectsLoader); e.show(); e.raise() }
     function toggleOnAir() { if (shown(onAirLoader)) onAirLoader.item.close(); else lazy(onAirLoader).open() }
-    Loader {
-        id: effectsLoader; active: false
-        sourceComponent: Component {
-            EffectsWindow {
-                mixer: theMixer
-                channel: win.channels.find(function(c) { return c.id === win.effectsChannel }) || null
-                activity: win.engineLive.activity || ({})
-            }
-        }
-    }
-    ChannelDialogs { id: dialogs; parent: shell; anchors.fill: parent; mixer: theMixer; live: win.engineLive; sources: win.sourceList; apps: win.appList; channels: win.channels }
-    // a channel's ⋯ menu (0.15.0-beta.29: three lines; it had seven. Effects is the card's FX button; a click on what
-    // plays on the card opens What plays here, and a double-click on its name opens Name and colour)
-    SluiceMenu {
+    property alias dialogs: dialogsItem
+    property alias addSheet: addSheetItem
+    ChannelDialogs { id: dialogsItem; parent: shell; anchors.fill: parent; mixer: theMixer; live: win.engineLive; sources: win.sourceList; apps: win.appList; channels: win.channels }
+    AddChannelSheet { id: addSheetItem; parent: shell; mixer: theMixer; channels: win.channels; appList: win.appList; sourceList: win.sourceList }
+    ChannelMenu {
         id: cardMenu
-        property var channel: null
-        SluiceMenuItem { text: "Name and colour…"; onTriggered: dialogs.openRename(cardMenu.channel) }
-        SluiceMenuItem { text: "What plays here…"; onTriggered: dialogs.openWhat(cardMenu.channel) }
-        MenuSeparator {}
-        SluiceMenuItem { text: cardMenu.channel && cardMenu.channel.id === "desktop" ? "Desktop cannot be removed" : "Remove channel…"; enabled: !!cardMenu.channel && cardMenu.channel.id !== "desktop"; onTriggered: dialogs.openRemove(cardMenu.channel) }
-    }
-    Loader { id: onAirLoader; active: false; sourceComponent: Component { OnAirPanel { parent: shell; mixer: theMixer; settings: win.settings; live: win.engineLive; onHearChanged: function(on) { mixer.set_hear_broadcast(on) } } } }
-    Tour {
-        id: tour
         parent: shell
-        anchors.fill: parent
-        z: 90
         mixer: theMixer
-        targets: [cards, youBand, outputs]
-        visible: mixer.snapshot === "" && (win.settings.hints_seen || []).indexOf("firstrun") < 0
+        settings: win.settings
+        appNames: win.appNames
+        channel: null
+        onRenameAsked: function(c) { dialogs.openRename(c) }
+        onAppsAsked: function(c) { dialogs.openApps(c) }
+        onInputsAsked: function(c) { dialogs.openInputs(c) }
+        onRemoveAsked: function(c) { dialogs.openRemove(c) }
+        onEffectsAsked: function(c) { win.toggleAdvanced(c) }
+    }
+    MeasureDialog {
+        id: measure
+        parent: shell
+        mixer: theMixer
+        effects: win.micChannel ? (win.micChannel.effects || []) : []
+        onClosed: win.afterTune()
+    }
+    Loader { id: onAirLoader; active: false; sourceComponent: Component { OnAirPanel { parent: shell; mixer: theMixer; settings: win.settings; live: win.engineLive; onHearChanged: function(on) { mixer.set_hear_broadcast(on); win.hearing = on } } } }
+    FirstRun {
+        id: firstRun
+        parent: shell
+        mixer: theMixer
+        micChannel: win.micChannel
+        channels: win.channels
+        mixes: win.mixes
+        sourceList: win.sourceList
+        sinkList: win.sinkList
+        levels: win.levels
+        obs: win.obs
+        appsAttention: win.appsAttention
+        hearState: win.hearState
+        onTuneRequested: win.tuneMic()
+        onAppsRequested: win.act("apps")
+        onHearRequested: win.hearMyself()
+        onFinished: { win.lastCheckAt = Date.now(); win.lastCheckWords = "just now" }
     }
     Loader { id: whatsNewLoader; active: false; sourceComponent: Component { WhatsNew { parent: shell; mixer: theMixer } } }
     TextDialog { id: textDialog; parent: shell }
-    // what the "Demo mode" button says (0.15.0-beta.29: it did nothing when clicked)
     SluiceDialog {
         id: demoDialog; parent: shell
         title: mixer.problem !== "" ? "Your settings could not be read" : "This is the demo"
@@ -656,23 +645,22 @@ ApplicationWindow {
         }
         buttons: [
             HudButton { text: "Close"; onClicked: demoDialog.close() },
-            HudButton { visible: mixer.problem !== ""; text: "Reset"; tone: Theme.listen; onClicked: { textDialog.title = "Reset"; textDialog.notes = mixer.reset_settings(); demoDialog.close(); textDialog.open() } }
+            HudButton { visible: mixer.problem !== ""; text: "Reset"; checked: true; onClicked: { textDialog.title = "Reset"; textDialog.notes = mixer.reset_settings(); demoDialog.close(); textDialog.open() } }
         ]
     }
     Loader { id: uninstallLoader; active: false; sourceComponent: Component { UninstallDialog { parent: shell; mixer: theMixer } } }
     Loader { id: appSetupLoader; active: false; sourceComponent: Component { AppSetupDialog { parent: shell; mixer: theMixer; channels: win.channels; settings: win.settings } } }
     Loader { id: reportLoader; active: false; sourceComponent: Component { ReportDialog { parent: shell; mixer: theMixer } } }
 
-    // updates: checked once a day at start (Settings › Updates), shown as a pill in the top bar
+    // updates: checked once a day at start (System › Updates), shown in the top bar
     property var update: ({})
-    // (0.15.0-beta.22: told when there is news, not asked twice a second)
     function readUpdate() { var t = mixer.update_state(); if (t) win.update = JSON.parse(t) }
     Timer {
         interval: 15000; running: !mixer.demo && mixer.snapshot === "" && !!win.settings.check_daily
         onTriggered: mixer.check_daily(!!win.settings.auto_update)
     }
 
-    // the tray (optional: see Tray.qml), and what closing the window does (Settings › Closing the window)
+    // the tray (optional: see Tray.qml), and what closing the window does (System › App › When I close the window)
     Loader {
         id: tray
         source: mixer.snapshot === "" ? "qrc:/qt/qml/Sluice/qml/Tray.qml" : ""
@@ -687,8 +675,6 @@ ApplicationWindow {
                 var mic = win.micChannel
                 return mic && win.levels[mic.id] && win.levels[mic.id].stream > 0.25 ? "talking" : "idle"
             })
-            // the dot: red while it breaks up, amber for crackles or a problem, blue for an update (0.15.0-beta.19: crackles
-            // and updates showed nothing)
             item.dot = Qt.binding(function() {
                 var h = win.engineLive.health || {}
                 if (h.state === "bad") return "problem"
@@ -702,19 +688,16 @@ ApplicationWindow {
         }
     }
     property bool quitting: false
-    // --minimized (login): to the tray when you chose to keep Sluice there and a tray is shown, otherwise to the taskbar
     Timer {
         interval: 1500; running: mixer.minimized; repeat: false
         onTriggered: if (!(tray.up && (win.settings.close_action || "tray") !== "quit")) win.showMinimized()
     }
-
     onClosing: function(close) {
-        // "Keep Sluice running in the tray": the window hides and Sluice keeps mixing (only with a tray to bring it back)
         if (!quitting && (win.settings.close_action || "tray") !== "quit" && tray.up) {
             close.accepted = false
             win.hide()
         } else {
-            Qt.quit()  // (the application does not quit by itself when its last window closes: see app.cpp)
+            Qt.quit()
         }
     }
     Timer {
@@ -730,10 +713,6 @@ ApplicationWindow {
             }
         }
     }
-
-    // The control socket (sluice ctl, Stream Deck buttons: answered in the mixer; "show" raises the window, "on-air" opens On
-    // Air), a signal (logout, kill, Ctrl+C) or SLUICE_QUIT_AFTER (quit as if closed: the engine gives back what it changed)
-    // and the updater's news. The mixer's pulse says when; these were three timers asking 27 times a second (0.15.0-beta.22).
     Connections {
         target: mixer
         function onControl_asked(asked) {
@@ -744,11 +723,9 @@ ApplicationWindow {
         function onUpdate_changed() { win.readUpdate() }
     }
 
-    // the engine's levels, 20 times a second (the demo has its own movement)
+    // the engine's levels, as often as the meters redraw while something shows them; four times a second in the tray
     property var engineLive: ({})
     Timer {
-        // as often as Smoothness says while something shows the sound; four times a second while Sluice is only in the tray
-        // (the tray's talking light and Audio health still follow it) (0.15.0-beta.19)
         interval: win.showingSound ? Theme.frameMs : 250
         repeat: true; running: !mixer.demo
         onTriggered: {
@@ -762,9 +739,9 @@ ApplicationWindow {
             for (var i = 0; i < win.channels.length; i++) {
                 var c = win.channels[i], pair = l.channels[c.id] || [-90, -90]
                 var lv = {}
-                var mixes = ["monitor", "stream"]
-                for (var j = 0; j < mixes.length; j++) {
-                    var m = mixes[j]
+                var ids = ["monitor", "stream"]
+                for (var j = 0; j < ids.length; j++) {
+                    var m = ids[j]
                     var muted = c.mutes && c.mutes[m]
                     var db = muted ? -90 : pair[0] + (c.levels && c.levels[m] !== undefined ? c.levels[m] : 0)
                     lv[m] = db <= -60 ? 0 : Theme.dbToPos(db)
@@ -781,43 +758,46 @@ ApplicationWindow {
         }
     }
 
-    // SLUICE_SNAPSHOT: draw once into a picture and quit (the screenshots and the tests)
-    Component.onDestruction: {}
+    // SLUICE_SNAPSHOT: draw once into a picture and quit (the screenshots and the tests). SLUICE_SNAPSHOT_VIEW picks a part.
     Timer {
         interval: 100; running: mixer.snapshot !== "" && win.snapView !== ""; repeat: false
         onTriggered: {
             var v = win.snapView, mic = win.micChannel
-            if (v === "effects" && mic) {
-                win.openEffects(mic)
-                // (with a size given, the effects window is drawn at its smallest)
-                if (mixer.snapshot_view.indexOf("@") >= 0) { var e = lazy(effectsLoader); e.width = e.minimumWidth; e.height = e.minimumHeight }
-            }
-            else if (v.indexOf("settings") === 0) win.openSettings(v)
+            if (v === "system") win.tab = 1
+            else if (v === "system-search") { win.tab = 1 }
+            else if (v === "advanced" && mic) win.toggleAdvanced(mic)
+            else if (v === "solo" && mic) { win.toggleAdvanced(mic); var e = (mic.effects || []).find(function(x) { return x.type === "deesser" }) || (mic.effects || [])[0]; if (e) win.solo = e.id }
+            else if (v === "selected") win.selected = (win.channels.find(function(c) { return c.id === "game" }) || win.channels[1]).id
             else if (v === "onair") lazy(onAirLoader).open()
-            else if (v === "help") lazy(helpLoader).open()
-            else if (v === "notice") notice.show("Discord now uses Sluice: Mic, so it gets your effects and your mute.", "Undo", "Discord")
+            else if (v === "notice") notice.show("Discord now uses Sluice: Mic, so it gets your voice settings and your mute.", "Undo", "Discord", [])
+            else if (v === "newapp") win.newApp("firefox", "Firefox")
+            else if (v === "tuned") notice.show("Tuned your mic: gate, input level.", "Undo", "", [])
             else if (v === "inputs" && mic) dialogs.openInputs(mic)
             else if (v === "apps") dialogs.openApps(win.channels.find(function(c) { return c.id === "music" }) || win.channels[1])
-            else if (v === "add") dialogs.openAdd()
-            // a channel's ⋯ menu, open (0.15.0-beta.28: its words were drawn as symbols on a computer with Inter installed)
-            else if (v === "menu") { cardMenu.channel = win.channels.find(function(c) { return c.id === "chat" }) || win.channels[1]; cardMenu.popup(shell, shell.width / 2, 120) }
-            else if (v === "tour") tour.visible = true
+            else if (v === "rename") dialogs.openRename(win.channels.find(function(c) { return c.id === "music" }) || win.channels[1])
+            else if (v === "add") addSheetItem.open()
+            else if (v === "menu") { cardMenu.channel = win.channels.find(function(c) { return c.id === "music" }) || win.channels[1]; cardMenu.x = shell.width / 2; cardMenu.y = 100; cardMenu.open() }
+            else if (v === "firstrun") firstRun.open()
+            else if (v === "firstrun2") { firstRun.open(); firstRun.step = 1 }
+            else if (v === "firstrun3") { firstRun.open(); firstRun.step = 2 }
+            else if (v === "firstrun4") { firstRun.open(); firstRun.step = 3 }
             else if (v === "uninstall") lazy(uninstallLoader).start()
             else if (v === "appsetup") lazy(appSetupLoader).start()
-            else if (v === "measure" && mic) { win.openEffects(mic); effectsLoader.item.measure("room", mic) }
+            else if (v === "measure" && mic) measure.begin("room", mic)
+            else if (v === "shortcuts") win.showShortcuts()
+            else if (v === "report") { var r = lazy(reportLoader); r.extra = win.reportExtra(); r.start() }
+            else if (v === "muted") win.demoMuted = true
             else if (v === "setup") { textDialog.title = "Setup check"; textDialog.notes = win.setupText("OK   PipeWire: running\nFAIL WirePlumber: not running or not installed (it connects apps to devices). To install: sudo pacman -S --needed wireplumber; then: systemctl --user enable --now wireplumber\n--   Sound card inputs: none"); textDialog.open() }
         }
     }
     Timer {
-        interval: 900; running: mixer.snapshot !== ""; repeat: false
+        interval: 1400; running: mixer.snapshot !== ""; repeat: false
+        // (the window's root item: the menus and lists open above the window's content, in its overlay. A newer Qt (6.8 on)
+        // will not grab an item QML did not make, "it has no QML engine": then the shell, without the menus (0.16.0-beta.1))
         onTriggered: {
-            // SLUICE_SNAPSHOT_VIEW: another part instead (effects, settings, onair, tour, inputs, apps)
-            var view = win.snapView
-            var target = shell
-            if (view === "effects" || view === "measure") target = lazy(effectsLoader).picture
-            else if (view.indexOf("settings") === 0) target = lazy(settingsLoader).picture
-            else if (view === "menu") target = cardMenu.contentItem.parent   // (the menu itself, with its background: it draws above the window, not in it)
-            target.grabToImage(function(result) { result.saveToFile(mixer.snapshot); Qt.quit() })
+            const save = function(result) { result.saveToFile(mixer.snapshot); Qt.quit() }
+            const root = win.contentItem.parent
+            if (!root || !root.grabToImage(save)) shell.grabToImage(save)
         }
     }
 }

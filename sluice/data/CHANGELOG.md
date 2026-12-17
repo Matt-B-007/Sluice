@@ -1,5 +1,73 @@
 # Changelog
 
+## 0.16.0-beta.1
+**A new window** (designed from scratch: one dark look, two tabs, a circle for each channel with both mixes on it, and your
+voice on the mic card).
+
+**The window**
+- One dark look. Console, Clean and Glass are gone, with their pictures, the wallpaper and the accent colour; old settings
+  that name them are tidied away when Sluice starts (the validator says so). New fonts: Space Grotesk and IBM Plex Mono, renamed "Sluice Grotesk" and "Sluice Mono"
+  (`tools/rename-fonts.py`) so a copy installed on the computer is never mixed in.
+- Two tabs: **Mixer** and **System**. System has Audio health and every setting in six cards (Sound, App, Backup, Devices,
+  Updates, Help) with a search; Settings and Help (?) are gone as separate windows.
+- Each card's circle has **You** outside (your headphones) and **Stream** inside (OBS), filled by twelve blocks that rise
+  and fall smoothly with the sound. Drag a ring, scroll it (1%, Shift 5%), double-click the number to type a level, or
+  double-click a ring to put it back at 100%. M mutes the selected channel, Shift+M its Stream, Tab moves between cards.
+- **Link** (the chain under each circle) now moves both levels by the same amount, so a difference between You and Stream
+  is kept. Before, a linked channel set both to the same level.
+- **Output** is one card: your headphones outside, the Stream to OBS inside, Mute for each, and *Hear my stream*.
+- Listen and Broadcast are now called **You** and **Stream** everywhere, in the bug report and status too; the device is
+  **Sluice: Stream** (it was Sluice: Broadcast). Its node name is unchanged, so OBS keeps finding it.
+- The window adapts: the full mixer, a compact one, and a strip of rows when it is narrow (down to 300 px wide).
+- A card's **⋯** menu has rename, apps, inputs, Link and remove; **+ Channel** is one sheet with a live preview.
+- A new app on Desktop asks once which channel it belongs on, with Sluice's best guess lit, or *Ask later*.
+- The status bar shows Audio health, the delay and the rate, and a yellow line while a part of the voice is soloed.
+- The demo and a new install had an empty text size, which the settings check removed each start; it is "normal".
+- A new logo (a framed ring, see-through) and a tray icon in one colour that follows the panel: green while you talk, red
+  with a minus when muted, grey when the engine is not there, and a dot for a warning or a problem.
+
+**Your voice**
+- The mic card has a style (Natural, Broadcast, Game chat, Recording, or your own), three dials, **Noise** (Off, Low,
+  High: it sets the room), **Tone** (warmer to brighter: it tilts the style's EQ, and says *Custom* when you moved it
+  yourself) and **Steady** (the compressor), each saying what it is doing right now.
+- **Tune my mic** is on the card, with **Undo** afterwards. **Hold to compare** hears the voice with everything off.
+  **Hear myself** records five seconds of your voice after its settings, then plays them back to you.
+- **Advanced** opens beside the mic card with every value: the gate, noise removal, room echo, a tone curve with three
+  points, cut low rumble, soften S sounds, even out (ratio and where it starts), the limit (always on), the input level and
+  the talking-while-muted warning. Every part has a switch and **Solo** (S); a changed value gets an orange dot; each
+  section has Reset, and *Back to the preset* puts all of it back. *Save as my own* keeps it as a preset.
+- The Effects window and the voice chain at the top went; the rest of what they did is in Advanced.
+
+**First run** is four steps: what Sluice found, your mic and headphones (with Tune my mic and Hear myself), your apps,
+and OBS.
+
+**The bug report** says what the window says: You and Stream, linked or not, each channel's voice in the new words (style,
+noise, tone, steady, and what moved since the style), Sluice: Stream, and the window's own settings (reduce motion, text
+size, first run, the warning, apps asked about). The look, glass and accent lines went.
+
+**Removed:** the three looks and their files (`sluice/data/look`, the frost blur in `app.cpp`, `--look` and `--glass`),
+the Inter, Chakra Petch and JetBrains Mono fonts, the old Blender logo tool and the screenshots of the old window.
+Sluice now finds its data folder by its `fonts` folder (it looked for `look`), and so does `sluice --diagnose --quick`.
+
+**Tests changed, and why**
+- `tools/test-window.sh` draws the new window's views (selected, muted, system, advanced, solo, menu, add, new app,
+  notice, tuned, inputs, apps, rename, on air, the four first-run steps and the dialogs) at the full size, compact and as
+  a strip, instead of every view in three looks. The drag test drags the mic's circle (`dial-mic`).
+- `edit.rs`: the linked-level test now expects both levels to move by the same amount (Link's new meaning).
+- `service/settings.rs`: the old look, glass and accent settings are now removed rather than checked; the talking-while-
+  muted warning is a known on/off setting.
+- `report.rs` and `control.rs`: the mixes are called You and Stream, and the report says whether a channel is linked;
+  the report's "reduce effects" is "reduce motion", the System tab's word for it, in the PipeWire window test too,
+  which also waits for OBS's double-recording message as "records Sluice: Stream" now.
+- `tests/test-command.sh`: the pass-through test used `--look clean`, which is gone; it passes `--debug` instead.
+- The window test on a newer Qt (6.8 and later, the one PySide6 carries) could not take its picture: that Qt will not
+  grab the window's root item. The window grabs its own content there instead (menus are then not in the picture, but
+  every view is still drawn and checked). No test was changed for this; the window was.
+- `tests/test-checks.sh`: the shipped fonts must have a "Sluice …" name; it looked at `.ttf` files only, and the fonts
+  are `.woff` now, so it looks at both.
+- New tests in `presets.rs`: Tone tilts the style's EQ and moving the middle is Custom; Noise follows the room and Steady
+  is the compressor.
+
 ## 0.15.0-beta.29
 **Every screen clicked through, and simpler** (a click-through of every button and screen in all three looks: the bugs it
 found are fixed, and what was there twice, or rarely used, is gone).
@@ -240,54 +308,5 @@ be removed from this app to make it lighter").
 - A window test adds an effect after moving another and checks the moved one stayed.
 - Found while building: a Canvas's `shadowBlur` made Qt lay the window out forever as soon as a popup or a second window
   opened (100% of a processor). It is not used anywhere; docs/DEVELOPMENT.md says why.
-
-## 0.15.0-beta.23
-**Lighter, and a bug report that answers more** (from a tester's report and questions: "can we make this better on the
-RAM, CPU, GPU usage?", and what the report could not say).
-
-**Memory, processor and graphics card** (`tools/measure-cpu.sh`, which now also gives memory, takes settings
-(SLUICE_MEASURE_SET="smoothness=light") and hides the window three seconds after it opens for the hidden figure, as closing
-it to the tray does. Measured here without a screen or graphics card, so for comparing versions.)
-- Memory: 115 MB in beta.22, 108 MB now; Sluice's own part (not the Qt libraries other programs share) 56 MB, now 48 MB.
-  Settings, Effects, On Air, Help, What's new and the Report, Controllers, Set up your apps and Uninstall dialogs are made
-  the first time they are opened, not when Sluice starts; most are never opened in a session.
-- A hidden window lets go of its drawings on the graphics card, and makes them again when it shows. This is switched on
-  only while it is hidden: left on all the time, it cost the open window about 0.6% of a processor more (measured).
-  There is no graphics card here, so the saving itself could not be measured.
-- The Clean look's frost (Glass) keeps no layer while it does not show (Glass at 0).
-- Processor time with the window open is as in beta.22 (6% here; it varies with how busy the computer is).
-- Measured and left alone:
-  - Drawing the dials' faces once for all dials: leaving them out entirely saved under 1 MB and no processor time.
-  - Meters 20 times a second instead of 30: Light (15) uses 3.9% here, Smooth (30) 5.8%, Max (45) 7.3%. Smooth stays
-    the starting choice and Light is there for anyone who wants it (the README now says what each costs).
-  - Skipping silent dials: since beta.22 they neither redraw their ring nor move their readout; nothing is left to skip.
-  - Skipping silent channels in the engine: the engine uses about 1% of each block, the channels without effects almost
-    none of it, and the microphone is never silent.
-
-**The bug report**
-- Sluice: the window's memory (and its own part), its processor time on average since it started, and its threads; from
-  `sluice --report` too, for the window that is running.
-- Warnings: what the window warns about now, or "none".
-- Settings: each channel's devices and apps by name ("6 app(s)" said nothing), each effect's values and whether it is
-  off (the gate's threshold could not be seen), the look's settings that change how much drawing the window does
-  (smoothness, readouts, reduce effects, text size), and the plugins taken off, or "none".
-- Window and graphics: the graphics system Qt Quick draws with (Vulkan, OpenGL or software), the window's size and
-  scale, the screen, and the graphics cards with their drivers.
-- Desktop widgets and Controllers are always there, with "none" when there are none.
-- OBS closed no longer ends in a space.
-
-**The log**
-- One line when Sluice's devices are ready ("17 devices ready"), not one for each: the report's 200 lines reached back
-  only four sessions. A device that could not be made is still named.
-- When links change after Sluice started, the line names your devices that were linked: a report showed 32 links, then
-  38 a second later, and could not say why (the microphone and output appeared a moment after Sluice).
-- An app moved before it played into anything is "moved … from nowhere yet (it was not playing into anything)"; it said
-  "from its device".
-
-**Tests**
-- New: the report's effect values, its memory and processor reading (from a made-up /proc), and in the demo report
-  warnings, controllers, the look's settings, plugins, apps, devices and effect values.
-- The real-PipeWire test has the window write its report (SLUICE_TEST_REPORT, new) and checks every new part is in it, and
-  that the log has one "devices ready" line and none of the old ones. No test was loosened.
 
 Earlier versions: CHANGELOG.md in Sluice's source, https://github.com/Matt-B-007/Sluice/blob/main/CHANGELOG.md

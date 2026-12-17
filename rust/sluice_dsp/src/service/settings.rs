@@ -32,25 +32,25 @@ pub fn check(data: &mut Value) -> Vec<String> {
         "duck_music",
         "mic_muted",
         "devices_follow_broadcast",
+        "warn_talking_muted",
     ] {
         if d.get(key).is_some_and(|v| !v.is_boolean()) {
             d.remove(key);
             fixed.push(format!("{key} was not on or off"));
         }
     }
-    let choices: [(&str, &[&str]); 6] = [
+    // (0.16.0-beta.1) the three looks went: one dark look, so their choices are taken out of older settings
+    for key in ["look", "glass", "accent", "wallpaper", "wallpaper_picture"] {
+        if d.remove(key).is_some() {
+            fixed.push(format!(
+                "{key} is no longer a setting (one look since 0.16.0)"
+            ));
+        }
+    }
+    let choices: [(&str, &[&str]); 3] = [
         ("close_action", &["tray", "quit", "minimize"]),
         ("update_channel", &["stable", "beta"]),
         ("text_size", &["normal", "large", "larger"]),
-        ("look", &["console", "clean"]),
-        (
-            "accent",
-            &["plasma", "arc", "nebula", "toxic", "solar", "chrome"],
-        ),
-        (
-            "wallpaper",
-            &["aurora", "vivid", "midnight", "graphite", "picture"],
-        ),
     ];
     for (key, allowed) in choices {
         if d.get(key)
@@ -67,23 +67,7 @@ pub fn check(data: &mut Value) -> Vec<String> {
         d.insert("buffer_frames".into(), json!(0));
         fixed.push("buffer_frames was not one of the delays (now automatic)".into());
     }
-    match d.get("glass").map(Value::as_f64) {
-        Some(Some(g)) if g.is_finite() && !(0.0..=1.0).contains(&g) => {
-            d.insert("glass".into(), json!(g.clamp(0.0, 1.0)));
-            fixed.push("glass was outside 0 to 1".into());
-        }
-        Some(Some(g)) if g.is_finite() => {}
-        Some(_) => {
-            d.remove("glass");
-            fixed.push("glass was not a number".into());
-        }
-        None => {}
-    }
-    for (key, longest) in [
-        ("skipped_version", 40),
-        ("notified_version", 40),
-        ("wallpaper_picture", 4096),
-    ] {
+    for (key, longest) in [("skipped_version", 40), ("notified_version", 40)] {
         if d.get(key)
             .is_some_and(|v| !v.as_str().is_some_and(|x| x.len() <= longest))
         {
@@ -453,7 +437,8 @@ mod tests {
         assert!(!fixed.is_empty());
         assert_eq!(data["look"], Value::Null);
         assert_eq!(data["buffer_frames"], json!(0));
-        assert_eq!(data["glass"], json!(1.0));
+        // (0.16.0-beta.1: the look settings are taken out whatever they hold; glass was clamped to 1 before)
+        assert_eq!(data["glass"], Value::Null);
         assert_eq!(data["duck_music"], Value::Null);
         assert_eq!(data["something_new"], json!([1, 2])); // (kept: Sluice does not know it, so it is not touched)
         assert_eq!(data["hints_seen"], json!(["firstrun"]));
@@ -471,7 +456,8 @@ mod tests {
 
     #[test]
     fn good_settings_are_not_changed() {
-        let mut data = json!({"version": 2, "look": "clean", "buffer_frames": 512, "glass": 0.5,
+        // (0.16.0-beta.1: without the look settings, which an older file's check now takes out)
+        let mut data = json!({"version": 2, "buffer_frames": 512, "warn_talking_muted": true,
             "channels": [{"id": "game", "label": "Game", "color": "#3ddc84", "levels": {"monitor": -6, "stream": 0},
               "mutes": {"stream": false}, "apps": ["steam:730"], "devices": [], "effects": [], "linked": true}],
             "mixes": [{"id": "monitor", "gain_db": 0}]});

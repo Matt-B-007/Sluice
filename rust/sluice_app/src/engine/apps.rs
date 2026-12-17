@@ -340,7 +340,7 @@ pub fn plan_moves(
     moves
 }
 
-/// What OBS records twice, in words (0.15.0-beta.21; the Python window warned about both): Sluice: Broadcast together with a
+/// What OBS records twice, in words (0.15.0-beta.21; the Python window warned about both): Sluice: Stream together with a
 /// channel's own device (that channel is in Broadcast already), or the OBS channel's own device (OBS would hear itself).
 pub fn double_recording(
     recs: &[Recording],
@@ -368,7 +368,7 @@ pub fn double_recording(
                 .collect();
             if !both.is_empty() {
                 out.push(format!(
-                    "{app} records Sluice: Broadcast and also {}: those channels are in your recording twice. In {app}, record one or the other.",
+                    "{app} records Sluice: Stream and also {}: those channels are in your recording twice. In {app}, record one or the other.",
                     both.join(", ")
                 ));
             }

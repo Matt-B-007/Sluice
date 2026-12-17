@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Sluice's engine for the Rust window (what `sluice/engine.py` and `sluice/pipewire.py` did for the Python one): Sluice's
-//! node in PipeWire with a port pair per channel and per output, Sluice's devices ("Sluice: Desktop", "Sluice: Broadcast",
+//! node in PipeWire with a port pair per channel and per output, Sluice's devices ("Sluice: Desktop", "Sluice: Stream",
 //! "Sluice: Mic", a hidden input for each channel), every channel's effects, the gains from your faders and mutes, the
 //! links between all of these and your real devices, moving each app to its channel, and the meters.
 //!

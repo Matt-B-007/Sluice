@@ -4,7 +4,7 @@
 //!
 //!     sluice-window                 the window, on your settings
 //!     sluice-window --demo          the demo mixer (nothing saved)
-//!     SLUICE_SNAPSHOT=out.png sluice-window --demo [--look clean]   draw the window once into a picture and quit
+//!     SLUICE_SNAPSHOT=out.png sluice-window --demo                 draw the window once into a picture and quit
 
 #[macro_use]
 mod log;

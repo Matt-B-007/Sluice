@@ -521,6 +521,95 @@ pub fn real_default_source(state_file: &Path) -> Option<String> {
         .map(str::to_string)
 }
 
+/// Your real headphones or speakers, which Sluice remembered when it made its own output the default (0.16.0-beta.1).
+pub fn real_default_sink(state_file: &Path) -> Option<String> {
+    let data: Value = serde_json::from_str(&std::fs::read_to_string(state_file).ok()?).ok()?;
+    data["sink"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+/// Hear myself (0.16.0-beta.1): `seconds` of `source` recorded with pw-record, then played on `sink` with pw-play.
+/// `stage` says where it is (1 recording, 2 playing); `cancel` stops either. The recording is deleted afterwards.
+pub fn hear_back(
+    source: &str,
+    sink: &str,
+    seconds: f64,
+    stage: &std::sync::atomic::AtomicU8,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
+    let file = std::env::temp_dir().join(format!("sluice-hear-{}.wav", std::process::id()));
+    let run = |program: &str, args: Vec<String>, limit: Option<f64>| -> Result<(), String> {
+        let mut child = std::process::Command::new(program)
+            .args(&args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|e| format!("{program} could not be started ({e}); it comes with PipeWire"))?;
+        let started = Instant::now();
+        loop {
+            if cancel.load(Ordering::Relaxed)
+                || limit.is_some_and(|l| started.elapsed().as_secs_f64() > l)
+            {
+                unsafe {
+                    libc::kill(child.id() as libc::pid_t, libc::SIGINT);
+                }
+                let asked = Instant::now();
+                while matches!(child.try_wait(), Ok(None)) {
+                    if asked.elapsed() > Duration::from_secs(3) {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                return Ok(());
+            }
+            if let Ok(Some(_)) = child.try_wait() {
+                return Ok(());
+            }
+            // (a player that never ends is stopped after the recording's length and a little more)
+            if limit.is_none() && started.elapsed().as_secs_f64() > seconds + 5.0 {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    };
+    let path = file.to_string_lossy().to_string();
+    stage.store(1, Ordering::Relaxed);
+    let recorded = run(
+        "pw-record",
+        vec![
+            "--target".into(),
+            source.into(),
+            "--rate".into(),
+            RATE.to_string(),
+            "--channels".into(),
+            "2".into(),
+            path.clone(),
+        ],
+        Some(seconds),
+    );
+    let played = recorded.and_then(|()| {
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        stage.store(2, Ordering::Relaxed);
+        run(
+            "pw-play",
+            vec!["--target".into(), sink.into(), path.clone()],
+            None,
+        )
+    });
+    let _ = std::fs::remove_file(&file);
+    stage.store(0, Ordering::Relaxed);
+    played
+}
+
 /// Where the recording comes from: the channel's first chosen input, or your real default microphone.
 pub fn source_for(devices: &[String], state_file: &Path) -> Option<String> {
     devices

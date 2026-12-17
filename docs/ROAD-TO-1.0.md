@@ -67,7 +67,7 @@ Wave XLR Pro. A report (`sluice --report`) from each of these, with nothing seri
 ### Readable
 - [x] The README says what Sluice is, how to install it and how to use it; the history is in the changelog
   (0.15.0-beta.12)
-- [x] Screenshots of both looks that match this version (0.15.0-beta.12)
+- [x] Screenshots that match this version (0.16.0-beta.1: one look)
 
 ## During the release candidates (no new features)
 - [ ] `1.0.0-rc.1` released

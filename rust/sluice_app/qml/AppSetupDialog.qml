@@ -53,10 +53,10 @@ SluiceDialog {
             said = "Done: Sluice points it at Sluice: Mic (it takes a moment)."
         } else if (what === "obschannel") {
             mixer.edit("give_obs_channel", "[]")
-            said = "Done: OBS has a channel of its own, muted in Broadcast."
+            said = "Done: OBS has a channel of its own, off your Stream."
         } else if (what === "obsmute") {
             mixer.set_mute(rest, "stream", true)
-            said = "Done: muted in Broadcast."
+            said = "Done: taken off your Stream."
         } else if (what === "copy") {
             clip.text = rest; clip.selectAll(); clip.copy()
             said = "Copied: " + rest
@@ -136,7 +136,7 @@ SluiceDialog {
             Keys.onReturnPressed: root.toggle(fold.key, fold.startOpen)
             Keys.onSpacePressed: root.toggle(fold.key, fold.startOpen)
             Text { x: 4; anchors.verticalCenter: parent.verticalCenter; text: fold.shown ? "▾" : "›"; color: Theme.dim; font.pixelSize: Theme.px(14); width: 14 }
-            Text { x: 22; anchors.verticalCenter: parent.verticalCenter; text: fold.label; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(13); font.weight: Font.DemiBold }
+            Text { x: 22; anchors.verticalCenter: parent.verticalCenter; text: fold.label; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(13) }
             MouseArea { id: foldMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.toggle(fold.key, fold.startOpen) }
         }
         Column { id: foldBody; visible: fold.shown; x: 22; width: parent.width - 22; spacing: 6 }
@@ -178,13 +178,13 @@ SluiceDialog {
                         Rectangle { visible: entry.isChosen && !Theme.clean; width: 3; height: parent.height; color: Theme.accent }
                         Column {
                             x: 12; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 44
-                            Text { width: parent.width; text: entry.modelData.title; elide: Text.ElideRight; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(13); font.weight: Font.DemiBold }
+                            Text { width: parent.width; text: entry.modelData.title; elide: Text.ElideRight; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(13) }
                             Text { width: parent.width; text: entry.modelData.status.text; elide: Text.ElideRight; color: entry.modelData.status.ok === false ? Theme.castText : Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(11) }
                         }
                         Text {
                             anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
                             text: root.mark(entry.modelData.status.ok); color: root.markColor(entry.modelData.status.ok)
-                            font.pixelSize: Theme.px(15); font.weight: Font.DemiBold
+                            font.pixelSize: Theme.px(15)
                         }
                         MouseArea { id: pick; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.chosen = entry.modelData.key }
                     }
@@ -215,7 +215,7 @@ SluiceDialog {
                             x: 10; y: 8; width: parent.width - 20
                             Column {
                                 Layout.fillWidth: true
-                                Text { text: modelData.title; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(13); font.weight: Font.DemiBold; wrapMode: Text.WordWrap; width: parent.width }
+                                Text { text: modelData.title; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(13); wrapMode: Text.WordWrap; width: parent.width }
                                 Text { text: modelData.detail; color: Theme.text2; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); wrapMode: Text.WordWrap; width: parent.width }
                             }
                             HudButton { visible: !!modelData.button; text: modelData.button ? modelData.button[0] : ""; tone: Theme.cast; onClicked: root.act(modelData.button[1]) }
@@ -229,7 +229,7 @@ SluiceDialog {
                     spacing: 10
                     Row {
                         spacing: 10
-                        Text { text: root.current ? root.current.title : ""; color: Theme.text; font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily; font.pixelSize: Theme.px(18); font.weight: Font.DemiBold; font.letterSpacing: Theme.clean ? 0 : 1.5 }
+                        Text { text: root.current ? root.current.title : ""; color: Theme.text; font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily; font.pixelSize: Theme.px(18); font.letterSpacing: Theme.clean ? 0 : 1.5 }
                     }
                     Text {
                         width: parent.width; wrapMode: Text.WordWrap

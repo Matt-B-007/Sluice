@@ -30,7 +30,7 @@ Item {
 
     SluiceDialog {
         id: renameDialog
-        title: root.channel ? "Name and colour" : "Add a channel"
+        title: root.channel ? "Rename" : "Add a channel"
         dialogWidth: 420
         Text { text: root.channel ? "The name shows on the card and in OBS (“Sluice: " + (nameField.text || "…") + "”)." : "Name it for what plays in it: Game, Chat, Music…"; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); wrapMode: Text.WordWrap; width: parent.width }
         TextField {
@@ -43,28 +43,7 @@ Item {
         }
         // (0.15.0-beta.29: an empty name said nothing; the button was only greyed)
         Text { visible: nameField.text.trim().length === 0; text: "Type a name to go on."; color: Theme.warn; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
-        // the colour, in the same dialog (0.15.0-beta.29: it was a dialog of its own)
-        Row {
-            visible: root.channel !== null
-            spacing: 10
-            Repeater {
-                model: root.colours
-                Rectangle {
-                    required property string modelData
-                    readonly property bool chosen: root.channel !== null && root.channel.color === modelData
-                    width: 30; height: 30; radius: Theme.clean ? 15 : 3
-                    color: modelData
-                    border.color: chosen ? Theme.text : "transparent"
-                    border.width: 2
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.RadioButton
-                    Accessible.name: "Colour " + modelData
-                    Accessible.checked: chosen
-                    Keys.onSpacePressed: root.edit("set_channel_color", [root.channel.id, modelData])
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.edit("set_channel_color", [root.channel.id, modelData]) }
-                }
-            }
-        }
+        // (0.16.0-beta.1: no colour any more; one look, where colour means You, Stream or muted)
         buttons: [
             HudButton { text: "Cancel"; onClicked: renameDialog.close() },
             HudButton {
@@ -96,7 +75,7 @@ Item {
                 checked: root.channel ? (root.channel.devices || []).indexOf("") >= 0 : false
                 onToggled: root.toggleDevice("", checked)
             }
-            Text { visible: root.inputs.length > 0; topPadding: 8; text: Theme.cased("Microphones and inputs"); color: Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(11); font.weight: Font.DemiBold }
+            Text { visible: root.inputs.length > 0; topPadding: 8; text: Theme.cased("Microphones and inputs"); color: Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(11) }
             Repeater {
                 model: root.inputs
                 SluiceCheck {
@@ -107,7 +86,7 @@ Item {
                     onToggled: root.toggleDevice(modelData[0], checked)
                 }
             }
-            Text { visible: root.monitors.length > 0; topPadding: 8; text: Theme.cased("What your outputs play"); color: Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(11); font.weight: Font.DemiBold }
+            Text { visible: root.monitors.length > 0; topPadding: 8; text: Theme.cased("What your outputs play"); color: Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(11) }
             Repeater {
                 model: root.monitors
                 SluiceCheck {
@@ -227,7 +206,7 @@ Item {
                         Text {
                             topPadding: 8; bottomPadding: 2
                             text: section.modelData[1] + "  " + Theme.cased(section.modelData[0])
-                            color: Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(11); font.weight: Font.DemiBold
+                            color: Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(11)
                         }
                         Repeater {
                             model: section.modelData[2]
@@ -237,14 +216,14 @@ Item {
                                 readonly property string elsewhere: modelData.here ? "" : appsDialog.where(modelData.key)
                                 width: section.width; height: 44
                                 radius: Theme.clean ? 8 : 0
-                                color: rowMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
+                                color: rowMouse.containsMouse ? "#08d4eef6" : "transparent"
                                 MouseArea { id: rowMouse; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
                                 // its picture: the first letter on a colour of its own
                                 Rectangle {
                                     x: 6; anchors.verticalCenter: parent.verticalCenter
                                     width: 30; height: 30; radius: Theme.clean ? 8 : 2
-                                    color: root.colours[Math.abs(appRow.modelData.key.split("").reduce(function(h, c) { return (h * 31 + c.charCodeAt(0)) | 0 }, 7)) % root.colours.length]
-                                    Text { anchors.centerIn: parent; text: (appsDialog.label(appRow.modelData.key)[0] || "?").toUpperCase(); color: "#0b0e13"; font.family: Theme.textFamily; font.pixelSize: Theme.px(14); font.weight: Font.DemiBold }
+                                    color: Theme.fillHi
+                                    Text { anchors.centerIn: parent; text: (appsDialog.label(appRow.modelData.key)[0] || "?").toUpperCase(); color: Theme.you; font.family: Theme.textFamily; font.pixelSize: Theme.px(13) }
                                 }
                                 Column {
                                     x: 46; anchors.verticalCenter: parent.verticalCenter
@@ -261,7 +240,7 @@ Item {
                                     anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
                                     height: 30
                                     text: appRow.modelData.here ? "Remove" : appRow.elsewhere ? "Move here" : "Add"
-                                    tone: appRow.modelData.here ? Theme.mute : Theme.listen
+                                    tone: appRow.modelData.here ? Theme.red : Theme.text
                                     // (0.15.0-beta.29: the search is cleared, so what was added shows under "On <channel>")
                                     onClicked: { root.edit("assign_app", [appRow.modelData.key, appRow.modelData.here ? "" : root.channel.id]); if (!appRow.modelData.here) appField.text = "" }
                                     Accessible.name: text + " " + appsDialog.label(appRow.modelData.key)

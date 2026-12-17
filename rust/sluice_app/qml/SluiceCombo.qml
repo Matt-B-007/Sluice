@@ -7,7 +7,7 @@ import Sluice
 
 ComboBox {
     id: combo
-    implicitHeight: 32
+    implicitHeight: 28
     leftPadding: 12
     rightPadding: 30
     readonly property bool pairs: textRole !== ""
@@ -16,22 +16,24 @@ ComboBox {
     property int selected: -1
     // (-1: no setting behind it, such as a list of backups: the choice is the one you made)
     Binding on currentIndex { when: combo.selected >= 0; value: combo.selected; restoreMode: Binding.RestoreNone }
-    function words(i) { var m = model[i]; return m === undefined ? "" : (pairs ? m[textRole] : String(m)) }
+    function words(i) { var m = model ? model[i] : undefined; return m === undefined ? "" : (pairs ? m[textRole] : String(m)) }
+    // (lists of [value, words]: Qt's own text for them came out empty, 0.16.0-beta.1)
+    displayText: currentIndex >= 0 ? words(currentIndex) : ""
     background: Rectangle {
-        radius: Theme.clean ? 9 : 0
-        color: combo.down || combo.popup.visible ? Qt.rgba(1, 1, 1, 0.12) : combo.hovered ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(1, 1, 1, 0.06)
-        border.color: combo.activeFocus ? Theme.accent : (Theme.clean ? Theme.edgeHi : Theme.edge)
+        radius: 2
+        color: combo.down || combo.popup.visible ? "#2ad4eef6" : combo.hovered ? Theme.fillHi : Theme.fill
+        border.color: combo.visualFocus ? Theme.you : "transparent"
         opacity: combo.enabled ? 1 : 0.5
     }
     contentItem: Text {
         text: combo.displayText
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
-        color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
+        color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
     }
     indicator: Text {
         x: combo.width - width - 12; y: (combo.height - height) / 2
-        text: "▾"; color: Theme.dim; font.pixelSize: 14
+        text: "⌄"; color: Theme.dim; font.pixelSize: 13
     }
     delegate: ItemDelegate {
         required property int index
@@ -41,10 +43,9 @@ ComboBox {
             text: combo.words(index)
             wrapMode: Text.Wrap
             color: index === combo.currentIndex ? Theme.listenText : Theme.text
-            font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
-            font.weight: index === combo.currentIndex ? Font.DemiBold : Font.Normal
+            font.family: index === combo.currentIndex ? Theme.mediumFamily : Theme.textFamily; font.pixelSize: Theme.px(12)
         }
-        background: Rectangle { radius: Theme.clean ? 6 : 0; color: parent.highlighted ? Qt.rgba(1, 1, 1, 0.1) : "transparent" }
+        background: Rectangle { radius: 2; color: parent.highlighted ? Theme.fillHi : "transparent" }
     }
     popup: Popup {
         y: combo.height + 4
@@ -60,9 +61,9 @@ ComboBox {
             ScrollIndicator.vertical: ScrollIndicator {}
         }
         background: Rectangle {
-            radius: Theme.clean ? 10 : 0
-            color: Theme.clean ? "#2a2d35" : "#0e1218"
-            border.color: Theme.clean ? Theme.edgeHi : Theme.accent
+            radius: 2
+            color: Theme.sheet
+            border.color: Theme.edge
         }
     }
 }

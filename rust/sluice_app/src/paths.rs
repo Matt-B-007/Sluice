@@ -65,7 +65,8 @@ pub fn data_dir() -> PathBuf {
     candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../sluice/data"));
     candidates
         .into_iter()
-        .find(|d| d.join("look").is_dir())
+        // (its fonts folder marks it: 0.16.0-beta.1, the look folder went with the three looks)
+        .find(|d| d.join("fonts").is_dir())
         .map(|d| d.canonicalize().unwrap_or(d))
         .unwrap_or_default()
 }

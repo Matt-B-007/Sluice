@@ -1,56 +1,92 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The top of the window: Settings, the name and version, Set up apps, On Air and the health light. (0.15.0-beta.29: the
-// Listen / Broadcast / Both switch went; every card shows both dials.)
+// The top bar (0.16.0-beta.1): the name, the two tabs (Mixer and System; the Voice tab went into the mic card), an update
+// when there is one, and On air: lit orange while OBS streams or records (click: the On Air panel).
 import QtQuick
 import Sluice
 
 Item {
     id: root
-    property string version: ""
-    property bool demo: false
-    signal openSettings()
-    signal openHelp(Item from)
-    signal openOnAir(Item from)
-    signal updateClicked()
-    signal openApps()
-    signal demoClicked()
-    property int appsAttention: 0   // (apps that need something: shown on Set up apps)
+    property int tab: 0
+    property var tabs: ["Mixer", "System"]
+    property real tabsX: 0
+    property bool small: false
     property var update: ({})
-    property string skipped: ""   // Settings › Updates › Skip this version
-    property bool healthy: true
-    property string healthText: "All good"
-    implicitHeight: 40
-    // a narrow window (0.15.0-beta.19: at 1000 pixels the left side ran into the right): no version number, shorter words
-    readonly property bool tight: width < 1180
+    property string onAir: ""                // "streaming", "recording" or ""
+    property bool obsUp: false
+    property bool demo: false
+    signal tabChosen(int index)
+    signal openOnAir()
+    signal updateClicked()
+    signal demoClicked()
+    height: 56
+    Text {
+        x: 0; anchors.verticalCenter: parent.verticalCenter
+        text: "SLUICE"
+        color: Theme.you
+        font.family: Theme.textFamily; font.pixelSize: Theme.px(root.small ? 12 : 14); font.letterSpacing: root.small ? 4.4 : 5.9
+    }
     Row {
+        x: root.tabsX
+        visible: !root.small
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 8
-        HudButton { text: "Settings"; onClicked: root.openSettings() }
-        HudButton { id: help; text: "?"; width: 34; onClicked: root.openHelp(help); Accessible.name: "Help" }
-        Item { width: 14; height: 1 }
-        Text { anchors.verticalCenter: parent.verticalCenter; text: Theme.clean ? "Sluice" : "SLUICE"; color: Theme.text; font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily; font.pixelSize: Theme.px(20); font.weight: Font.DemiBold; font.letterSpacing: Theme.clean ? 0 : 5 }
-        Text { visible: !root.tight; anchors.verticalCenter: parent.verticalCenter; text: root.version; color: Theme.dim; font.family: Theme.monoFamily; font.pixelSize: Theme.px(11)}
-        HudButton { visible: root.demo; text: root.tight ? "Demo" : "Demo mode"; tone: Theme.warn; onClicked: root.demoClicked() }
+        spacing: 28
+        Repeater {
+            model: root.tabs
+            Item {
+                required property string modelData
+                required property int index
+                width: label.implicitWidth; height: 30
+                activeFocusOnTab: true
+                Accessible.role: Accessible.PageTab
+                Accessible.name: modelData
+                Accessible.selected: root.tab === index
+                Keys.onSpacePressed: root.tabChosen(index)
+                Keys.onReturnPressed: root.tabChosen(index)
+                Text {
+                    id: label
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: modelData
+                    color: root.tab === index ? Theme.you : (tabMouse.containsMouse ? Theme.text2 : Theme.dim)
+                    font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
+                }
+                Rectangle { visible: root.tab === index; anchors.bottom: parent.bottom; width: parent.width; height: 2; color: Theme.you }
+                Rectangle { visible: parent.activeFocus; anchors.fill: parent; anchors.margins: -4; color: "transparent"; border.color: Theme.dim; radius: 2 }
+                MouseArea { id: tabMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.tabChosen(index) }
+            }
+        }
+    }
+    Row {
+        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+        spacing: 10
         HudButton {
-            // (Skip this version: no pill for that one, until a newer version comes or it is downloaded anyway)
-            visible: root.update.state === "ready" || (root.update.state === "available" && root.update.version !== root.skipped)
-            text: root.update.state === "ready" ? (root.tight ? "Restart" : "Restart to update") : (root.tight ? "Update" : "Update to " + (root.update.version || ""))
-            tone: Theme.listen
+            visible: root.demo
+            height: 24; text: "Demo"
+            onClicked: root.demoClicked()
+        }
+        HudButton {
+            visible: !root.small && (root.update.state === "available" || root.update.state === "ready")
+            height: 24
+            text: root.update.state === "ready" ? "Update ready" : "Update " + (root.update.version || "")
+            tone: Theme.you
             onClicked: root.updateClicked()
         }
-    }
-    Row {
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: 8
-        // (0.15.0-beta.24: Set up your apps, from the Help menu to here, with how many apps need something)
-        HudButton {
-            text: (root.tight ? "Apps" : "Set up apps") + (root.appsAttention > 0 ? "  " + root.appsAttention : "")
-            tone: root.appsAttention > 0 ? Theme.cast : Theme.text
-            onClicked: root.openApps()
-            Accessible.name: "Set up your apps" + (root.appsAttention > 0 ? ", " + root.appsAttention + " need something" : "")
+        Rectangle {   // On air
+            id: air
+            width: airText.implicitWidth + 20; height: 22; radius: 2
+            readonly property bool live: root.onAir !== ""
+            color: live ? Theme.stream : "transparent"
+            border.color: live ? Theme.stream : (root.obsUp ? "#88ff8a2a" : Theme.edge)
+            Text {
+                id: airText
+                anchors.centerIn: parent
+                text: root.onAir === "recording" ? "● Recording" : root.onAir === "streaming" ? "● On air" : root.obsUp ? "○ Off air" : "○ OBS"
+                color: air.live ? Theme.bg : (root.obsUp ? Theme.stream : Theme.dim)
+                font.family: Theme.textFamily; font.pixelSize: Theme.px(11)
+            }
+            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.openOnAir() }
+            Accessible.role: Accessible.Button
+            Accessible.name: "On Air panel: " + airText.text.replace(/[●○] /, "")
         }
-        HudButton { id: onAir; text: "On Air"; onClicked: root.openOnAir(onAir) }
-        HudButton { text: "● " + root.healthText; tone: root.healthy ? Theme.live : Theme.warn }
     }
+    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#33d4eef6" }
 }

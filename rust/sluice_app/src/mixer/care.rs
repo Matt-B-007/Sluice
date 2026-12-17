@@ -204,20 +204,6 @@ impl qobject::Mixer {
         QString::from(format!("file://{}", dir.display()).as_str())
     }
 
-    pub fn choose_picture(mut self: Pin<&mut Self>, path: &QString) -> QString {
-        let path = local_path(&path.to_string());
-        if !path.is_file() {
-            return QString::from("That picture could not be found.");
-        }
-        {
-            let mut this = self.as_mut().rust_mut();
-            this.data["wallpaper_picture"] = Value::from(path.to_string_lossy().to_string());
-            this.data["wallpaper"] = Value::from("picture");
-        }
-        self.as_mut().publish(true);
-        QString::default()
-    }
-
     pub fn export_settings(&self, path: &QString) -> QString {
         let path = local_path(&path.to_string());
         if path.as_os_str().is_empty() {

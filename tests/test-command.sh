@@ -22,7 +22,8 @@ STANDIN
 test_the_window_opens_with_no_option_and_with_window_options() {
     stand_ins 0
     assert_eq "$("$HOME/s/bin/sluice")" "window "
-    assert_eq "$("$HOME/s/bin/sluice" --demo --look clean)" "window --demo --look clean"
+    # (0.16.0-beta.1: --look went with the three looks; any window option goes through the same way)
+    assert_eq "$("$HOME/s/bin/sluice" --demo --debug)" "window --demo --debug"
     assert_eq "$("$HOME/s/bin/sluice" --minimized --startup)" "window --minimized --startup"
     assert_eq "$("$HOME/s/bin/sluice" --on-air)" "window --on-air"
 }
@@ -51,6 +52,6 @@ test_it_works_through_a_link_in_another_folder() {
 
 test_the_real_command_line_answers_through_it() {
     fake_tree "$HOME/s"
-    assert_contains "$("$HOME/s/bin/sluice" --version)" "sluice 0.15.0-beta.29"
+    assert_contains "$("$HOME/s/bin/sluice" --version)" "sluice 0.16.0-beta.1"
     assert_contains "$("$HOME/s/bin/sluice" --help)" "--uninstall"
 }

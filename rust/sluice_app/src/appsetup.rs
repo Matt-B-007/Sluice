@@ -411,7 +411,7 @@ fn obs_card(
         } else {
             None
         },
-        "Don't add Sluice: Broadcast or Sluice: OBS",
+        "Don't add Sluice: Stream or Sluice: OBS",
         None,
     );
     avoid["avoid"] = json!(true);
@@ -427,7 +427,7 @@ fn obs_card(
         ],
         [
             "Set the levels in Sluice",
-            "The Broadcast dial on each channel's card",
+            "The inner (Stream) ring of each channel's circle",
         ],
     ];
     let per_steps = vec![
@@ -521,16 +521,16 @@ fn obs_card(
         ),
         Some(c) if stream.as_ref().is_some_and(|m| c.route_gain(m) > 0.0) => check(
             Some(false),
-            format!("{} is in Broadcast: OBS records its sound already, so your stream could get it twice", c.label),
-            Some(("Mute it in Broadcast", format!("obsmute:{}", c.id))),
+            format!("{} is on your Stream: OBS records its sound already, so your stream could get it twice", c.label),
+            Some(("Take it off the Stream", format!("obsmute:{}", c.id))),
         ),
-        Some(c) => check(Some(true), format!("OBS's sound is on {}, muted in Broadcast", c.label), None),
+        Some(c) => check(Some(true), format!("OBS's sound is on {}, off your Stream", c.label), None),
     });
     let hear_steps = vec![
         ["Open the source's audio settings in OBS", "Edit › Advanced Audio Properties"],
         ["Set its Audio Monitoring to Monitor and Output", "Your stream gets it and OBS plays it for you. (Monitor Only: you hear it, your stream does not)"],
         ["Leave OBS's Monitoring Device on Default", "File › Settings › Audio › Advanced › Monitoring Device"],
-        ["Set how loud you hear it in Sluice", "The Listen dial on the OBS channel's card"],
+        ["Set how loud you hear it in Sluice", "The outer (You) ring of the OBS channel's circle"],
     ];
     let (steps, checks, mode) = if per {
         (per_steps, per_checks, "per")

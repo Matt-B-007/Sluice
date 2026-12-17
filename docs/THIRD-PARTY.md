@@ -15,17 +15,16 @@ your system, as any Qt program's is.
 | zip, flate2, miniz_oxide | unpacks a downloaded release | MIT or Apache-2.0 |
 | serde_json, base64, libc | JSON, the WebSocket key for OBS, the system's calls | MIT or Apache-2.0 |
 
-Fonts Sluice carries (sluice/data/fonts), each cut down to the letters and signs Sluice shows (0.15.0-beta.24), as the
-SIL Open Font License allows; each one's licence is beside it. Being changed, they carry names of their own ("Sluice
-Inter", "Sluice Chakra Petch", "Sluice JetBrains Mono", 0.15.0-beta.28), as the licence asks of a changed font and so
-they are never taken for the full fonts a computer may have installed (Qt mixed the two up: the menus' words came out
-as symbols). None of the three reserves its name.
+Fonts Sluice carries (sluice/data/fonts), as their makers publish them for the web (WOFF), with one change: each is
+renamed (`tools/rename-fonts.py`) so a copy installed on the computer is never mixed in. Space Grotesk is called "Sluice
+Grotesk", and IBM Plex Mono "Sluice Mono", since its licence reserves the name "Plex" for the unchanged font. Their
+glyphs are unchanged. Each one's licence is beside it (0.16.0-beta.1: they replaced Inter, Chakra Petch and JetBrains
+Mono, which went with the three looks).
 
 | Font | Used for | License |
 |---|---|---|
-| Inter (Regular, SemiBold) | the Clean and Glass looks' text | SIL Open Font License 1.1 |
-| Chakra Petch (SemiBold) | the Console look's headings and buttons | SIL Open Font License 1.1 |
-| JetBrains Mono (Medium) | numbers and labels | SIL Open Font License 1.1 |
+| Space Grotesk (Light, Regular, Medium; the Latin set, from Fontsource) | words, names and the levels' big numbers | SIL Open Font License 1.1 |
+| IBM Plex Mono (Regular, Medium) | dB, numbers and the status line | SIL Open Font License 1.1 (Reserved Font Name "Plex") |
 
 Both include Sluice's audio engine and service (sluice_dsp, below).
 

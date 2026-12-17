@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // On Air (ui_popover in the Python window): what your stream gets right now, at a glance, and the two mutes that matter
-// while live: your microphone, and the whole Broadcast.
+// while live: your microphone, and the whole Stream.
 import QtQuick
 import QtQuick.Controls
 import Sluice
@@ -37,10 +37,10 @@ SluiceDialog {
     property var obsNames: []
     function source(name) { return (obs.sources || []).find(function(x) { return x.name === name }) || ({ name: name, device: "", level_db: -90, volume_db: 0 }) }
     readonly property bool obsRecordsBroadcast: (obs.sources || []).some(function(x) { return (x.device || "").indexOf("sluice_stream") === 0 && !x.muted })
-    readonly property string broadcastText: stream && stream.mute ? "Broadcast is muted: your stream hears nothing"
-        : obs.status !== "connected" ? "Broadcast is on. OBS is not connected yet"
-        : obsRecordsBroadcast ? "Broadcast is on, and OBS records it"
-        : "Broadcast is on, but no OBS source records Sluice: Broadcast"
+    readonly property string broadcastText: stream && stream.mute ? "Stream is muted: your stream hears nothing"
+        : obs.status !== "connected" ? "Stream is on. OBS is not connected yet"
+        : obsRecordsBroadcast ? "Stream is on, and OBS records it"
+        : "Stream is on, but no OBS source records Sluice: Stream"
     title: "On air"
     dialogWidth: 520
     Column {
@@ -66,7 +66,7 @@ SluiceDialog {
         }
         Row {
             spacing: 8
-            HudButton { text: root.micMuted ? "Unmute mic" : "Mute mic"; tone: Theme.mute; checked: root.micMuted; onClicked: root.mixer.set_mic_muted(!root.micMuted) }
+            HudButton { text: root.micMuted ? "Unmute mic" : "Mute mic"; tone: root.micMuted ? Theme.mute : Theme.text; checked: root.micMuted; onClicked: root.mixer.set_mic_muted(!root.micMuted) }
         }
         // OBS, when Sluice is connected to it: live or not, and its sound sources (which Sluice device each records)
         Text {
@@ -97,7 +97,7 @@ SluiceDialog {
                         Accessible.role: Accessible.Indicator
                         Accessible.name: srcRow.modelData + " level " + Math.round(srcRow.src.level_db || -90) + " dB"
                     }
-                    HudButton { text: srcRow.src.muted ? "Muted" : "Mute"; tone: Theme.mute; checked: !!srcRow.src.muted; height: 26; onClicked: root.mixer.obs_set_mute(srcRow.modelData, !srcRow.src.muted) }
+                    HudButton { text: srcRow.src.muted ? "Muted" : "Mute"; tone: srcRow.src.muted ? Theme.mute : Theme.text; checked: !!srcRow.src.muted; height: 26; onClicked: root.mixer.obs_set_mute(srcRow.modelData, !srcRow.src.muted) }
                 }
                 Row {
                     spacing: 8
@@ -126,5 +126,5 @@ SluiceDialog {
         }
         Text { text: "Ctrl+M mutes your microphone from anywhere in Sluice."; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
     }
-    buttons: [HudButton { text: "Done"; tone: Theme.listen; checked: true; onClicked: root.close() }]
+    buttons: [HudButton { text: "Done"; checked: true; onClicked: root.close() }]
 }

@@ -318,7 +318,8 @@ pub fn format(checks: &[Check]) -> (String, bool) {
 /// seconds, no network, no audio). Returns what failed, or nothing.
 pub fn quick(data: &Path, settings: &Path) -> Vec<String> {
     let mut failed = vec![];
-    if !data.join("look").is_dir() || !data.join("png/sluice-256.png").is_file() {
+    // (0.16.0-beta.1: the fonts, now that the look folder went)
+    if !data.join("fonts").is_dir() || !data.join("png/sluice-256.png").is_file() {
         failed.push(format!(
             "Sluice's pictures are missing ({})",
             data.display()

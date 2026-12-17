@@ -24,7 +24,7 @@ FocusScope {
     function open() { visible = true; forceActiveFocus() }
     function close() { if (visible) { visible = false; closed() } }
     Keys.onEscapePressed: close()
-    Rectangle { anchors.fill: parent; color: "#99000000"; MouseArea { anchors.fill: parent; onClicked: root.close() } }
+    Rectangle { anchors.fill: parent; color: "#d0070b0e"; MouseArea { anchors.fill: parent; onClicked: root.close() } }
     Item {
         id: panel
         anchors.centerIn: parent
@@ -32,31 +32,25 @@ FocusScope {
         height: Math.min(titleText.implicitHeight + 14 + body.implicitHeight + (buttonRow.children.length ? 14 + buttonRow.implicitHeight : 0) + 2 * root.padding,
                          root.height - 32)
         MouseArea { anchors.fill: parent }  // (a click inside does not close it)
-        // the frame (0.15.0-beta.24): lit from above, a fine edge, a bright top line, and in Console the accent's tab. (Plain
-        // rectangles: a drawing here made Qt lay the dialog out again and again.)
+        // the frame (0.16.0-beta.1): one quiet sheet with a fine edge (plain rectangles: a drawing here made Qt lay the
+        // dialog out again and again)
         Rectangle {
             anchors.fill: parent
-            radius: Theme.clean ? 18 : 0
-            gradient: Gradient {
-                GradientStop { position: 0; color: Theme.clean ? (Theme.frosted ? "#30333d" : "#2c3039") : "#131a25" }
-                GradientStop { position: Theme.clean ? 1 : 0.3; color: Theme.clean ? "#202329" : "#0c1118" }
-                GradientStop { position: 1; color: Theme.clean ? "#202329" : "#090d12" }
-            }
-            border.color: Theme.clean ? Qt.rgba(1, 1, 1, 0.09) : "#2a3748"
+            radius: 2
+            color: Theme.sheet
+            border.color: Theme.edge
         }
-        Rectangle { x: Theme.clean ? 18 : 1; y: 1; width: parent.width - 2 * x; height: 1; color: Theme.clean ? Qt.rgba(1, 1, 1, 0.12) : "#4a5d76" }
-        Rectangle { visible: !Theme.clean; x: 16; y: -1; width: 48; height: 3; color: Theme.accent }
         // the dividers under the title and over the buttons
-        Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.top: titleText.bottom; anchors.topMargin: 7; height: 1; color: Theme.clean ? Qt.rgba(1, 1, 1, 0.07) : "#1c2533" }
-        Rectangle { visible: buttonRow.children.length > 0; anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: buttonRow.top; anchors.bottomMargin: 7; height: 1; color: Theme.clean ? Qt.rgba(1, 1, 1, 0.07) : "#1c2533" }
+        Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.top: titleText.bottom; anchors.topMargin: 10; height: 1; color: Theme.line }
+        Rectangle { visible: buttonRow.children.length > 0; anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: buttonRow.top; anchors.bottomMargin: 10; height: 1; color: Theme.line }
         Text {
             id: titleText
             x: root.padding; y: root.padding
             width: root.availableWidth - (root.showClose ? 36 : 0)
-            text: Theme.cased(root.title)
+            text: root.title.toUpperCase()
             color: Theme.text
-            font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily
-            font.pixelSize: Theme.px(17); font.weight: Font.DemiBold; font.letterSpacing: Theme.clean ? 0 : 2
+            font.family: Theme.textFamily
+            font.pixelSize: Theme.px(12); font.letterSpacing: 3
             wrapMode: Text.WordWrap
             Accessible.role: Accessible.Heading
         }

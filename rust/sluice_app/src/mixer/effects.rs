@@ -4,6 +4,14 @@
 
 use super::*;
 
+/// Hear myself: (stage: 0 idle, 1 recording, 2 playing; stop) and its last problem (0.16.0-beta.1).
+static HEAR: (std::sync::atomic::AtomicU8, std::sync::atomic::AtomicBool) = (
+    std::sync::atomic::AtomicU8::new(0),
+    std::sync::atomic::AtomicBool::new(false),
+);
+static HEAR_ERROR: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+const HEAR_SECONDS: f64 = 5.0;
+
 impl qobject::Mixer {
     pub fn presets(&self, channel: &QString) -> QString {
         let channel = String::from(channel);
@@ -68,6 +76,12 @@ impl qobject::Mixer {
         {
             let mut this = self.as_mut().rust_mut();
             crate::presets::apply(&mut this.data, &channel, &entries, personal);
+            // (0.16.0-beta.1) Tone on the front is measured from here
+            if axis == "room" {
+                crate::presets::remember_room(&mut this.data, &channel, &name);
+            } else {
+                crate::presets::remember_base(&mut this.data, &channel, &name);
+            }
         }
         self.publish(true);
     }
@@ -98,6 +112,67 @@ impl qobject::Mixer {
         if mine.remove(&String::from(name)).is_some() {
             let _ = crate::presets::save_mine(&path, &mine);
         }
+    }
+
+    pub fn voice(&self, channel: &QString) -> QString {
+        QString::from(
+            crate::presets::voice_summary(&self.rust().data, &String::from(channel))
+                .to_string()
+                .as_str(),
+        )
+    }
+
+    pub fn hear_myself(&self, channel: &QString) -> QString {
+        let channel = String::from(channel);
+        if *self.demo() {
+            return QString::from(
+                "The demo has no microphone. Start Sluice without --demo to hear yourself.",
+            );
+        }
+        let data = &self.rust().data;
+        let device = data["mixes"]
+            .as_array()
+            .and_then(|m| m.iter().find(|m| m["id"].as_str() == Some("monitor")))
+            .and_then(|m| m["device"].as_str())
+            .filter(|d| !d.is_empty())
+            .map(str::to_string)
+            .or_else(|| crate::measure::real_default_sink(&crate::engine::state_file()));
+        let Some(sink) = device else {
+            return QString::from("Sluice does not know your headphones yet. Choose them on the Output card, then try again.");
+        };
+        if HEAR.0.load(std::sync::atomic::Ordering::Relaxed) != 0 {
+            HEAR.1.store(true, std::sync::atomic::Ordering::Relaxed);
+            return QString::default();
+        }
+        HEAR.1.store(false, std::sync::atomic::Ordering::Relaxed);
+        HEAR.0.store(1, std::sync::atomic::Ordering::Relaxed);
+        let source = format!("sluice_solo_{channel}_mic");
+        crate::note!("sluice: hear myself: {source} for 5 s, then on {sink}");
+        std::thread::spawn(move || {
+            if let Err(e) =
+                crate::measure::hear_back(&source, &sink, HEAR_SECONDS, &HEAR.0, &HEAR.1)
+            {
+                crate::note!("sluice: hear myself: {e}");
+                if let Ok(mut why) = HEAR_ERROR.lock() {
+                    *why = e;
+                }
+            }
+        });
+        QString::default()
+    }
+
+    pub fn hear_myself_state(&self) -> QString {
+        let stage = HEAR.0.load(std::sync::atomic::Ordering::Relaxed);
+        let error = HEAR_ERROR
+            .lock()
+            .map(|mut e| std::mem::take(&mut *e))
+            .unwrap_or_default();
+        let state = ["idle", "recording", "playing"][usize::from(stage.min(2))];
+        QString::from(
+            serde_json::json!({"state": state, "error": error})
+                .to_string()
+                .as_str(),
+        )
     }
 
     pub fn set_preview(self: Pin<&mut Self>, channel: &QString, what: &QString) {

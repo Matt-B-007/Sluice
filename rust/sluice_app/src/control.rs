@@ -252,7 +252,7 @@ pub fn handle(
             "hear_broadcast": switches.hear_broadcast,
             "mic_muted": switches.mic_muted,
             "mixes": mix_ids(data).iter().map(|id| { let m = mix(data, id); json!({
-                "id": id, "label": if id == "monitor" { "Listen" } else if id == "stream" { "Broadcast" } else { id },
+                "id": id, "label": if id == "monitor" { "You" } else if id == "stream" { "Stream" } else { id },
                 "db": (m.get("gain_db").and_then(Value::as_f64).unwrap_or(0.0) * 10.0).round() / 10.0,
                 "muted": m.get("mute").and_then(Value::as_bool).unwrap_or(false),
                 "limiter": m.get("limiter").and_then(Value::as_bool).unwrap_or(true)})}).collect::<Vec<_>>(),
@@ -683,7 +683,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .any(|m| m["label"] == "Broadcast"));
+            .any(|m| m["label"] == "Stream")); // (0.16.0-beta.1: the labels follow the window, You and Stream)
         assert!(r["channels"][0]["levels"].get("listen").is_some());
     }
 

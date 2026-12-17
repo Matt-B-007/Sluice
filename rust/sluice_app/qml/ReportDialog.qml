@@ -10,9 +10,10 @@ SluiceDialog {
     property var mixer: null
     property string text: ""
     property string saved: ""
+    property string extra: ""           // (0.16.0-beta.1) what only the window knows: its size and layout, the voice dials, first run
     title: "Report a problem"
     dialogWidth: Math.min(760, parent ? parent.width - 80 : 760)
-    function start() { saved = ""; text = mixer.report_text(); open() }
+    function start() { saved = ""; text = mixer.report_text() + (extra ? "\n== The window\n" + extra + "\n" : ""); open() }
     Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); text: "This is everything the report holds. Your user name, computer name, home folder and addresses are already taken out. OBS's password is never in it." }
     ScrollView {
         width: parent.width; height: Math.min(area.implicitHeight + 4, Math.max(160, root.height - 260))
@@ -25,7 +26,7 @@ SluiceDialog {
             wrapMode: TextEdit.NoWrap
             font.family: Theme.monoFamily; font.pixelSize: Theme.px(11)
             color: Theme.text2
-            background: Rectangle { color: Theme.clean ? "#1c1e24" : "#080a0e" }
+            background: Rectangle { color: Theme.bg }
             Accessible.name: "The report"
         }
     }
@@ -33,6 +34,6 @@ SluiceDialog {
     buttons: [
         HudButton { text: "Close"; onClicked: root.close() },
         HudButton { text: "Copy"; onClicked: { area.selectAll(); area.copy(); area.deselect(); root.saved = "Copied." } },
-        HudButton { text: "Save"; tone: Theme.listen; onClicked: root.saved = root.mixer.save_report(root.text) }
+        HudButton { text: "Save"; checked: true; onClicked: root.saved = root.mixer.save_report(root.text) }
     ]
 }

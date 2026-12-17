@@ -75,17 +75,18 @@ for _ in $(seq 1 60); do
     sleep 0.2
 done
 "$ok" || fail "Sluice: Desktop was not made the default output"
-pactl list short sources | grep -q sluice_stream_mic || fail "Sluice: Broadcast is missing"
+pactl list short sources | grep -q sluice_stream_mic || fail "Sluice: Stream is missing"
 pactl list short sources | grep -q sluice_solo_mic_mic || fail "Sluice: Mic is missing"
 defaults | grep -q '"name":"sluice_solo_mic_mic"' || fail "Sluice: Mic was not made the default microphone"
 pw-metadata -n settings 0 clock.force-quantum 2>/dev/null | grep -q "'512'" || fail "the buffer was not set to 512"
 doing "the links"
-# the links: the node to the headphones, the microphone into the node, Broadcast into its source
+# the links: the node to the headphones, the microphone into the node, Stream into its source (You and Stream: the
+# mixes' names from 0.16.0-beta.1, Listen and Broadcast before)
 sleep 1
 links="$(pw-link -l 2>/dev/null)"
-grep -q 'sluice:out_monitor_L' <<<"$links" || fail "Listen is not linked"
-grep -A1 'sluice:out_monitor_L' <<<"$links" | grep -q fake_headphones || fail "Listen does not play to the headphones"
-grep -A1 'sluice:out_stream_L' <<<"$links" | grep -q sluice_stream_mic || fail "Broadcast does not reach Sluice: Broadcast"
+grep -q 'sluice:out_monitor_L' <<<"$links" || fail "You (the headphones' mix) is not linked"
+grep -A1 'sluice:out_monitor_L' <<<"$links" | grep -q fake_headphones || fail "You does not play to the headphones"
+grep -A1 'sluice:out_stream_L' <<<"$links" | grep -q sluice_stream_mic || fail "Stream does not reach Sluice: Stream"
 grep -B1 'sluice:in_mic_L' <<<"$links" | grep -q fake_mic || grep -A1 'fake_mic:monitor_FL' <<<"$links" | grep -q 'sluice:in_mic_L' || fail "the microphone is not linked into Sluice"
 doing "an app is moved to its channel"
 # an app on the Music channel is moved to Music's input
@@ -101,7 +102,7 @@ for _ in $(seq 1 40); do
     sleep 0.2
 done
 "$moved" || fail "the app was not moved to its channel"
-# its sound comes out of the headphones, through Sluice (the Music channel is heard in Listen). Tried three times: the first
+# its sound comes out of the headphones, through Sluice (the Music channel is heard in You). Tried three times: the first
 # recording can start before the move has settled.
 heard() {
     timeout 1.5 pw-record --target fake_headphones -P stream.capture.sink=true --rate 48000 --channels 2 --format s16 \
@@ -115,7 +116,7 @@ import struct, sys, wave
 w = wave.open(sys.argv[1])
 data = w.readframes(w.getnframes())
 peak = max((abs(v) for v in struct.unpack("<%dh" % (len(data) // 2), data)), default=0)
-# the tone is 9000; Music is at -8 dB in Listen, so about 3600 should arrive (Sluice's mixing and gain, measured)
+# the tone is 9000; Music is at -8 dB in You, so about 3600 should arrive (Sluice's mixing and gain, measured)
 print("headphones peak", peak, w.getnframes(), file=sys.stderr)
 sys.exit(0 if 3000 < peak < 4200 else 1)
 PY
@@ -143,7 +144,7 @@ for o in objs:
     grep "levels" "$XDG_RUNTIME_DIR/window.log" | tail -n 4 >&2 || true
     grep -c "levels" "$XDG_RUNTIME_DIR/window.log" >&2 || true
 fi
-"$sound" || fail "no sound reached the headphones through Sluice (or not at Music's Listen level)"
+"$sound" || fail "no sound reached the headphones through Sluice (or not at Music's You level)"
 doing "sluice ctl"
 # the control socket (sluice ctl, Stream Deck buttons)
 # (each answer is read whole before it is searched: grep -q stops reading at the first match, and sluice ctl, still
@@ -224,7 +225,7 @@ kill "$obs" "$zoom" 2>/dev/null || true
 "$routed" || fail "OBS's Desktop Audio was not given the feed, or the call app was not given Sluice: Mic: $(pw-metadata -n default 2>/dev/null | grep target.object)"
 
 doing "OBS recording a channel twice is said"
-# (0.15.0-beta.21) OBS recording Sluice: Broadcast and the Music channel's own device has Music in it twice
+# (0.15.0-beta.21) OBS recording Sluice: Stream (Sluice: Broadcast before 0.16.0-beta.1) and the Music channel's own device has Music in it twice
 pw-record -P '{ application.name = "OBS" application.process.binary = "obs" }' --target sluice_stream_mic \
     "$XDG_RUNTIME_DIR/obs1.wav" >/dev/null 2>&1 &
 obs=$!
@@ -233,14 +234,14 @@ pw-record -P '{ application.name = "OBS" application.process.binary = "obs" }' -
 zoom=$!
 said=false
 for _ in $(seq 1 30); do
-    if grep -q "records Sluice: Broadcast and also sluice_solo_music_mic" "$XDG_RUNTIME_DIR/window.log"; then
+    if grep -q "records Sluice: Stream and also sluice_solo_music_mic" "$XDG_RUNTIME_DIR/window.log"; then
         said=true
         break
     fi
     sleep 0.2
 done
 kill "$obs" "$zoom" 2>/dev/null || true
-"$said" || fail "OBS recording Broadcast and the Music channel's device was not said: $(grep -i 'records' "$XDG_RUNTIME_DIR/window.log" | tail -n 3)"
+"$said" || fail "OBS recording Stream and the Music channel's device was not said: $(grep -i 'records' "$XDG_RUNTIME_DIR/window.log" | tail -n 3)"
 
 doing "WirePlumber restarts"
 # WirePlumber restarts (an update, a crash): Sluice takes the default output back
@@ -273,13 +274,13 @@ done
 "$back" || fail "Sluice did not take the default output back after WirePlumber restarted"
 doing "the bug report has every section"
 # (0.15.0-beta.23) the report the window makes, as Help › Report a problem does (SLUICE_TEST_REPORT, eight seconds after
-# it started): what used to be missing, and "none" said out loud
+# it started): what used to be missing, and "none" said out loud ("reduce motion": called that from 0.16.0-beta.1)
 report="$XDG_RUNTIME_DIR/report.txt"
 [ -s "$report" ] || fail "the window did not write its bug report"
 # (a copy for a person to read, when asked: SLUICE_KEEP_REPORT=file)
 if [ -n "${SLUICE_KEEP_REPORT:-}" ]; then cp "$report" "$SLUICE_KEEP_REPORT"; fi
 for part in "== Warnings" "== Window and graphics" "Qt Quick draws with" "graphics cards:" \
-    "memory " "MB its own" "reduce effects " "plugins taken off:" "  devices: " "  apps: " "  effects: " \
+    "memory " "MB its own" "reduce motion " "plugins taken off:" "  devices: " "  apps: " "  effects: " \
     "PipeWire 1." "== Log" "graphics card drawing:" "== Last session" "computer: " "installed: " "set for drawing: " \
     "== Your sound devices" "== App moves" "running for " "the most "; do
     grep -qF -- "$part" "$report" || fail "the bug report has no \"$part\""

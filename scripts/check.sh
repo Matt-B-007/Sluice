@@ -187,7 +187,7 @@ check_rust() {
     if has_qt_dev; then
         rust_crate rust/sluice_app
         (cd rust/sluice_app && cargo build --quiet)
-        step "The window: every part drawn in every look, with no QML error (on the Qt it was built with)"
+        step "The window: every part drawn, at three sizes, with no QML error (on the Qt it was built with)"
         # (where Cargo put it: CARGO_TARGET_DIR can move the build folder)
         bash tools/test-window.sh "$(bash tools/window-path.sh)"
         # the same against a newer Qt where one is at hand: PySide6 carries its own (a release's window is built against

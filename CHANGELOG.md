@@ -1,5 +1,73 @@
 # Changelog
 
+## 0.16.0-beta.1
+**A new window** (designed from scratch: one dark look, two tabs, a circle for each channel with both mixes on it, and your
+voice on the mic card).
+
+**The window**
+- One dark look. Console, Clean and Glass are gone, with their pictures, the wallpaper and the accent colour; old settings
+  that name them are tidied away when Sluice starts (the validator says so). New fonts: Space Grotesk and IBM Plex Mono, renamed "Sluice Grotesk" and "Sluice Mono"
+  (`tools/rename-fonts.py`) so a copy installed on the computer is never mixed in.
+- Two tabs: **Mixer** and **System**. System has Audio health and every setting in six cards (Sound, App, Backup, Devices,
+  Updates, Help) with a search; Settings and Help (?) are gone as separate windows.
+- Each card's circle has **You** outside (your headphones) and **Stream** inside (OBS), filled by twelve blocks that rise
+  and fall smoothly with the sound. Drag a ring, scroll it (1%, Shift 5%), double-click the number to type a level, or
+  double-click a ring to put it back at 100%. M mutes the selected channel, Shift+M its Stream, Tab moves between cards.
+- **Link** (the chain under each circle) now moves both levels by the same amount, so a difference between You and Stream
+  is kept. Before, a linked channel set both to the same level.
+- **Output** is one card: your headphones outside, the Stream to OBS inside, Mute for each, and *Hear my stream*.
+- Listen and Broadcast are now called **You** and **Stream** everywhere, in the bug report and status too; the device is
+  **Sluice: Stream** (it was Sluice: Broadcast). Its node name is unchanged, so OBS keeps finding it.
+- The window adapts: the full mixer, a compact one, and a strip of rows when it is narrow (down to 300 px wide).
+- A card's **⋯** menu has rename, apps, inputs, Link and remove; **+ Channel** is one sheet with a live preview.
+- A new app on Desktop asks once which channel it belongs on, with Sluice's best guess lit, or *Ask later*.
+- The status bar shows Audio health, the delay and the rate, and a yellow line while a part of the voice is soloed.
+- The demo and a new install had an empty text size, which the settings check removed each start; it is "normal".
+- A new logo (a framed ring, see-through) and a tray icon in one colour that follows the panel: green while you talk, red
+  with a minus when muted, grey when the engine is not there, and a dot for a warning or a problem.
+
+**Your voice**
+- The mic card has a style (Natural, Broadcast, Game chat, Recording, or your own), three dials, **Noise** (Off, Low,
+  High: it sets the room), **Tone** (warmer to brighter: it tilts the style's EQ, and says *Custom* when you moved it
+  yourself) and **Steady** (the compressor), each saying what it is doing right now.
+- **Tune my mic** is on the card, with **Undo** afterwards. **Hold to compare** hears the voice with everything off.
+  **Hear myself** records five seconds of your voice after its settings, then plays them back to you.
+- **Advanced** opens beside the mic card with every value: the gate, noise removal, room echo, a tone curve with three
+  points, cut low rumble, soften S sounds, even out (ratio and where it starts), the limit (always on), the input level and
+  the talking-while-muted warning. Every part has a switch and **Solo** (S); a changed value gets an orange dot; each
+  section has Reset, and *Back to the preset* puts all of it back. *Save as my own* keeps it as a preset.
+- The Effects window and the voice chain at the top went; the rest of what they did is in Advanced.
+
+**First run** is four steps: what Sluice found, your mic and headphones (with Tune my mic and Hear myself), your apps,
+and OBS.
+
+**The bug report** says what the window says: You and Stream, linked or not, each channel's voice in the new words (style,
+noise, tone, steady, and what moved since the style), Sluice: Stream, and the window's own settings (reduce motion, text
+size, first run, the warning, apps asked about). The look, glass and accent lines went.
+
+**Removed:** the three looks and their files (`sluice/data/look`, the frost blur in `app.cpp`, `--look` and `--glass`),
+the Inter, Chakra Petch and JetBrains Mono fonts, the old Blender logo tool and the screenshots of the old window.
+Sluice now finds its data folder by its `fonts` folder (it looked for `look`), and so does `sluice --diagnose --quick`.
+
+**Tests changed, and why**
+- `tools/test-window.sh` draws the new window's views (selected, muted, system, advanced, solo, menu, add, new app,
+  notice, tuned, inputs, apps, rename, on air, the four first-run steps and the dialogs) at the full size, compact and as
+  a strip, instead of every view in three looks. The drag test drags the mic's circle (`dial-mic`).
+- `edit.rs`: the linked-level test now expects both levels to move by the same amount (Link's new meaning).
+- `service/settings.rs`: the old look, glass and accent settings are now removed rather than checked; the talking-while-
+  muted warning is a known on/off setting.
+- `report.rs` and `control.rs`: the mixes are called You and Stream, and the report says whether a channel is linked;
+  the report's "reduce effects" is "reduce motion", the System tab's word for it, in the PipeWire window test too,
+  which also waits for OBS's double-recording message as "records Sluice: Stream" now.
+- `tests/test-command.sh`: the pass-through test used `--look clean`, which is gone; it passes `--debug` instead.
+- The window test on a newer Qt (6.8 and later, the one PySide6 carries) could not take its picture: that Qt will not
+  grab the window's root item. The window grabs its own content there instead (menus are then not in the picture, but
+  every view is still drawn and checked). No test was changed for this; the window was.
+- `tests/test-checks.sh`: the shipped fonts must have a "Sluice …" name; it looked at `.ttf` files only, and the fonts
+  are `.woff` now, so it looks at both.
+- New tests in `presets.rs`: Tone tilts the style's EQ and moving the middle is Custom; Noise follows the room and Steady
+  is the compressor.
+
 ## 0.15.0-beta.29
 **Every screen clicked through, and simpler** (a click-through of every button and screen in all three looks: the bugs it
 found are fixed, and what was there twice, or rarely used, is gone).

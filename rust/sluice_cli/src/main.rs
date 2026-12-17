@@ -26,6 +26,8 @@ mod engine;
 mod measure;
 #[path = "../../sluice_app/src/paths.rs"]
 mod paths;
+#[path = "../../sluice_app/src/presets.rs"]
+mod presets; // (0.16.0-beta.1: the bug report says each voice in the mic card's words)
 #[path = "../../sluice_app/src/report.rs"]
 mod report;
 #[path = "../../sluice_app/src/update.rs"]

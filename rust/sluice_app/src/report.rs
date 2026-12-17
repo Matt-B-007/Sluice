@@ -168,8 +168,43 @@ pub fn build(
             .collect();
         // (0.15.0-beta.23: the devices and apps by name, and each effect's values: a report said "6 app(s)", and the
         // gate's threshold could not be seen)
+        // (0.16.0-beta.1) the front's three voice dials, as the window shows them
+        let v = crate::presets::voice_summary(settings, c["id"].as_str().unwrap_or(""));
+        let voice = if c["effects"].as_array().is_some_and(|e| !e.is_empty()) {
+            format!(
+                "\n  voice: style {}, noise {}, tone {}, steady {}{}",
+                match (v["style"].as_str(), v["base_style"].as_str()) {
+                    (Some(s), _) if !s.is_empty() => s.to_string(),
+                    (_, Some(b)) if !b.is_empty() => format!("{b} (changed)"),
+                    _ => "your own".to_string(),
+                },
+                v["noise"].as_str().unwrap_or("?"),
+                if v["tone_custom"].as_bool().unwrap_or(false) {
+                    "custom".to_string()
+                } else {
+                    format!("{:+.1} dB", v["tone"].as_f64().unwrap_or(0.0))
+                },
+                if v["steady"].as_bool().unwrap_or(false) {
+                    "on"
+                } else {
+                    "off"
+                },
+                match v["changed"].as_array() {
+                    Some(c) if !c.is_empty() => format!(
+                        ", moved since the style: {}",
+                        c.iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    ),
+                    _ => String::new(),
+                }
+            )
+        } else {
+            String::new()
+        };
         channels.push_str(&format!(
-            "{}: {}; own device {}\n  devices: {}\n  apps: {}\n  effects: {}\n",
+            "{}: {}; own device {}{voice}\n  devices: {}\n  apps: {}\n  effects: {}\n",
             c["id"].as_str().unwrap_or("?"),
             levels_and_mutes(c),
             c["separate_output"].as_bool().unwrap_or(false),
@@ -185,12 +220,10 @@ pub fn build(
     out.push_str(&section(
         "Settings",
         &format!(
-            "look {}, glass {}, buffer {} frames, update channel {}\n{}\nplugins taken off: {}\n{}",
-            settings["look"].as_str().unwrap_or("?"),
-            settings["glass"],
+            "buffer {} frames, update channel {}\n{}\nplugins taken off: {}\n{}",
             settings["buffer_frames"],
             settings["update_channel"].as_str().unwrap_or("?"),
-            look_text(settings),
+            window_text(settings),
             retired_plugins(settings),
             channels
         ),
@@ -333,20 +366,34 @@ fn effect_text(e: &Value) -> String {
     )
 }
 
-/// The settings of the look that change how much drawing the window does.
-fn look_text(s: &Value) -> String {
+/// The window's choices that change how much it draws (0.16.0-beta.1: one look, so the look, glass and accent went), and
+/// the choices the new window added.
+fn window_text(s: &Value) -> String {
     let or = |k: &str, d: &str| {
         s[k].as_str()
             .filter(|v| !v.is_empty())
             .unwrap_or(d)
             .to_string()
     };
+    let seen = |k: &str| {
+        s["hints_seen"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|h| h.as_str() == Some(k)))
+    };
+    let asked: Vec<&str> = s["hints_seen"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter_map(|h| h.strip_prefix("desktop-app:"))
+        .collect();
     format!(
-        "look {}, reduce effects {}, text size {}, accent {}",
-        or("look", "clean"),
+        "reduce motion {}, text size {}, first run {}, talking-while-muted warning {}\nnew apps asked about: {}",
         s["reduce_effects"].as_bool().unwrap_or(false),
         or("text_size", "normal"),
-        or("accent", "plasma")
+        if seen("firstrun") { "done or skipped" } else { "not done" },
+        if s["warn_talking_muted"].as_bool() == Some(false) { "off" } else { "on" },
+        if asked.is_empty() { "none".to_string() } else { asked.join(", ") }
     )
 }
 
@@ -665,10 +712,11 @@ fn last_session(log: &str) -> String {
     format!("did NOT end cleanly (it crashed, froze, or was stopped); its last line: {last}")
 }
 
-/// A channel's levels and mutes: "Listen 80%, Broadcast 100% (muted)".
+/// A channel's levels, mutes and Link: "You 80% (-5.8 dB), Stream 100% (+0.0 dB) muted, linked" (0.16.0-beta.1: You and
+/// Stream were Listen and Broadcast).
 fn levels_and_mutes(c: &Value) -> String {
     let mut parts = vec![];
-    for (id, name) in [("monitor", "Listen"), ("stream", "Broadcast")] {
+    for (id, name) in [("monitor", "You"), ("stream", "Stream")] {
         let db = c["levels"][id].as_f64().unwrap_or(0.0);
         let pct = if db <= -60.0 {
             0.0
@@ -683,6 +731,14 @@ fn levels_and_mutes(c: &Value) -> String {
             if muted { " muted" } else { "" }
         ));
     }
+    parts.push(
+        if c["linked"].as_bool().unwrap_or(false) {
+            "linked"
+        } else {
+            "not linked"
+        }
+        .to_string(),
+    );
     parts.join(", ")
 }
 
@@ -770,13 +826,13 @@ fn pipewire_version(info: &str) -> String {
     }
 }
 
-/// Where a mix really plays. Broadcast always goes to Sluice: Broadcast (OBS records it); a person hears it only with
-/// "Hear my stream", through the Listen mix's output. (0.15.0-beta.22: the report said "the default output")
+/// Where a mix really plays. Stream always goes to Sluice: Stream (OBS records it); a person hears it only with
+/// "Hear my stream", through the You mix's output. (0.15.0-beta.22: the report said "the default output")
 fn mix_destination(id: &str, device: Option<&str>, settings: &Value) -> String {
     if id == "stream" {
         let heard = settings["hear_broadcast"].as_bool().unwrap_or(false);
         return format!(
-            "Sluice: Broadcast (sluice_stream_mic){}",
+            "Sluice: Stream (sluice_stream_mic){}",
             if heard {
                 ", and you hear it (Hear my stream)"
             } else {
@@ -893,11 +949,11 @@ mod tests {
     }
 
     #[test]
-    fn broadcast_goes_to_its_own_device() {
+    fn the_stream_goes_to_its_own_device() {
         let off = serde_json::json!({});
         assert_eq!(
             mix_destination("stream", None, &off),
-            "Sluice: Broadcast (sluice_stream_mic)"
+            "Sluice: Stream (sluice_stream_mic)"
         );
         let on = serde_json::json!({"hear_broadcast": true});
         assert!(mix_destination("stream", Some(""), &on).contains("you hear it"));
@@ -970,13 +1026,14 @@ mod tests {
         let c = serde_json::json!({"levels": {"monitor": -60.0, "stream": 0.0}, "mutes": {"monitor": true}});
         assert_eq!(
             levels_and_mutes(&c),
-            "Listen 0% (-60.0 dB) muted, Broadcast 100% (+0.0 dB)"
+            // (0.16.0-beta.1: You and Stream, and whether they are linked)
+            "You 0% (-60.0 dB) muted, Stream 100% (+0.0 dB), not linked"
         );
         // a level a hair under zero is +0.0 dB, never -0.0
-        let c = serde_json::json!({"levels": {"monitor": -0.02, "stream": -0.04}});
+        let c = serde_json::json!({"levels": {"monitor": -0.02, "stream": -0.04}, "linked": true});
         assert_eq!(
             levels_and_mutes(&c),
-            "Listen 100% (+0.0 dB), Broadcast 100% (+0.0 dB)"
+            "You 100% (+0.0 dB), Stream 100% (+0.0 dB), linked"
         );
         let o = serde_json::json!({"status": "connected", "version": "33.0.3", "streaming": true, "recording": false,
             "sources": [{"name": "Mic", "kind": "pulse_input_capture", "device": "sluice_stream_mic", "muted": false}]});
@@ -1008,7 +1065,11 @@ mod tests {
             "{report}"
         );
         // (0.15.0-beta.29: smoothness, readouts and level units went from the window, so from this line)
-        assert!(report.contains("reduce effects false"), "{report}");
+        // (0.16.0-beta.1: called "reduce motion", as the System tab says, and the window's own settings are with it)
+        assert!(
+            report.contains("reduce motion false, text size normal"),
+            "{report}"
+        );
         assert!(report.contains("plugins taken off: none"), "{report}");
         assert!(report.contains("apps: spotify, vlc"), "{report}");
         assert!(

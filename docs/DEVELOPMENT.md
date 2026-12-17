@@ -25,10 +25,10 @@ PipeWire's and Qt 6's development files (`bash bin/sluice-distro command rust cl
 bash scripts/check.sh                                     # every check GitHub runs (the Rust code, the window drawn, the script tests)
 cd rust/sluice_app && cargo build                         # the window (qmake6 must be on the PATH, or set QMAKE)
 target/debug/sluice-window --demo                         # the demo mixer: no sound, nothing saved
-SLUICE_SNAPSHOT=out.png target/debug/sluice-window --demo --look clean --glass 1   # one picture, then quit
+SLUICE_SNAPSHOT=out.png SLUICE_SNAPSHOT_VIEW=system target/debug/sluice-window --demo   # one picture (a view: system, advanced, menu, add, firstrun, @1000x640…), then quit
 cd ../sluice_cli && cargo build && target/debug/sluice-cli --help                  # the command line
 bash tests/run.sh                                         # the script tests (installer, uninstaller, menu entry, get.sh...)
-bash tools/test-window.sh                                 # every part of the window in every look, no QML error
+bash tools/test-window.sh                                 # every part of the window, at three sizes, no QML error
 bash tools/measure-cpu.sh                                 # processor time and memory, window open and hidden (compare versions;
                                                           # SLUICE_MEASURE_SET="reduce_effects=true" to compare settings)
 bash scripts/check.sh pipewire                            # both programs against a private PipeWire it starts (never your desktop's)
@@ -54,7 +54,7 @@ Python (its settings are in `ruff.toml`; versions are pinned in `scripts/tool-ve
 |---|---|
 | `rust/sluice_dsp/src` | the audio engine (above), and the service (`service/`: `settings.rs` reads, checks and saves the settings and their backups, `control.rs` the control socket's rules, `routing.rs`, `updates.rs` with the signatures, `redact.rs` the report's clean-up, `obs.rs`) |
 | `rust/sluice_app/src` | the window's program: `main.rs` (start-up, one Sluice at a time, updates going in), `mixer.rs` (what QML calls; its parts by area in `mixer/`: the control socket and the pulse, OBS and apps, effects and measuring, the report, updates and files), `engine.rs` (the devices, the defaults, the gains, the meters, lowering music while you talk; its parts in `engine/`: `settings.rs`, `links.rs`, `apps.rs` for moving apps and what OBS records, `giveback.rs`), `paths.rs`, `chain.rs` (each channel's effects), `edit.rs` (every change to the settings), `control.rs` (the socket and `sluice ctl`), `obs.rs`, `report.rs`, `update.rs`, `log.rs`, `measure.rs` (Tune my mic: the room, its echo, the voice level), `appsetup.rs` (Set up your apps), `health.rs` (Audio health), `catalog.rs` (installed programs and Steam games), `presets.rs` (the voice preset and your presets), `fresh.json` (a new Sluice's settings) and `demo.json` |
-| `rust/sluice_app/qml` | the window, drawn: `Main.qml`, `Theme.qml` (the looks' colours), `Backdrop.qml`, `Panel.qml` (the cards), the dials, `SluiceDialog.qml` (every popup's frame), `SluiceMenu.qml`, Settings (`SettingsWindow.qml`, drawn by `SettingsPlain.qml`), Help (`HelpPanel.qml`) |
+| `rust/sluice_app/qml` | the window, drawn (0.16.0-beta.1): `Main.qml`, `Theme.qml` (the colours and fonts), `MixerPage.qml` (the mic card `MicCard.qml`, the cards `ChannelCard.qml`, `OutputCard.qml`), `StripPage.qml` (a narrow window), `SystemPage.qml` (Audio health and the settings' cards), `LevelDial.qml` and `BlockRing.qml` (the circles), `VoiceAdvanced.qml`, `ChannelMenu.qml`, `AddChannelSheet.qml`, `FirstRun.qml`, `SluiceDialog.qml` (every popup's frame) |
 | `rust/sluice_cli/src` | the command line: `main.rs` (the options), `desktop.rs` (the menu entry, the start script, login), `diagnose.rs` (the setup check), `uninstall.rs` |
 | `bin/sluice` | the command: sends each command to the window or the command line |
 | `bin/sluice-distro` | the distribution's family and package names (the installer and both programs use it) |
@@ -70,10 +70,10 @@ Python (its settings are in `ruff.toml`; versions are pinned in `scripts/tool-ve
   of a processor in `polishItems`). Shadows are drawn by hand, the shape filled a few times, larger and fainter.
 - A Canvas keeps a picture as big as itself, even hidden, and `canvasSize` does not change that. Keep canvases the size
   of what they draw, and draw lines and plain fills with Rectangles.
-- Glass's frost is blurred once in C++ (`sluice_frost_picture` in `app.cpp`, through `mixer.frost_picture`), kept as
-  `~/.cache/sluice/frost-<hash>-<radius>.png`. Each panel draws its part of it, so nothing is blurred live.
-- The fonts in `sluice/data/fonts` are cut down to the characters Sluice shows, and renamed ("Sluice Inter" and so on) so
-  Qt never mixes them up with the full fonts (see docs/THIRD-PARTY.md).
+- A ring is one Canvas, drawn again only when a block's brightness moves an eighth (`BlockRing.qml`), not for every reading.
+- The fonts in `sluice/data/fonts` are their makers' web files (WOFF), renamed "Sluice Grotesk" and "Sluice Mono" by
+  `tools/rename-fonts.py` so Qt never mixes them up with the same fonts installed on the computer (see
+  docs/THIRD-PARTY.md).
 
 ## Real-time notes
 
@@ -88,7 +88,7 @@ removes what an older Sluice left behind.
   gain moves the level by its decibels, the high-pass takes out rumble, the compressor and the gates act on loud and quiet
   sound, the limiters hold their ceilings, nothing turns into NaN), the settings check, the window's engine, edits,
   control socket, OBS, report and updater, the command line's menu entry and setup check.
-- `tools/test-window.sh` draws every part of the window in every look and fails on any QML error.
+- `tools/test-window.sh` draws every part of the window (and the window compact and as a strip) and fails on any QML error.
 - `tests/run.sh`: the installer, the uninstaller, the menu entry and its start script, the `sluice` command, get.sh with
   no Python on the PATH, the distribution list and the release rules (one *What's new*, the version everywhere, a licence
   line in every file).

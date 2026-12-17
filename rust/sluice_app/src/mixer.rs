@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The mixer as the window sees it: the settings (channels, mixes, the look) as JSON for QML, and the changes the window
+//! The mixer as the window sees it: the settings (channels, mixes, choices) as JSON for QML, and the changes the window
 //! makes, written back to the same settings file the Python window uses. Unknown keys are kept as they are.
 
 use std::path::PathBuf;
@@ -20,8 +20,6 @@ struct Start {
     demo: bool,
     minimized: bool,
     no_audio: bool,
-    look: Option<String>,
-    glass: Option<f64>,
     snapshot: String,
     data_dir: String,
 }
@@ -100,15 +98,8 @@ fn engine_settings(data: &Value) -> crate::engine::Settings {
     s
 }
 
-extern "C" {
-    fn sluice_frost_picture(
-        source: *const std::os::raw::c_char,
-        radius: i32,
-    ) -> *const std::os::raw::c_char;
-}
-
-/// Channels heard for a moment without their effects (0.15.0-beta.21; never saved): "original" (Hear my original
-/// microphone: the whole chain off) or "compare" (the two reducers off, to hear what they do).
+/// Channels heard for a moment without their effects (0.15.0-beta.21; never saved): "original" (Hold to compare: the
+/// whole chain off), "compare" (the two reducers off, to hear what they do) or "solo:<effect id>" (only that effect on).
 static PREVIEW: std::sync::Mutex<std::collections::BTreeMap<String, String>> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
@@ -125,7 +116,11 @@ fn send_to_engine(data: &Value) {
             };
             for e in c["effects"].as_array_mut().into_iter().flatten() {
                 let kind = e["type"].as_str().unwrap_or("");
+                let id = e["id"].as_str().unwrap_or("");
+                // ("solo:<id>", 0.16.0-beta.1: Voice › Advanced's S, only that effect heard)
+                let solo_other = what.strip_prefix("solo:").is_some_and(|keep| keep != id);
                 if what == "original"
+                    || solo_other
                     || (what == "compare" && (kind == "echo_reducer" || kind == "noise_reducer"))
                 {
                     e["bypass"] = Value::from(true);
@@ -170,14 +165,6 @@ pub fn configure_from_args(args: &[String]) {
             Err(e) => crate::note!(
                 "sluice: --reset: could not keep your settings aside, so they stay ({e})"
             ),
-        }
-    }
-    let mut it = args.iter();
-    while let Some(arg) = it.next() {
-        match arg.as_str() {
-            "--look" => start.look = it.next().cloned(),
-            "--glass" => start.glass = it.next().and_then(|v| v.parse().ok()),
-            _ => {}
         }
     }
     start.snapshot = std::env::var("SLUICE_SNAPSHOT").unwrap_or_default();
@@ -273,9 +260,6 @@ pub fn backup_label(path: &std::path::Path) -> String {
 /// The values a setting may take (the Python window's model checked the same).
 pub fn setting_allowed(key: &str, value: &Value) -> bool {
     match key {
-        "accent" => value
-            .as_str()
-            .is_some_and(|v| ["plasma", "arc", "nebula", "toxic", "solar", "chrome"].contains(&v)),
         // (0: automatic, PipeWire's own: 0.15.0-beta.29)
         "buffer_frames" => value
             .as_u64()
@@ -386,9 +370,6 @@ pub mod qobject {
         #[qobject]
         #[qml_element]
         #[qproperty(QString, state)]
-        #[qproperty(QString, look)]
-        #[qproperty(f64, glass)]
-        #[qproperty(QString, wallpaper)]
         #[qproperty(QString, data_dir)]
         #[qproperty(QString, snapshot)]
         #[qproperty(QString, snapshot_view)]
@@ -417,14 +398,6 @@ pub mod qobject {
         );
         #[qinvokable]
         fn set_mix_mute(self: Pin<&mut Mixer>, mix: &QString, muted: bool);
-        #[qinvokable]
-        fn choose_look(self: Pin<&mut Mixer>, look: &QString, glass: f64);
-        #[qinvokable]
-        fn choose_wallpaper(self: Pin<&mut Mixer>, wallpaper: &QString);
-        /// The Glass look's frost: a softly blurred copy of a picture (made once, kept in the cache folder), as a file
-        /// path, or "" (0.15.0-beta.24).
-        #[qinvokable]
-        fn frost_picture(self: &Mixer, source: &QString, radius: i32) -> QString;
         #[qinvokable]
         fn choose_setting(self: Pin<&mut Mixer>, key: &QString, value_json: &QString);
         /// The latest levels and status from the engine, as JSON ("" without an engine).
@@ -471,9 +444,6 @@ pub mod qobject {
         /// A folder of yours as a file:// address: "settings" or "logs".
         #[qinvokable]
         fn folder(self: &Mixer, kind: &QString) -> QString;
-        /// Settings › Background › Choose a picture: your own picture behind the glass.
-        #[qinvokable]
-        fn choose_picture(self: Pin<&mut Mixer>, path: &QString) -> QString;
         /// Help › Set up your apps: {"problems", "cards"} as JSON (appsetup.rs), from what plays and records now.
         #[qinvokable]
         fn app_setup(self: &Mixer) -> QString;
@@ -541,6 +511,16 @@ pub mod qobject {
         fn save_preset(self: &Mixer, channel: &QString, name: &QString) -> QString;
         #[qinvokable]
         fn delete_preset(self: &Mixer, name: &QString);
+        /// The three voice dials of a channel (presets::voice_summary), as JSON (0.16.0-beta.1).
+        #[qinvokable]
+        fn voice(self: &Mixer, channel: &QString) -> QString;
+        /// Hear myself (0.16.0-beta.1): records five seconds of the channel as it comes out of its effects, then plays
+        /// it on your headphones; returns "" or why it cannot.
+        #[qinvokable]
+        fn hear_myself(self: &Mixer, channel: &QString) -> QString;
+        /// {"state": "idle" | "recording" | "playing", "progress": 0..1, "error"} as JSON.
+        #[qinvokable]
+        fn hear_myself_state(self: &Mixer) -> QString;
         /// Hear a channel without its effects ("original") or without its reducers ("compare"), or as set (""). Never saved.
         #[qinvokable]
         fn set_preview(self: Pin<&mut Mixer>, channel: &QString, what: &QString);
@@ -573,9 +553,6 @@ pub mod qobject {
 
 pub struct MixerRust {
     state: QString,
-    look: QString,
-    glass: f64,
-    wallpaper: QString,
     data_dir: QString,
     snapshot: QString,
     snapshot_view: QString,
@@ -590,9 +567,6 @@ impl Default for MixerRust {
     fn default() -> Self {
         Self {
             state: QString::default(),
-            look: QString::from("console"),
-            glass: 0.0,
-            wallpaper: QString::from("vivid"),
             data_dir: QString::default(),
             snapshot: QString::default(),
             snapshot_view: QString::default(),
@@ -641,12 +615,6 @@ impl cxx_qt::Initialize for qobject::Mixer {
             let mut this = self.as_mut().rust_mut();
             this.data = data;
             this.demo = demo;
-            if let Some(look) = &start.look {
-                this.data["look"] = Value::from(look.as_str());
-            }
-            if let Some(glass) = start.glass {
-                this.data["glass"] = Value::from(glass);
-            }
         }
         self.as_mut().set_problem(QString::from(problem.as_str()));
         self.as_mut().set_demo(demo);
@@ -710,26 +678,7 @@ impl qobject::Mixer {
             HELD_CHANGE.store(true, Relaxed);
             return;
         }
-        let (state, look, glass, wallpaper) = {
-            let this = self.as_ref();
-            let data = &this.rust().data;
-            let look = data
-                .get("look")
-                .and_then(Value::as_str)
-                .unwrap_or("console")
-                .to_owned();
-            let glass = data.get("glass").and_then(Value::as_f64).unwrap_or(0.0);
-            let wallpaper = data
-                .get("wallpaper")
-                .and_then(Value::as_str)
-                .unwrap_or("vivid") // (0.15.0-beta.24: Vivid is where Glass starts)
-                .to_owned();
-            (data.to_string(), look, glass, wallpaper)
-        };
-        self.as_mut().set_look(QString::from(look.as_str()));
-        self.as_mut().set_glass(glass);
-        self.as_mut()
-            .set_wallpaper(QString::from(wallpaper.as_str()));
+        let state = self.as_ref().rust().data.to_string();
         self.as_mut().set_state(QString::from(state.as_str()));
         if save {
             let this = self.as_ref();
@@ -830,46 +779,6 @@ impl qobject::Mixer {
         }
     }
 
-    pub fn choose_look(mut self: Pin<&mut Self>, look: &QString, glass: f64) {
-        let look = text(look);
-        if look != "console" && look != "clean" {
-            return;
-        }
-        {
-            let mut this = self.as_mut().rust_mut();
-            this.data["look"] = Value::from(look);
-            this.data["glass"] = Value::from(glass.clamp(0.0, 1.0));
-        }
-        self.publish(true);
-    }
-
-    pub fn frost_picture(&self, source: &QString, radius: i32) -> QString {
-        let source = text(source);
-        let source = source
-            .strip_prefix("file://")
-            .unwrap_or(&source)
-            .to_string();
-        let Ok(c) = std::ffi::CString::new(source) else {
-            return QString::default();
-        };
-        let path = unsafe {
-            std::ffi::CStr::from_ptr(sluice_frost_picture(c.as_ptr(), radius.clamp(1, 40)))
-        }
-        .to_string_lossy()
-        .into_owned();
-        QString::from(path.as_str())
-    }
-
-    pub fn choose_wallpaper(mut self: Pin<&mut Self>, wallpaper: &QString) {
-        let wallpaper = text(wallpaper);
-        // (vivid: 0.15.0-beta.24, a brighter aurora for the Glass look)
-        if !["aurora", "vivid", "midnight", "graphite", "picture"].contains(&wallpaper.as_str()) {
-            return;
-        }
-        self.as_mut().rust_mut().data["wallpaper"] = Value::from(wallpaper);
-        self.publish(true);
-    }
-
     /// One of the plain settings (Settings' switches and choices), checked against the kinds the settings file holds.
     pub fn choose_setting(mut self: Pin<&mut Self>, key: &QString, value_json: &QString) {
         const ALLOWED: &[&str] = &[
@@ -879,13 +788,14 @@ impl qobject::Mixer {
             "update_channel",
             "text_size",
             "reduce_effects",
-            "accent",
             "buffer_frames",
             "skipped_version",
             "obs_desktop_auto",
             "voice_mic_auto",
             "duck_music",
             "mic_auto_skip",
+            // (0.16.0-beta.1) Voice › Advanced: say so when you talk while your microphone is muted
+            "warn_talking_muted",
         ];
         let key = text(key);
         if !ALLOWED.contains(&key.as_str()) {
@@ -964,6 +874,29 @@ impl qobject::Mixer {
                 "set_effect_param" => edit::set_effect_param(data, &s(0), &s(1), &s(2), f(3)),
                 "move_effect" => edit::move_effect(data, &s(0), &s(1), f(2) as i64),
                 "apply_voice_chain" => edit::apply_voice_chain(data, &s(0)),
+                // (0.16.0-beta.1) the voice dials on the front: Tone's tilt in dB, Steady on or off
+                "set_tone" => crate::presets::set_tone(data, &s(0), f(1)),
+                "set_steady" => crate::presets::set_steady(data, &s(0), f(1) > 0.5),
+                // (0.16.0-beta.1) Undo after Tune my mic: an effect's settings and switch put back as they were
+                "restore_effect" => {
+                    let e = args.get(1).cloned().unwrap_or(Value::Null);
+                    let id = e["id"].as_str().unwrap_or("").to_string();
+                    let mut any = false;
+                    for (k, v) in e["params"].as_object().into_iter().flatten() {
+                        if let Some(v) = v.as_f64() {
+                            any |= edit::set_effect_param(data, &s(0), &id, k, v);
+                        }
+                    }
+                    if let Some(c) = edit::channel_mut(data, &s(0)) {
+                        if let Some(x) = c["effects"].as_array_mut().and_then(|l| {
+                            l.iter_mut().find(|x| x["id"].as_str() == Some(id.as_str()))
+                        }) {
+                            x["bypass"] = Value::from(e["bypass"].as_bool().unwrap_or(false));
+                            any = true;
+                        }
+                    }
+                    any
+                }
                 "set_mix_device" => edit::set_mix_device(data, &s(0), &s(1)),
                 "set_master" => edit::set_master(data, &s(0), f(1)),
                 "mark_seen" => {
@@ -1227,10 +1160,7 @@ mod tests {
     #[test]
     fn settings_take_only_the_values_the_window_offers() {
         use serde_json::json;
-        assert!(
-            setting_allowed("accent", &json!("nebula"))
-                && !setting_allowed("accent", &json!("blue"))
-        );
+        // (0.16.0-beta.1: the accent colour went with the Console look; the window no longer offers it)
         assert!(
             setting_allowed("buffer_frames", &json!(2048))
                 && setting_allowed("buffer_frames", &json!(0))

@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The mic card (0.16.0-beta.1), the left column of the mixer: your microphone's circle (You outside: whether you hear
+// yourself; Stream inside), what the microphone hears (In) and what leaves it after the voice settings (Out), and the
+// voice: a style, three dials (Noise, Tone, Steady) and Advanced for every other setting. At the bottom: Mute mic, Tune
+// my mic, Hold to compare and Hear myself. (The Voice tab and the Effects window went in 0.16.0-beta.1.)
+import QtQuick
+import Sluice
+
+Card {
+    id: root
+    property var channel: null
+    property var levels: ({})
+    property var mixer: null
+    property bool micMuted: false
+    property var activity: ({})
+    property var sourceList: []
+    property bool advancedOpen: false
+    property int voiceTick: 0                // bumped when the settings change, to read the dials again
+    property bool compact: false
+    signal advancedRequested()
+    signal inputsRequested()
+    signal tuneRequested()
+    signal hearRequested()
+    property string hearState: "idle"
+    index: "00"
+    title: "Mic"
+    selected: advancedOpen
+    readonly property real s: compact ? 0.75 : 1
+    pad: Math.round(16 * s)
+    readonly property var effects: channel ? (channel.effects || []) : []
+    readonly property var voice: { voiceTick; return root.channel && root.mixer ? JSON.parse(root.mixer.voice(root.channel.id) || "{}") : ({}) }
+    readonly property var presets: { voiceTick; return root.channel && root.mixer ? JSON.parse(root.mixer.presets(root.channel.id) || "{}") : ({}) }
+    function effectOf(type) { return effects.find(function(e) { return e.type === type && !e.bypass }) || null }
+    function taken(type) { var e = effectOf(type); return e ? (root.activity[e.id] || 0) : 0 }
+    function dbWords(db) { return (db < -0.05 ? "−" : "") + Math.abs(db).toFixed(0) + " dB" }
+
+    Text {   // the microphone (click: choose it)
+        anchors.right: parent.right; anchors.rightMargin: root.pad
+        y: root.pad
+        width: Math.min(implicitWidth, root.width / 2)
+        elide: Text.ElideRight
+        horizontalAlignment: Text.AlignRight
+        text: root.channel ? ((root.channel.devices || [])[0] ? root.sourceName(root.channel.devices[0]) : "Default mic") + " ⌄" : "Add a microphone ⌄"
+        color: devMouse.containsMouse ? Theme.you : Theme.dim
+        font.family: Theme.textFamily; font.pixelSize: Theme.px(11)
+        MouseArea { id: devMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.inputsRequested() }
+        Accessible.role: Accessible.Button
+        Accessible.name: "Choose the microphone"
+    }
+    function sourceName(name) {
+        for (var i = 0; i < sourceList.length; i++) if (sourceList[i][0] === name) return sourceList[i][1]
+        return name.replace(/^alsa_input\./, "").replace(/\.(analog|multichannel).*$/, "").replace(/_/g, " ")
+    }
+    LevelDial {
+        id: dial
+        objectName: root.channel ? "dial-" + root.channel.id : "dial-mic"
+        width: 2 * (94 * root.s + 7); height: width
+        x: root.width / 2 - width / 2
+        y: 142 * root.s - height / 2
+        thickness: 14 * root.s
+        ringGap: 6 * root.s
+        numberSize: 28 * root.s
+        youDb: root.channel && root.channel.levels && root.channel.levels.monitor !== undefined ? root.channel.levels.monitor : 0
+        streamDb: root.channel && root.channel.levels && root.channel.levels.stream !== undefined ? root.channel.levels.stream : 0
+        youMuted: root.micMuted || !!(root.channel && root.channel.mutes && root.channel.mutes.monitor)
+        streamMuted: root.micMuted || !!(root.channel && root.channel.mutes && root.channel.mutes.stream)
+        mutedWord: root.micMuted
+        youMuteColor: root.micMuted ? Theme.red : Theme.faint
+        linked: !!(root.channel && root.channel.linked)
+        youLive: root.levels.monitor || 0
+        streamLive: root.levels.stream || 0
+        caption: "Microphone"
+        mixer: root.mixer
+        onMoved: function(which, db) { if (root.mixer && root.channel) root.mixer.set_level(root.channel.id, which, db) }
+    }
+    Text {
+        id: streamLine
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: dial.y + dial.height / 2 + 94 * root.s + 10
+        textFormat: Text.StyledText
+        text: dial.streamMuted ? "<font color='" + Theme.red + "'>Stream muted</font>"
+             : "<font color='" + Theme.stream + "'>Stream " + Theme.pctNumber(dial.shownStream) + "%</font><font color='" + Theme.dim + "'> · " + Theme.dbText(dial.shownStream) + "</font>"
+        font.family: Theme.monoFamily; font.pixelSize: Theme.px(10.5)
+    }
+    // In and Out: thin bars, with the gate's threshold marked on In
+    Column {
+        id: meters
+        x: root.pad; y: streamLine.y + 32 * root.s
+        width: root.width - 2 * root.pad
+        spacing: 10 * root.s
+        Repeater {
+            model: [["In", "__in", Theme.you], ["Out", "__out", Theme.stream]]
+            Item {
+                required property var modelData
+                width: meters.width; height: 12
+                readonly property real db: root.levels[modelData[1]] !== undefined ? root.levels[modelData[1]] : -90
+                function frac(d) { return Math.max(0, Math.min(1, (d + 60) / 60)) }
+                Text { text: modelData[0]; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(11); anchors.verticalCenter: parent.verticalCenter }
+                Rectangle {
+                    id: track
+                    x: 40; anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - 40 - 56; height: 3; radius: 1.5
+                    color: Qt.rgba(Qt.color(modelData[2]).r, Qt.color(modelData[2]).g, Qt.color(modelData[2]).b, 0.12)
+                    Rectangle { width: parent.width * parent.parent.frac(parent.parent.db); height: 3; radius: 1.5; color: modelData[2] }
+                }
+                Rectangle {   // the gate opens above here
+                    visible: modelData[1] === "__in" && root.effectOf("noise_gate") !== null
+                    x: track.x + track.width * parent.frac((root.effectOf("noise_gate") || { params: {} }).params.threshold_db !== undefined ? root.effectOf("noise_gate").params.threshold_db : -40) - 0.5
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 1; height: 11; color: "#ffffff"
+                }
+                Text {
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    text: parent.db <= -60 ? "−∞ dB" : Math.round(parent.db).toString().replace("-", "−") + " dB"
+                    color: Theme.dim; font.family: Theme.monoFamily; font.pixelSize: Theme.px(10)
+                }
+            }
+        }
+    }
+    // the voice
+    Item {
+        id: voiceHead
+        x: root.pad; y: meters.y + meters.height + 22 * root.s
+        width: root.width - 2 * root.pad; height: 30
+        Rectangle { width: parent.width; height: 1; color: Theme.line }
+        Text { y: 15; text: "VOICE"; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(11); font.letterSpacing: 2.6 }
+        SluiceCombo {
+            id: styleBox
+            x: 56; y: 9; height: 24
+            width: Math.min(170, parent.width - 56 - advanced.width - 12)
+            readonly property var names: (root.presets.styles || []).map(function(p) { return p[0] }).concat(root.presets.mine || [])
+            model: names
+            displayText: root.voice.style ? root.voice.style : (root.voice.base_style ? root.voice.base_style + " (changed)" : "Your own")
+            selected: names.indexOf(root.voice.style || "")
+            onActivated: function(i) {
+                var mine = i >= (root.presets.styles || []).length
+                if (root.mixer && root.channel) root.mixer.apply_preset(root.channel.id, mine ? "mine" : "style", names[i])
+            }
+            Accessible.name: "Voice style"
+        }
+        Text {
+            id: advanced
+            anchors.right: parent.right; y: 13
+            text: root.advancedOpen ? "Advanced ‹" : "Advanced ›"
+            color: root.advancedOpen ? Theme.stream : (advMouse.containsMouse ? Theme.you : Theme.text2)
+            font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
+            MouseArea { id: advMouse; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.advancedRequested() }
+            Accessible.role: Accessible.Button
+            Accessible.name: "Advanced voice settings"
+        }
+    }
+    Row {
+        id: knobs
+        x: root.pad; y: voiceHead.y + 44 * root.s
+        readonly property real w: (root.width - 2 * root.pad) / 3
+        VoiceKnob {
+            width: knobs.w; r: 26 * root.s
+            name: "Noise"
+            choices: [["off", "Off"], ["low", "Low"], ["high", "High"]]
+            value: root.voice.noise || "off"
+            doing: root.taken("noise_reducer") < -1 ? "cutting " + root.dbWords(root.taken("noise_reducer")) : root.taken("noise_gate") < -6 ? "quiet between words" : ""
+            onPicked: function(v) { if (root.mixer && root.channel) root.mixer.apply_preset(root.channel.id, "room", v === "off" ? "Quiet" : v === "low" ? "Normal" : "Noisy") }
+        }
+        VoiceKnob {
+            width: knobs.w; r: 26 * root.s
+            name: "Tone"
+            kind: "tilt"
+            value: root.voice.tone || 0
+            word: !root.voice.has_eq ? "off" : root.voice.tone_custom ? "Custom" : root.voice.tone <= -3 ? "warmer" : root.voice.tone < -0.4 ? "a little warmer" : root.voice.tone >= 3 ? "brighter" : root.voice.tone > 0.4 ? "a little brighter" : "neutral"
+            doing: root.taken("deesser") < -1 ? "softening S " + root.dbWords(root.taken("deesser")) : ""
+            onPicked: function(v) { if (root.mixer && root.channel) root.mixer.edit("set_tone", JSON.stringify([root.channel.id, v])) }
+        }
+        VoiceKnob {
+            width: knobs.w; r: 26 * root.s
+            name: "Steady"
+            kind: "toggle"
+            value: !!root.voice.steady
+            doing: root.taken("compressor") < -1 ? "evening out " + root.dbWords(root.taken("compressor")) : ""
+            onPicked: function(v) { if (root.mixer && root.channel) root.mixer.edit("set_steady", JSON.stringify([root.channel.id, v ? 1 : 0])) }
+        }
+    }
+    // Mute mic, Tune my mic, Hold to compare, Hear myself
+    Grid {
+        id: actions
+        x: root.pad
+        y: root.height - root.pad - height
+        spacing: 6
+        columns: root.compact ? 2 : 4
+        readonly property real w: root.compact ? 2 * (root.width - 2 * root.pad - 6) : root.width - 2 * root.pad - 18
+        HudButton {
+            width: root.compact ? actions.w / 4 : actions.w * 0.16; height: 26; fontSize: 11
+            text: root.micMuted ? "Muted" : "Mute"; tone: root.micMuted ? Theme.red : Theme.text; checked: root.micMuted
+            onClicked: if (root.mixer) root.mixer.set_mic_muted(!root.micMuted)
+            Accessible.name: root.micMuted ? "Unmute the microphone" : "Mute the microphone"
+        }
+        HudButton {
+            width: root.compact ? actions.w / 4 : actions.w * 0.24; height: 26; fontSize: 11
+            text: "Tune my mic"; checked: true
+            onClicked: root.tuneRequested()
+        }
+        HudButton {
+            width: root.compact ? actions.w / 4 : actions.w * 0.32; height: 26; fontSize: 11
+            text: compareMouse.pressed ? "Hearing it off…" : "Hold to compare"
+            MouseArea {
+                id: compareMouse
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onPressed: if (root.mixer && root.channel) root.mixer.set_preview(root.channel.id, "original")
+                onReleased: if (root.mixer && root.channel) root.mixer.set_preview(root.channel.id, "")
+                onCanceled: if (root.mixer && root.channel) root.mixer.set_preview(root.channel.id, "")
+            }
+            Accessible.name: "Hold to hear your microphone without the voice settings"
+        }
+        HudButton {
+            width: root.compact ? actions.w / 4 : actions.w * 0.28; height: 26; fontSize: 11
+            text: root.hearState === "recording" ? "● Talk now…" : root.hearState === "playing" ? "▶ Playing…" : "▶ Hear myself"
+            tone: root.hearState === "recording" ? Theme.stream : Theme.text
+            onClicked: root.hearRequested()
+            Accessible.name: "Hear myself: record five seconds, then play them back"
+        }
+    }
+}

@@ -70,7 +70,9 @@ test_every_source_file_says_its_licence() {
 test_the_shipped_fonts_have_names_of_their_own() {
     command -v fc-scan >/dev/null 2>&1 || { echo "SKIPPED: no fc-scan (fontconfig)"; return 0; }
     local font family
-    for font in "$ROOT"/sluice/data/fonts/*.ttf; do
+    # (0.16.0-beta.1: the fonts are WOFF files now, so both kinds are checked; a kind with no file is skipped)
+    for font in "$ROOT"/sluice/data/fonts/*.ttf "$ROOT"/sluice/data/fonts/*.woff; do
+        [ -e "$font" ] || continue
         family="$(fc-scan --format '%{family}' "$font")"
         case "$family" in
             Sluice\ *) ;;
