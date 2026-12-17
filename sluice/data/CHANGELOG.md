@@ -49,6 +49,10 @@ size, first run, the warning, apps asked about). The look, glass and accent line
 the Inter, Chakra Petch and JetBrains Mono fonts, the old Blender logo tool and the screenshots of the old window.
 Sluice now finds its data folder by its `fonts` folder (it looked for `look`), and so does `sluice --diagnose --quick`.
 
+**GitHub's checks:** openSUSE's package servers timed out on every repository at once, so the openSUSE job stopped
+before it had even fetched the code. Each distribution's package installs are now tried three times, a minute apart
+(reading the package lists again first). A wrong package name still fails the job, on the third try. No test changed.
+
 **Tests changed, and why**
 - `tools/test-window.sh` draws the new window's views (selected, muted, system, advanced, solo, menu, add, new app,
   notice, tuned, inputs, apps, rename, on air, the four first-run steps and the dialogs) at the full size, compact and as

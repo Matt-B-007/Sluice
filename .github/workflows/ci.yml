@@ -106,14 +106,30 @@ jobs:
     steps:
       - name: What the job itself needs (git, for the checkout)
         run: |
+          # (0.16.0-beta.1) a distribution's servers can time out for a minute (openSUSE's did, every repository at once):
+          # each install is tried three times, a minute apart, reading the package lists again first. A wrong package
+          # name still fails, on the third try.
+          again() {
+            local try
+            for try in 1 2 3; do
+              "$@" && return 0
+              [ "$try" = 3 ] && return 1
+              echo "::warning::try $try of 3 failed (the package servers may be down for a moment); again in 60 seconds"
+              sleep 60
+              case "$1" in
+                zypper) zypper --non-interactive refresh || true ;;
+                apt-get) apt-get update || true ;;
+              esac
+            done
+          }
           . /etc/os-release
           case "$ID" in
-            debian) apt-get update && apt-get install -y --no-install-recommends git ca-certificates ;;
-            fedora) dnf install -y git-core ;;
-            arch) pacman -Syu --noconfirm --needed git ;;
+            debian) again apt-get update && again apt-get install -y --no-install-recommends git ca-certificates ;;
+            fedora) again dnf install -y git-core ;;
+            arch) again pacman -Syu --noconfirm --needed git ;;
             # (Tumbleweed's image has busybox's cut-down gawk, which Qt's development files cannot use: the real one
             # replaces it, as a desktop install has. 0.15.0-beta.27)
-            opensuse*) zypper --non-interactive install git-core && zypper --non-interactive install --force-resolution gawk ;;
+            opensuse*) again zypper --non-interactive install git-core && again zypper --non-interactive install --force-resolution gawk ;;
           esac
       - uses: actions/checkout@v5
       - name: Sluice knows which distribution this is
@@ -127,6 +143,22 @@ jobs:
       - name: Install what Sluice's installer asks for, and what the checks use
         timeout-minutes: 15
         run: |
+          # (0.16.0-beta.1) a distribution's servers can time out for a minute (openSUSE's did, every repository at once):
+          # each install is tried three times, a minute apart, reading the package lists again first. A wrong package
+          # name still fails, on the third try.
+          again() {
+            local try
+            for try in 1 2 3; do
+              "$@" && return 0
+              [ "$try" = 3 ] && return 1
+              echo "::warning::try $try of 3 failed (the package servers may be down for a moment); again in 60 seconds"
+              sleep 60
+              case "$1" in
+                zypper) zypper --non-interactive refresh || true ;;
+                apt-get) apt-get update || true ;;
+              esac
+            done
+          }
           # Sluice's own list: if a name in it is wrong here, the package manager stops and this step fails.
           sluice="$(sh bin/sluice-distro packages pipewire pulse session pactl qtquick xcb gl clang pwdev qtdev)"
           echo "Sluice's packages: $sluice"
@@ -139,10 +171,10 @@ jobs:
           esac
           read -ra pkgs <<< "$sluice $extra"   # (one package per word)
           case "${{ matrix.family }}" in
-            debian) apt-get install -y --no-install-recommends "${pkgs[@]}" ;;
-            fedora) dnf install -y "${pkgs[@]}" ;;
-            arch) pacman -S --noconfirm --needed "${pkgs[@]}" ;;
-            suse) zypper --non-interactive install "${pkgs[@]}" ;;
+            debian) again apt-get install -y --no-install-recommends "${pkgs[@]}" ;;
+            fedora) again dnf install -y "${pkgs[@]}" ;;
+            arch) again pacman -S --noconfirm --needed "${pkgs[@]}" ;;
+            suse) again zypper --non-interactive install "${pkgs[@]}" ;;
           esac
       - name: Install the pinned Rust toolchain with rustfmt and clippy (rust/sluice_dsp/rust-toolchain.toml)
         run: |
