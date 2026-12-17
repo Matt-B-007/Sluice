@@ -51,7 +51,10 @@ Sluice now finds its data folder by its `fonts` folder (it looked for `look`), a
 
 **GitHub's checks:** openSUSE's package servers timed out on every repository at once, so the openSUSE job stopped
 before it had even fetched the code. Each distribution's package installs are now tried three times, a minute apart
-(reading the package lists again first). A wrong package name still fails the job, on the third try. No test changed.
+(reading the package lists again first). A wrong package name still fails the job, on the third try. openSUSE's main
+server (download.opensuse.org) then stayed out of reach from GitHub for all three tries, so on openSUSE each new try
+uses the other of its two servers: the main one, or its copy on a CDN (cdn.opensuse.org, the same signed repositories).
+The openSUSE job also turns off the non-oss and H.264 codec repositories, which nothing in it uses. No test changed.
 
 **Tests changed, and why**
 - `tools/test-window.sh` draws the new window's views (selected, muted, system, advanced, solo, menu, add, new app,

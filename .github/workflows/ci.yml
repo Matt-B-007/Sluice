@@ -106,9 +106,20 @@ jobs:
     steps:
       - name: What the job itself needs (git, for the checkout)
         run: |
-          # (0.16.0-beta.1) a distribution's servers can time out for a minute (openSUSE's did, every repository at once):
-          # each install is tried three times, a minute apart, reading the package lists again first. A wrong package
-          # name still fails, on the third try.
+          # (0.16.0-beta.1) a distribution's servers can time out (openSUSE's did, every repository at once): each install
+          # is tried three times, a minute apart, reading the package lists again first. A wrong package name still
+          # fails, on the third try. openSUSE's main server stayed out of reach from GitHub for all three, so there each
+          # new try goes to the other of its two servers: download.opensuse.org, or its copy on a CDN, cdn.opensuse.org
+          # (the same repositories, signed with the same key, reached another way).
+          other_suse_server() {
+            local repos=(/etc/zypp/repos.d/*.repo)
+            if grep -q "download.opensuse.org" "${repos[@]}"; then
+              sed -i -E "s#https?://download.opensuse.org#https://cdn.opensuse.org#" "${repos[@]}"
+            else
+              sed -i -E "s#https?://cdn.opensuse.org#http://download.opensuse.org#" "${repos[@]}"
+            fi
+            echo "openSUSE's packages now come from: $(grep -ho "https\?://[a-z.]*opensuse.org" "${repos[@]}" | sort -u | tr '\n' ' ')"
+          }
           again() {
             local try
             for try in 1 2 3; do
@@ -117,7 +128,7 @@ jobs:
               echo "::warning::try $try of 3 failed (the package servers may be down for a moment); again in 60 seconds"
               sleep 60
               case "$1" in
-                zypper) zypper --non-interactive refresh || true ;;
+                zypper) other_suse_server; zypper --non-interactive refresh || true ;;
                 apt-get) apt-get update || true ;;
               esac
             done
@@ -129,7 +140,11 @@ jobs:
             arch) again pacman -Syu --noconfirm --needed git ;;
             # (Tumbleweed's image has busybox's cut-down gawk, which Qt's development files cannot use: the real one
             # replaces it, as a desktop install has. 0.15.0-beta.27)
-            opensuse*) again zypper --non-interactive install git-core && again zypper --non-interactive install --force-resolution gawk ;;
+            # (the non-oss and H.264 codec repositories: nothing here comes from them, and each is one more server that
+            # can time out. 0.16.0-beta.1)
+            opensuse*)
+              zypper --non-interactive modifyrepo --disable repo-non-oss repo-openh264 || true
+              again zypper --non-interactive install git-core && again zypper --non-interactive install --force-resolution gawk ;;
           esac
       - uses: actions/checkout@v5
       - name: Sluice knows which distribution this is
@@ -143,9 +158,20 @@ jobs:
       - name: Install what Sluice's installer asks for, and what the checks use
         timeout-minutes: 15
         run: |
-          # (0.16.0-beta.1) a distribution's servers can time out for a minute (openSUSE's did, every repository at once):
-          # each install is tried three times, a minute apart, reading the package lists again first. A wrong package
-          # name still fails, on the third try.
+          # (0.16.0-beta.1) a distribution's servers can time out (openSUSE's did, every repository at once): each install
+          # is tried three times, a minute apart, reading the package lists again first. A wrong package name still
+          # fails, on the third try. openSUSE's main server stayed out of reach from GitHub for all three, so there each
+          # new try goes to the other of its two servers: download.opensuse.org, or its copy on a CDN, cdn.opensuse.org
+          # (the same repositories, signed with the same key, reached another way).
+          other_suse_server() {
+            local repos=(/etc/zypp/repos.d/*.repo)
+            if grep -q "download.opensuse.org" "${repos[@]}"; then
+              sed -i -E "s#https?://download.opensuse.org#https://cdn.opensuse.org#" "${repos[@]}"
+            else
+              sed -i -E "s#https?://cdn.opensuse.org#http://download.opensuse.org#" "${repos[@]}"
+            fi
+            echo "openSUSE's packages now come from: $(grep -ho "https\?://[a-z.]*opensuse.org" "${repos[@]}" | sort -u | tr '\n' ' ')"
+          }
           again() {
             local try
             for try in 1 2 3; do
@@ -154,7 +180,7 @@ jobs:
               echo "::warning::try $try of 3 failed (the package servers may be down for a moment); again in 60 seconds"
               sleep 60
               case "$1" in
-                zypper) zypper --non-interactive refresh || true ;;
+                zypper) other_suse_server; zypper --non-interactive refresh || true ;;
                 apt-get) apt-get update || true ;;
               esac
             done
