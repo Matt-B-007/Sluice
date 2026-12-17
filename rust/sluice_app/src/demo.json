@@ -6,7 +6,6 @@
   "firstrun"
  ],
  "app_names": {},
- "obs_connect": true,
  "obs_sources_seen": [],
  "buffer_frames": 512,
  "close_action": "quit",
@@ -36,7 +35,6 @@
  "glass": 0.0,
  "wallpaper": "vivid",
  "wallpaper_picture": "",
- "desktop_widgets": [],
  "hidden_widgets": [],
  "channels": [
   {

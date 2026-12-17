@@ -66,12 +66,12 @@ SluiceDialog {
         refresh()
     }
     TextEdit { id: clip; visible: false }
-    Controls.Menu {
+    SluiceMenu {
         id: pickMenu
         property string app: ""
         Repeater {
             model: root.channels.filter(function(c) { return c.id !== "desktop" })
-            Controls.MenuItem {
+            SluiceMenuItem {
                 required property var modelData
                 text: "Put on " + modelData.label
                 onTriggered: { root.mixer.edit("assign_app", JSON.stringify([pickMenu.app, modelData.id])); root.said = "Done."; root.refresh() }

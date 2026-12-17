@@ -47,7 +47,7 @@ fn tail(path: &std::path::Path, lines: usize) -> String {
 }
 
 /// The whole report, cleaned.
-/// The report. `window` is what only the window knows (its graphics, desktop widgets, controllers), as sections put in before
+/// The report. `window` is what only the window knows (its graphics), as sections put in before
 /// the log; the command line gives none.
 pub fn build(
     settings: &Value,
@@ -342,13 +342,10 @@ fn look_text(s: &Value) -> String {
             .to_string()
     };
     format!(
-        "smoothness {}, readouts {} ({}), reduce effects {}, text size {}, levels shown as {}, accent {}",
-        or("smoothness", "smooth"),
-        or("readout_mode", "auto"),
-        or("readout_all", "A"),
+        "look {}, reduce effects {}, text size {}, accent {}",
+        or("look", "clean"),
         s["reduce_effects"].as_bool().unwrap_or(false),
         or("text_size", "normal"),
-        or("level_units", "both"),
         or("accent", "plasma")
     )
 }
@@ -397,10 +394,57 @@ fn usage() -> String {
     let uptime = std::fs::read_to_string("/proc/uptime").unwrap_or_default();
     // SAFETY: sysconf only reads a value
     let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as f64;
-    usage_text(&status, &stat, &uptime, hz)
+    // (0.15.0-beta.29) an update restarts the window in the same process, so the process's own start and processor time
+    // counted the session before it too: the window notes where its session began, and the numbers start there
+    let since = std::fs::read_to_string(crate::log::state_dir().join("session-start"))
+        .ok()
+        .and_then(|t| session_mark(&t, &pid));
+    usage_text(&status, &stat, &uptime, hz, since)
 }
 
-fn usage_text(status: &str, stat: &str, uptime: &str, hz: f64) -> String {
+/// The mark the window leaves when its session starts: "<pid> <seconds since boot> <processor ticks so far>".
+fn session_mark(text: &str, pid: &str) -> Option<(f64, f64)> {
+    let mut it = text.split_whitespace();
+    if it.next()? != pid {
+        return None; // (a mark from another run)
+    }
+    Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?))
+}
+
+/// Notes where this window's session begins (see usage): at start, and again after an update restarts it.
+pub fn mark_session_start() {
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    let after: Vec<&str> = stat
+        .rsplit_once(')')
+        .map(|(_, r)| r.split_whitespace().collect())
+        .unwrap_or_default();
+    let ticks: f64 = [11, 12]
+        .iter()
+        .filter_map(|i| after.get(*i).and_then(|v| v.parse::<f64>().ok()))
+        .sum();
+    let up = std::fs::read_to_string("/proc/uptime")
+        .ok()
+        .and_then(|u| {
+            u.split_whitespace()
+                .next()
+                .and_then(|v| v.parse::<f64>().ok())
+        })
+        .unwrap_or(0.0);
+    let dir = crate::log::state_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(
+        dir.join("session-start"),
+        format!("{} {up:.2} {ticks}\n", std::process::id()),
+    );
+}
+
+fn usage_text(
+    status: &str,
+    stat: &str,
+    uptime: &str,
+    hz: f64,
+    since: Option<(f64, f64)>,
+) -> String {
     let field = |k: &str| {
         status
             .lines()
@@ -426,8 +470,9 @@ fn usage_text(status: &str, stat: &str, uptime: &str, hz: f64) -> String {
         .and_then(|v| v.parse().ok())
         .unwrap_or(0.0);
     // utime, stime and starttime are fields 14, 15 and 22 of /proc/<pid>/stat: 11, 12 and 19 after the name
-    let busy = (num(11) + num(12)) / hz;
-    let alive = up - num(19) / hz;
+    let (start_up, start_ticks) = since.unwrap_or((num(19) / hz, 0.0));
+    let busy = (num(11) + num(12) - start_ticks).max(0.0) / hz;
+    let alive = up - start_up;
     let cpu = if alive > 0.0 {
         100.0 * busy / alive
     } else {
@@ -945,8 +990,8 @@ mod tests {
     fn the_report_is_cleaned_of_your_name_and_home() {
         let settings: Value = serde_json::from_str(include_str!("demo.json")).unwrap();
         let window = [(
-            "Controllers".to_string(),
-            "none plugged in; 0 control(s) assigned".to_string(),
+            "Window and graphics".to_string(),
+            "OpenGL, scale 1".to_string(),
         )];
         let report = build(&settings, &Live::default(), "6.4.2", None, &window);
         let home = std::env::var("HOME").unwrap_or_default();
@@ -959,10 +1004,11 @@ mod tests {
         // devices and effects' values
         assert!(report.contains("== Warnings\nnone"), "{report}");
         assert!(
-            report.contains("== Controllers\nnone plugged in"),
+            report.contains("== Window and graphics\nOpenGL, scale 1"),
             "{report}"
         );
-        assert!(report.contains("smoothness smooth"), "{report}");
+        // (0.15.0-beta.29: smoothness, readouts and level units went from the window, so from this line)
+        assert!(report.contains("reduce effects false"), "{report}");
         assert!(report.contains("plugins taken off: none"), "{report}");
         assert!(report.contains("apps: spotify, vlc"), "{report}");
         assert!(
@@ -1049,12 +1095,44 @@ mod tests {
             })
             .collect();
         stat.extend(rest.iter().map(String::as_str));
-        let text = usage_text(status, &stat.join(" "), "210.00 400.00", 100.0);
+        let text = usage_text(status, &stat.join(" "), "210.00 400.00", 100.0, None);
         // busy 4 s over the 200 s it has run: 2%
         assert_eq!(
             text,
             "memory 108 MB (49 MB its own, the most 128 MB), processor 2.0% on average since it started, 12 threads\nrunning for 3 min"
         );
+    }
+
+    #[test]
+    fn after_an_update_the_session_starts_at_the_restart() {
+        // the process started 10 s after boot, but the window restarted (an update) at 150 s with 3 s of processor used
+        let status =
+            "VmHWM:\t  131072 kB\nVmRSS:\t  110592 kB\nRssAnon:\t   50176 kB\nThreads:\t12\n";
+        let mut stat = vec!["4242", "(sluice-window)", "S"];
+        let rest: Vec<String> = (4..=52)
+            .map(|i| match i {
+                14 => "400".to_string(),
+                15 => "100".to_string(),
+                22 => "1000".to_string(),
+                _ => "0".to_string(),
+            })
+            .collect();
+        stat.extend(rest.iter().map(String::as_str));
+        assert_eq!(
+            session_mark("4242 150.00 300\n", "4242"),
+            Some((150.0, 300.0))
+        );
+        assert_eq!(session_mark("99 150.00 300\n", "4242"), None);
+        let text = usage_text(
+            status,
+            &stat.join(" "),
+            "210.00 400.00",
+            100.0,
+            Some((150.0, 300.0)),
+        );
+        // busy 2 s over the 60 s since the restart: 3.3%, running for 1 min
+        assert!(text.contains("processor 3.3% on average"), "{text}");
+        assert!(text.ends_with("running for 1 min"), "{text}");
     }
 
     #[test]

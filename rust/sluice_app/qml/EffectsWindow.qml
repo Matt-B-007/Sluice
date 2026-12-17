@@ -28,6 +28,8 @@ ApplicationWindow {
     palette.placeholderText: Theme.dim
     property var mixer: null
     property var channel: null      // the channel's settings (kept up to date by the window)
+    // a microphone channel: one with an input of its own, or the Mic channel (0.15.0-beta.29)
+    readonly property bool isMic: channel !== null && channel !== undefined && (channel.id === "mic" || (channel.devices || []).length > 0)
     property var activity: ({})     // per effect: dB it takes off now
     title: channel ? "Effects: " + channel.label + " · Sluice" : "Effects · Sluice"
     width: 720; height: 640
@@ -54,7 +56,7 @@ ApplicationWindow {
         limiter: [["threshold_db", "Ceiling", -20, 0, -2, "dB"], ["release_ms", "Release", 10, 500, 60, "ms"]]
     })
     readonly property var hints: ({
-        gain: "Turns the channel up or down before everything else.",
+        gain: "Turns the sound up or down at its place in the chain: before the effects under it, after the ones above.",
         highpass: "Removes rumble below the Cutoff: desk knocks, traffic, an air conditioner's hum.",
         echo_reducer: "Made for a microphone. Lowers the tail of your room's echo while you talk.",
         noise_reducer: "Made for a microphone. Standard lowers steady noise; AI also follows noise that changes (48 kHz).",
@@ -73,7 +75,12 @@ ApplicationWindow {
     onChannelChanged: {
         var ids = channel ? (channel.effects || []).map(function(e) { return e.id }) : []
         if (ids.length !== effectIds.length || ids.some(function(x, i) { return x !== effectIds[i] })) effectIds = ids
+        // another channel: its first effect opens (0.15.0-beta.29: "the first row" was by place, so moving an effect up
+        // opened it and folded the one that was open)
+        var id = channel ? channel.id : ""
+        if (id !== openFor) { openFor = id; var o = {}; if (ids.length) o[ids[0]] = true; openRows = o }
     }
+    property string openFor: ""
     function effectById(id) { return (channel ? (channel.effects || []) : []).find(function(e) { return e.id === id }) || ({ params: {} }) }
     function edit(op, args) { if (mixer) return mixer.edit(op, JSON.stringify(args)); return "" }
     function value(e, spec) { return e.params && e.params[spec[0]] !== undefined ? e.params[spec[0]] : spec[4] }
@@ -92,7 +99,7 @@ ApplicationWindow {
     function measure(kind, channel) { measureDialog.begin(kind, channel) }
     // which rows are open, by effect id (the first is open when the window opens)
     property var openRows: ({})
-    function isOpen(id, i) { return openRows[id] === undefined ? i === 0 : openRows[id] }
+    function isOpen(id, i) { return !!openRows[id] }
     function setOpen(id, i) { var o = JSON.parse(JSON.stringify(openRows)); o[id] = !isOpen(id, i); openRows = o }
     // a short line of what an effect is set to, for its folded row
     function summary(e) {
@@ -115,15 +122,22 @@ ApplicationWindow {
             Layout.fillWidth: true
             Text { text: root.channel ? Theme.cased(root.channel.label + " effects") : ""; color: Theme.text; font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily; font.pixelSize: Theme.px(18); font.weight: Font.DemiBold; Layout.fillWidth: true }
             HudButton {
+                visible: root.isMic && (root.channel.effects || []).length > 0
+                text: "Tune my mic…"
+                tone: Theme.listen
+                onClicked: measureDialog.tune(root.channel)
+            }
+            HudButton {
+                visible: root.isMic
                 text: "Voice chain"
                 onClicked: if (root.channel) root.edit("apply_voice_chain", [root.channel.id])
                 Accessible.description: "Put in the recommended chain for a voice"
             }
-            Menu {
+            SluiceMenu {
                 id: addMenu
                 Repeater {
                     model: root.kinds
-                    MenuItem {
+                    SluiceMenuItem {
                         required property var modelData
                         text: modelData[1]
                         onTriggered: if (root.channel) root.edit("add_effect", [root.channel.id, modelData[0]])
@@ -131,10 +145,12 @@ ApplicationWindow {
                 }
             }
         }
-        // Room, Voice style and your presets (0.15.0-beta.21, as the Python window had: presets.rs has the values). The
-        // button that matches the effects now is lit; once a value is moved, none is ("changed"), and a choice puts them back.
+        // The voice preset (0.15.0-beta.29): Voice style, Room and your presets in one place, and only for a microphone
+        // (they showed on every channel, and applied a voice's EQ to a game). presets.rs has the values. The button that
+        // matches the effects now is lit; once a value is moved, none is ("changed"), and a choice puts them back.
+        Text { visible: root.isMic && (root.channel.effects || []).length > 0; text: Theme.cased("Voice preset"); color: Theme.text; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(12); font.weight: Font.DemiBold }
         Repeater {
-            model: root.channel && (root.channel.effects || []).length > 0 ? [["room", "Room", "rooms"], ["style", "Voice style", "styles"]] : []
+            model: root.isMic && (root.channel.effects || []).length > 0 ? [["style", "Style", "styles"], ["room", "Room", "rooms"]] : []
             RowLayout {
                 id: choiceRow
                 required property var modelData
@@ -171,7 +187,9 @@ ApplicationWindow {
             SluiceCombo {
                 id: mine
                 width: 190
-                model: ["My presets…"].concat(root.ps.mine || [])
+                // (0.15.0-beta.29: with none saved it was a list of one line that did nothing)
+                enabled: (root.ps.mine || []).length > 0
+                model: (root.ps.mine || []).length ? ["My presets…"].concat(root.ps.mine) : ["No presets of yours yet"]
                 onActivated: function(i) {
                     if (i > 0) { root.mixer.apply_preset(root.channel.id, "mine", model[i]); root.psTick++ }
                     currentIndex = 0
@@ -180,7 +198,8 @@ ApplicationWindow {
             }
             HudButton { text: "Save as my preset…"; height: 32; onClicked: { presetName.text = ""; saveDialog.open() } }
             SluiceSwitch {
-                text: "Hear my original microphone"
+                visible: root.isMic
+                text: "Compare: hear my mic without effects"
                 checked: root.ps.preview === "original"
                 onToggled: { root.mixer.set_preview(root.channel.id, checked ? "original" : ""); root.psTick++ }
                 Accessible.description: "Turns the whole chain off for a moment so you can compare; it is not saved"
@@ -188,7 +207,7 @@ ApplicationWindow {
         }
         Text {
             visible: root.channel && (root.channel.effects || []).length === 0
-            text: "No effects yet. Add one, or put in the voice chain for a microphone."
+            text: root.isMic ? "No effects yet. Add one, or put in the voice chain." : "No effects yet. Add one with + Add effect."
             color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
         }
         ListView {
@@ -219,6 +238,15 @@ ApplicationWindow {
                 width: list.width - 12
                 height: card.height
                 z: grip.drag.active ? 10 : 0
+                // where a dragged effect will land (0.15.0-beta.29: nothing showed it): a line between two effects
+                readonly property int steps: grip.drag.active ? Math.max(-slot.index, Math.min(root.effectIds.length - 1 - slot.index, Math.round(card.y / (card.height + list.spacing)))) : 0
+                Rectangle {
+                    visible: grip.drag.active && slot.steps !== 0
+                    width: slot.width; height: 3; radius: 1.5
+                    color: Theme.accent
+                    y: slot.steps * (card.height + list.spacing) + (slot.steps > 0 ? card.height + list.spacing / 2 : -list.spacing / 2) - 1
+                    z: 11
+                }
                 Rectangle {
                     id: card
                     readonly property var fx: root.effectById(slot.modelData)
@@ -254,9 +282,7 @@ ApplicationWindow {
                                     drag.target: card; drag.axis: Drag.YAxis
                                     onPressed: list.dragging = true
                                     onReleased: {
-                                        var steps = Math.round(card.y / (card.height + list.spacing))
-                                        var last = root.effectIds.length - 1
-                                        steps = Math.max(-slot.index, Math.min(last - slot.index, steps))
+                                        var steps = slot.steps
                                         card.y = 0; list.dragging = false
                                         if (steps !== 0) root.moveBy(card.fx.id, steps)
                                     }
@@ -305,39 +331,21 @@ ApplicationWindow {
                                 text: "⋯"; width: 36
                                 onClicked: fxMenu.popup()
                                 Accessible.name: "More for " + card.fx.name
-                                Menu {
+                                SluiceMenu {
                                     id: fxMenu
-                                    MenuItem { text: "Move up"; enabled: slot.index > 0; onTriggered: root.edit("move_effect", [root.channel.id, card.fx.id, -1]) }
-                                    MenuItem { text: "Move down"; enabled: slot.index < root.effectIds.length - 1; onTriggered: root.edit("move_effect", [root.channel.id, card.fx.id, 1]) }
+                                    SluiceMenuItem { text: "Move up"; enabled: slot.index > 0; onTriggered: root.edit("move_effect", [root.channel.id, card.fx.id, -1]) }
+                                    SluiceMenuItem { text: "Move down"; enabled: slot.index < root.effectIds.length - 1; onTriggered: root.edit("move_effect", [root.channel.id, card.fx.id, 1]) }
                                     MenuSeparator {}
-                                    MenuItem { visible: card.fx.type === "noise_gate"; height: visible ? implicitHeight : 0; text: "Measure my room…"; onTriggered: measureDialog.begin("room", root.channel) }
-                                    MenuItem { visible: card.fx.type === "echo_reducer"; height: visible ? implicitHeight : 0; text: "Measure my room's echo…"; onTriggered: measureDialog.begin("echo", root.channel) }
-                                    MenuItem { visible: card.fx.type === "noise_gate" || card.fx.type === "compressor"; height: visible ? implicitHeight : 0; text: "Check my voice level…"; onTriggered: measureDialog.begin("voice", root.channel) }
-                                    MenuItem { text: "Remove " + card.fx.name; onTriggered: root.edit("remove_effect", [root.channel.id, card.fx.id]) }
+                                    SluiceMenuItem { text: "Remove " + card.fx.name; onTriggered: root.edit("remove_effect", [root.channel.id, card.fx.id]) }
                                 }
                             }
                         }
-                        // open: what it does, its measuring buttons and its settings
+                        // open: what it does and its settings (measuring is Tune my mic, at the top: 0.15.0-beta.29)
                         Column {
                             visible: card.opened
                             x: 26; width: parent.width - 26
                             spacing: 8
                             Text { width: parent.width; wrapMode: Text.WordWrap; text: root.hints[card.fx.type] || ""; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
-                            Flow {
-                                width: parent.width
-                                spacing: 8
-                                visible: ["noise_gate", "echo_reducer", "noise_reducer", "compressor"].indexOf(card.fx.type) >= 0
-                                HudButton { visible: card.fx.type === "noise_gate"; text: "Measure my room…"; tone: Theme.listen; onClicked: measureDialog.begin("room", root.channel) }
-                                HudButton { visible: card.fx.type === "echo_reducer"; text: "Measure my room's echo…"; tone: Theme.listen; onClicked: measureDialog.begin("echo", root.channel) }
-                                // Compare: both reducers off for a moment and back, to hear what they do (not saved)
-                                SluiceCheck {
-                                    visible: card.fx.type === "echo_reducer" || card.fx.type === "noise_reducer"
-                                    text: "Compare (both reducers off)"
-                                    checked: root.ps.preview === "compare"
-                                    onToggled: { root.mixer.set_preview(root.channel.id, checked ? "compare" : ""); root.psTick++ }
-                                }
-                                HudButton { visible: card.fx.type === "noise_gate" || card.fx.type === "compressor"; text: "Check my voice level…"; onClicked: measureDialog.begin("voice", root.channel) }
-                            }
                             Repeater {
                                 model: card.opened ? (root.specs[card.fx.type] || []) : []
                                 RowLayout {

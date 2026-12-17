@@ -24,7 +24,6 @@ ApplicationWindow {
     property var mixer: null
     property var settings: ({})
     property var update: ({})
-    property bool widgetsShown: true
     signal action(string what)
     title: "Sluice Settings"
     width: 940; height: 680   // (0.15.0-beta.24: room for the three looks' pictures side by side)
@@ -40,7 +39,7 @@ ApplicationWindow {
         SettingsPlain {
             id: page
             anchors.fill: parent
-            mixer: root.mixer; settings: root.settings; update: root.update; widgetsShown: root.widgetsShown
+            mixer: root.mixer; settings: root.settings; update: root.update
             onAction: function(what) { root.action(what) }
         }
     }

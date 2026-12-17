@@ -40,7 +40,7 @@ fake_tree() {
     local dir="$1"
     mkdir -p "$dir"
     tar -C "$ROOT" --exclude=./.git --exclude='./rust/*/target' --exclude=./dist --exclude=__pycache__ -cf - \
-        install.sh uninstall.sh get.sh pyproject.toml LICENSE README.md sluice bin tools rust/sluice_app/rust-toolchain.toml \
+        install.sh uninstall.sh get.sh LICENSE README.md sluice bin tools rust/sluice_app/rust-toolchain.toml \
         | tar -C "$dir" -xf -
     cp "$(cli_program)" "$dir/bin/sluice-cli"
     if [ -x "$(window_program)" ]; then

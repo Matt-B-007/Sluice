@@ -26,19 +26,17 @@ const QML: &[&str] = &[
     "qml/OnAirPanel.qml",
     "qml/Tour.qml",
     "qml/WhatsNew.qml",
-    "qml/DesktopWidget.qml",
     "qml/ReportDialog.qml",
-    "qml/ControllersDialog.qml",
     "qml/TextDialog.qml",
     "qml/UninstallDialog.qml",
     "qml/MeasureDialog.qml",
     "qml/AppSetupDialog.qml",
-    "qml/Readout.qml",
-    "qml/ReadoutGallery.qml",
     "qml/HelpPanel.qml",
     "qml/SluiceSwitch.qml",
     "qml/SluiceCheck.qml",
     "qml/SluiceCombo.qml",
+    "qml/SluiceMenu.qml",
+    "qml/SluiceMenuItem.qml",
 ];
 
 fn sluice_version() -> String {

@@ -11,6 +11,9 @@ use cxx_qt_lib::QString;
 use serde_json::Value;
 
 const DEMO: &str = include_str!("demo.json");
+/// What a fresh Sluice starts with, and what "Reset all settings" goes back to (0.15.0-beta.29: both used the demo's
+/// settings, so a new install was stuck in the demo and a reset brought the demo's Elgato mic and apps).
+pub(crate) const FRESH: &str = include_str!("fresh.json");
 
 #[derive(Default, Debug)]
 struct Start {
@@ -86,8 +89,6 @@ static HOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(
 static HELD_CHANGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// The connection to OBS (none in the demo, or when switched off).
 static OBS: std::sync::Mutex<Option<crate::obs::Obs>> = std::sync::Mutex::new(None);
-/// MIDI controllers (read in poll_control, with the socket's requests).
-static MIDI: std::sync::Mutex<Option<crate::midi::Hub>> = std::sync::Mutex::new(None);
 /// The control socket (sluice ctl, Stream Deck buttons), opened with the window.
 static LISTENER: std::sync::Mutex<Option<sluice_dsp::service::control::Listener>> =
     std::sync::Mutex::new(None);
@@ -100,20 +101,10 @@ fn engine_settings(data: &Value) -> crate::engine::Settings {
 }
 
 extern "C" {
-    fn sluice_layer_attach(name: *const std::os::raw::c_char, x: i32, y: i32) -> i32;
-    fn sluice_layer_place(name: *const std::os::raw::c_char, x: i32, y: i32) -> i32;
-    fn sluice_layer_status() -> *const std::os::raw::c_char;
     fn sluice_frost_picture(
         source: *const std::os::raw::c_char,
         radius: i32,
     ) -> *const std::os::raw::c_char;
-}
-
-/// Whether desktop widgets use KDE's layer-shell, for the bug report.
-pub fn layer_status() -> String {
-    unsafe { std::ffi::CStr::from_ptr(sluice_layer_status()) }
-        .to_string_lossy()
-        .into_owned()
 }
 
 /// Channels heard for a moment without their effects (0.15.0-beta.21; never saved): "original" (Hear my original
@@ -164,17 +155,21 @@ pub fn configure_from_args(args: &[String]) {
         std::env::set_var("SLUICE_DEBUG_ROUTING", "1");
     }
     if args.iter().any(|a| a == "--reset") && !start.demo {
-        // fresh settings: the old file is kept beside, as config.json.bak
+        // fresh settings: the old file is kept with the backups (0.15.0-beta.29: it was config.json.bak, beside them)
         let path = config_path();
-        if path.is_file() {
-            let backup = path.with_extension("json.bak");
-            match std::fs::rename(&path, &backup) {
+        let now = sluice_dsp::service::settings::now_seconds();
+        match sluice_dsp::service::settings::backup_as(&path, "reset", now) {
+            Ok(Some(kept)) => match std::fs::remove_file(&path) {
                 Ok(()) => crate::note!(
-                    "sluice: --reset: your settings were moved to {}",
-                    backup.display()
+                    "sluice: --reset: your settings are kept as {}",
+                    kept.display()
                 ),
-                Err(e) => crate::note!("sluice: --reset: could not move your settings aside ({e})"),
-            }
+                Err(e) => crate::note!("sluice: --reset: could not start fresh ({e})"),
+            },
+            Ok(None) => {}
+            Err(e) => crate::note!(
+                "sluice: --reset: could not keep your settings aside, so they stay ({e})"
+            ),
         }
     }
     let mut it = args.iter();
@@ -238,6 +233,10 @@ pub fn read_settings_file(path: &std::path::Path, version: Option<i64>) -> Resul
     if !data.is_object() || !channels_ok || !version_ok {
         return Err("That file does not look like Sluice settings, so nothing was changed.".into());
     }
+    let mut data = data;
+    for what in sluice_dsp::service::settings::check(&mut data) {
+        crate::note!("sluice: settings in {}: {what}", path.display());
+    }
     Ok(data)
 }
 
@@ -277,28 +276,10 @@ pub fn setting_allowed(key: &str, value: &Value) -> bool {
         "accent" => value
             .as_str()
             .is_some_and(|v| ["plasma", "arc", "nebula", "toxic", "solar", "chrome"].contains(&v)),
-        "plugins_noticed" => value.as_array().is_some_and(|a| {
-            a.len() <= 100 && a.iter().all(|v| v.as_str().is_some_and(|t| t.len() <= 200))
-        }),
-        "tray_style" => value
-            .as_str()
-            .is_some_and(|v| ["colour", "light", "dark"].contains(&v)),
-        "readout_mode" => value
-            .as_str()
-            .is_some_and(|v| ["all", "each", "auto"].contains(&v)),
-        "readout_all" => value.as_str().is_some_and(readout_letter),
-        "readout_each" => value.as_object().is_some_and(|m| {
-            m.len() <= 64 && m.values().all(|v| v.as_str().is_some_and(readout_letter))
-        }),
-        "level_units" => value
-            .as_str()
-            .is_some_and(|v| ["both", "percent", "db"].contains(&v)),
-        "smoothness" => value
-            .as_str()
-            .is_some_and(|v| ["light", "smooth", "max"].contains(&v)),
+        // (0: automatic, PipeWire's own: 0.15.0-beta.29)
         "buffer_frames" => value
             .as_u64()
-            .is_some_and(|v| crate::engine::BUFFER_CHOICES.contains(&(v as u32))),
+            .is_some_and(|v| v == 0 || crate::engine::BUFFER_CHOICES.contains(&(v as u32))),
         "skipped_version" => value.as_str().is_some_and(|v| v.len() <= 40),
         "mic_auto_skip" => value.as_array().is_some_and(|a| {
             a.len() <= 50
@@ -309,9 +290,37 @@ pub fn setting_allowed(key: &str, value: &Value) -> bool {
     }
 }
 
-/// One of the sixteen dial readout styles, A to P.
-fn readout_letter(v: &str) -> bool {
-    v.len() == 1 && ("A"..="P").contains(&v)
+/// What went wrong with an update, in a sentence (0.15.0-beta.29: the network library's own message was shown, a long line
+/// with a web address that did not wrap). The whole error is in the log.
+pub(crate) fn friendly_update_error(doing: &str, e: &str) -> String {
+    let low = e.to_lowercase();
+    let why = if [
+        "dns",
+        "resolve",
+        "connect",
+        "network is unreachable",
+        "no route",
+    ]
+    .iter()
+    .any(|w| low.contains(w))
+    {
+        "Sluice could not reach GitHub. Check that this computer is online, then try again."
+    } else if low.contains("timed out") || low.contains("timeout") {
+        "GitHub took too long to answer. Try again in a minute."
+    } else if low.contains("403") || low.contains("429") || low.contains("rate limit") {
+        "GitHub is not answering Sluice just now (too many checks from this network). Try again in an hour."
+    } else if low.contains("signature")
+        || low.contains("minisig")
+        || low.contains("checksum")
+        || low.contains("sha256")
+    {
+        "The download did not match its signature, so it was not put in. Nothing changed; try again later."
+    } else if low.contains("space") || low.contains("permission") || low.contains("read-only") {
+        "Sluice could not write the update to its folder (no room, or not allowed). Nothing changed."
+    } else {
+        "Something went wrong; the log has the details (Help › Report a problem includes it). Nothing changed."
+    };
+    format!("Could not {doing}. {why}")
 }
 
 /// The command-line program beside the window (bin/sluice-cli).
@@ -336,8 +345,8 @@ fn write_settings(path: &std::path::Path, data: &Value) -> std::io::Result<()> {
     }
     let tmp = path.with_extension("json.tmp");
     let text = serde_json::to_string_pretty(data).map_err(std::io::Error::other)?;
-    // the file being replaced is kept as one of the last few versions (every 15 minutes at most), for Settings › Your
-    // settings › Restore; a backup that cannot be made never stops the save
+    // the file being replaced is kept as one of the last few versions (every 15 minutes at most), for Settings › Backup
+    // and reset › Go back to earlier settings; a backup that cannot be made never stops the save
     let now = sluice_dsp::service::settings::now_seconds();
     if let Err(e) = sluice_dsp::service::settings::make_backup(
         path,
@@ -456,7 +465,7 @@ pub mod qobject {
         /// "Refresh devices and apps": the devices and apps looked at again, the links made again.
         #[qinvokable]
         fn refresh_audio(self: &Mixer);
-        /// "Reset all settings to the defaults": yours are kept as config.before-reset.json; returns what happened.
+        /// "Reset all settings to the defaults": yours are kept with the backups; returns what happened.
         #[qinvokable]
         fn reset_settings(self: Pin<&mut Mixer>) -> QString;
         /// A folder of yours as a file:// address: "settings" or "logs".
@@ -468,10 +477,10 @@ pub mod qobject {
         /// Help › Set up your apps: {"problems", "cards"} as JSON (appsetup.rs), from what plays and records now.
         #[qinvokable]
         fn app_setup(self: &Mixer) -> QString;
-        /// Settings › Your settings: writes them to a file you choose; returns what happened, in a sentence.
+        /// Settings › Backup and reset: writes them to a file you choose; returns what happened, in a sentence.
         #[qinvokable]
         fn export_settings(self: &Mixer, path: &QString) -> QString;
-        /// Reads a settings file and uses it at once (yours are kept as config.before-import.json); returns what happened.
+        /// Reads a settings file and uses it at once (yours are kept with the backups); returns what happened.
         #[qinvokable]
         fn import_settings(self: Pin<&mut Mixer>, path: &QString) -> QString;
         /// The earlier versions kept, newest first: [{"path", "label"}] as JSON.
@@ -511,22 +520,6 @@ pub mod qobject {
         /// Starts Sluice again (to put an update in) and quits this one.
         #[qinvokable]
         fn restart(self: &Mixer);
-        /// MIDI: {"inputs", "denied", "bindings", "learning", "learned"} as JSON.
-        #[qinvokable]
-        fn midi_state(self: &Mixer) -> QString;
-        /// MIDI: report the next control moved, instead of acting on it.
-        #[qinvokable]
-        fn midi_learn(self: &Mixer);
-        /// MIDI: keep a binding (the learned control, what it does); "" removes the bindings of that control.
-        #[qinvokable]
-        fn midi_bind(
-            self: &Mixer,
-            source: &QString,
-            control: &QString,
-            action: &QString,
-            channel: &QString,
-            mix: &QString,
-        ) -> QString;
         /// OBS: {"status", "detail", "version", "streaming", "recording", "sources": [...]} as JSON ("" without it).
         #[qinvokable]
         fn obs_state(self: &Mixer) -> QString;
@@ -551,13 +544,6 @@ pub mod qobject {
         /// Hear a channel without its effects ("original") or without its reducers ("compare"), or as set (""). Never saved.
         #[qinvokable]
         fn set_preview(self: Pin<&mut Mixer>, channel: &QString, what: &QString);
-        /// Make a not-yet-shown desktop widget window (by its objectName) a KDE layer-shell widget at (x, y); false: it stays
-        /// an ordinary window (0.15.0-beta.21).
-        #[qinvokable]
-        fn layer_attach(self: &Mixer, name: &QString, x: i32, y: i32) -> bool;
-        /// Move a layer-shell widget to (x, y).
-        #[qinvokable]
-        fn layer_place(self: &Mixer, name: &QString, x: i32, y: i32) -> bool;
         /// An OBS source's fader, in dB (0.15.0-beta.21).
         #[qinvokable]
         fn obs_set_volume(self: &Mixer, source: &QString, db: f64);
@@ -624,7 +610,7 @@ impl cxx_qt::Initialize for qobject::Mixer {
         WINDOW_UP.store(true, std::sync::atomic::Ordering::Relaxed);
         let start = start();
         let mut problem = String::new();
-        let data = if start.demo {
+        let mut data = if start.demo {
             serde_json::from_str(DEMO).unwrap_or(Value::Null)
         } else {
             match std::fs::read_to_string(config_path()) {
@@ -632,10 +618,18 @@ impl cxx_qt::Initialize for qobject::Mixer {
                     problem = format!("Your settings could not be read ({e}); the demo mixer is shown and nothing is saved.");
                     Value::Null
                 }),
-                Err(_) => serde_json::from_str(DEMO).unwrap_or(Value::Null),
+                Err(_) => serde_json::from_str(FRESH).unwrap_or(Value::Null),
             }
         };
-        let demo = start.demo || !problem.is_empty() || !config_path().is_file();
+        // (0.15.0-beta.29) a value that is wrong goes back to its default, and the log says which
+        if problem.is_empty() {
+            for what in sluice_dsp::service::settings::check(&mut data) {
+                crate::note!("sluice: settings: {what}");
+            }
+        }
+        // no settings file yet: a fresh start, saved right away (it was the demo, where nothing is saved)
+        let first_run = !start.demo && problem.is_empty() && !config_path().is_file();
+        let demo = start.demo || !problem.is_empty();
         if !demo {
             let _ = sluice_dsp::service::settings::backup_before(
                 &config_path(),
@@ -680,14 +674,9 @@ impl cxx_qt::Initialize for qobject::Mixer {
             },
             Err(e) => crate::note!("sluice: no control socket: {e}"),
         }
-        let wants_obs = self
-            .as_ref()
-            .rust()
-            .data
-            .get("obs_connect")
-            .and_then(Value::as_bool)
-            .unwrap_or(true);
-        if !demo && wants_obs {
+        // (0.15.0-beta.29) Sluice always connects to OBS by itself, from OBS's own settings; the hidden obs_connect off
+        // switch went (one way to reach OBS)
+        if !demo {
             if let Ok(mut o) = OBS.lock() {
                 *o = Some(crate::obs::Obs::start());
             }
@@ -701,7 +690,9 @@ impl cxx_qt::Initialize for qobject::Mixer {
                 *e = Some(crate::engine::EngineHandle::start(settings));
             }
         }
-        self.as_mut().publish(false);
+        // (a snapshot draws the window and quits: it never writes your settings)
+        self.as_mut()
+            .publish(first_run && start.snapshot.is_empty());
     }
 }
 
@@ -885,23 +876,16 @@ impl qobject::Mixer {
             "close_action",
             "auto_update",
             "check_daily",
-            "minimize_to_tray",
             "update_channel",
-            "level_units",
             "text_size",
             "reduce_effects",
-            "smoothness",
-            "readout_mode",
             "accent",
             "buffer_frames",
             "skipped_version",
             "obs_desktop_auto",
             "voice_mic_auto",
+            "duck_music",
             "mic_auto_skip",
-            "readout_all",
-            "readout_each",
-            "tray_style",
-            "plugins_noticed",
         ];
         let key = text(key);
         if !ALLOWED.contains(&key.as_str()) {
@@ -961,13 +945,6 @@ impl qobject::Mixer {
                         .unwrap_or_default();
                     edit::set_devices(data, &s(0), &list)
                 }
-                "close_all_widgets" => {
-                    let had = data["desktop_widgets"]
-                        .as_array()
-                        .is_some_and(|w| !w.is_empty());
-                    data["desktop_widgets"] = serde_json::json!([]);
-                    had
-                }
                 "assign_app" => {
                     edit::assign_app(data, &s(0), &s(1));
                     true
@@ -993,9 +970,6 @@ impl qobject::Mixer {
                     edit::mark_seen(data, &s(0));
                     true
                 }
-                "add_widget" => edit::add_widget(data, &s(0), &s(1), &s(2)),
-                "remove_widget" => edit::remove_widget(data, f(0) as usize),
-                "move_widget" => edit::move_widget(data, f(0) as usize, f(1), f(2)),
                 "set_notified_version" => {
                     data["notified_version"] = Value::from(s(0));
                     true
@@ -1043,7 +1017,8 @@ impl qobject::Mixer {
             });
             let state = match (found, &root) {
                 (Err(e), _) => {
-                    serde_json::json!({"state": "error", "message": format!("Could not check for updates: {e}")})
+                    crate::note!("sluice: could not check for updates: {e}");
+                    serde_json::json!({"state": "error", "message": friendly_update_error("check for updates", &e.to_string())})
                 }
                 (Ok(None), _) => {
                     serde_json::json!({"state": "none", "message": "Sluice is up to date.", "previous": previous})
@@ -1058,7 +1033,8 @@ impl qobject::Mixer {
                         Ok(v) => serde_json::json!({"state": "ready", "version": v,
                             "message": format!("Sluice {v} is downloaded and checked. It goes in when Sluice starts again."), "previous": previous}),
                         Err(e) => {
-                            serde_json::json!({"state": "error", "version": r.version, "message": e, "previous": previous})
+                            crate::note!("sluice: could not put the update in: {e}");
+                            serde_json::json!({"state": "error", "version": r.version, "message": friendly_update_error("download the update", &e.to_string()), "previous": previous})
                         }
                     }
                 }
@@ -1073,21 +1049,6 @@ impl qobject::Mixer {
 
     fn presets_file() -> PathBuf {
         config_path().with_file_name("presets.json")
-    }
-
-    pub fn layer_attach(&self, name: &QString, x: i32, y: i32) -> bool {
-        let name = std::ffi::CString::new(String::from(name)).unwrap_or_default();
-        let done = unsafe { sluice_layer_attach(name.as_ptr(), x, y) } == 1;
-        static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
-            crate::note!("sluice: desktop widgets: {}", layer_status());
-        }
-        done
-    }
-
-    pub fn layer_place(&self, name: &QString, x: i32, y: i32) -> bool {
-        let name = std::ffi::CString::new(String::from(name)).unwrap_or_default();
-        unsafe { sluice_layer_place(name.as_ptr(), x, y) == 1 }
     }
 
     pub fn set_hear_broadcast(&self, on: bool) {
@@ -1252,6 +1213,18 @@ mod tests {
     }
 
     #[test]
+    fn an_update_error_is_a_sentence_without_the_web_address() {
+        let e = "error sending request for url (https://api.github.com/repos/Matt-B-007/Sluice/releases): dns error";
+        let said = friendly_update_error("check for updates", e);
+        assert!(
+            said.starts_with("Could not check for updates. Sluice could not reach GitHub"),
+            "{said}"
+        );
+        assert!(!said.contains("https://"));
+        assert!(friendly_update_error("check for updates", "HTTP 403").contains("too many checks"));
+    }
+
+    #[test]
     fn settings_take_only_the_values_the_window_offers() {
         use serde_json::json;
         assert!(
@@ -1259,35 +1232,10 @@ mod tests {
                 && !setting_allowed("accent", &json!("blue"))
         );
         assert!(
-            setting_allowed("smoothness", &json!("max"))
-                && !setting_allowed("smoothness", &json!("ultra"))
-        );
-        assert!(
             setting_allowed("buffer_frames", &json!(2048))
+                && setting_allowed("buffer_frames", &json!(0))
                 && !setting_allowed("buffer_frames", &json!(100))
         );
-        assert!(
-            setting_allowed("plugins_noticed", &json!(["Mic: Thing"]))
-                && !setting_allowed("plugins_noticed", &json!("Thing"))
-        );
-        assert!(
-            setting_allowed("tray_style", &json!("dark"))
-                && !setting_allowed("tray_style", &json!("pink"))
-        );
-        assert!(
-            setting_allowed("readout_mode", &json!("each"))
-                && !setting_allowed("readout_mode", &json!("some"))
-        );
-        assert!(
-            setting_allowed("readout_all", &json!("P"))
-                && !setting_allowed("readout_all", &json!("Q"))
-        );
-        assert!(!setting_allowed("readout_all", &json!("AB")));
-        assert!(setting_allowed(
-            "readout_each",
-            &json!({"mic": "J", "game": "K"})
-        ));
-        assert!(!setting_allowed("readout_each", &json!({"mic": "Z"})));
         assert!(setting_allowed("skipped_version", &json!("0.15.0-beta.18")));
         assert!(!setting_allowed("skipped_version", &json!("x".repeat(41))));
     }
@@ -1298,6 +1246,13 @@ mod tests {
     fn whats_new_is_the_first_section_of_the_changelog() {
         let text = "# Changelog\n\n## 2.0\nNew.\n- a\n\n## 1.0\nOld.\n";
         assert_eq!(changelog_section(text), "## 2.0\nNew.\n- a");
+        // (0.15.0-beta.29) the parts for developers are left out, and what follows them for you is kept
+        let text =
+            "## 2.0\n**Fixes**\n- a\n\n**Tests** (none loosened)\n- t\n\n**New**\n- b\n\n## 1.0\n";
+        assert_eq!(
+            changelog_section(text),
+            "## 2.0\n**Fixes**\n- a\n\n**New**\n- b"
+        );
     }
 
     #[test]

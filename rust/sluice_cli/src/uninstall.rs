@@ -2,7 +2,7 @@
 //! `sluice --uninstall`: removes Sluice in steps you see first (uninstall.py in the Python window).
 //!
 //! * keep my settings (--keep-settings): the program and everything it left around go; your settings folder (channels,
-//!   effects, presets, controller bindings) and your logs stay, in case you install Sluice again;
+//!   effects, presets) and your logs stay, in case you install Sluice again;
 //! * otherwise everything that has to do with Sluice goes, then it checks and tells you that nothing is left.
 //!
 //! All of it is in your home folder or your runtime folder; nothing needs root. It removes a folder only when it really is
@@ -124,6 +124,21 @@ pub fn install_root() -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+/// Where install.sh puts the program (0.12.0 and later).
+pub fn installed_folder() -> PathBuf {
+    desktop::data_home().join("sluice/program")
+}
+
+/// The Sluice folder to remove (0.15.0-beta.29): the installed copy when there is one, wherever this program runs from
+/// (run from a download, it used to remove the download and leave the installed copy), else the folder it runs from.
+pub fn uninstall_root() -> Option<PathBuf> {
+    let installed = installed_folder();
+    if installed.join("install.sh").is_file() && installed.join("sluice/__init__.py").is_file() {
+        return Some(installed);
+    }
+    install_root()
+}
+
 /// Why the Sluice folder will not be removed, or "" when it is safe to.
 pub fn folder_problem(root: Option<&Path>, allow_git: bool) -> String {
     let Some(root) = root else {
@@ -138,6 +153,15 @@ pub fn folder_problem(root: Option<&Path>, allow_git: bool) -> String {
     }
     if root.join(".git").exists() && !allow_git {
         return "it is a git clone: it may hold changes you have not pushed, so it stays unless you say it may go".into();
+    }
+    // (0.15.0-beta.29) a download run from where it was unpacked is not the installed copy: it is yours, and stays
+    let installed = installed_folder();
+    let installed = installed.canonicalize().unwrap_or(installed);
+    if !root.join(".git").exists() && root != installed {
+        return format!(
+            "it is a download, not the installed copy ({}): delete it yourself if you no longer want it",
+            short(&installed)
+        );
     }
     if !["install.sh", "sluice/__init__.py"]
         .iter()
@@ -192,8 +216,8 @@ pub fn plan(
     for (path, what, kept) in [
         (
             settings_dir(),
-            "settings, presets and controller bindings",
-            "your settings, presets and controller bindings (you chose to keep them)",
+            "settings and presets",
+            "your settings and presets (you chose to keep them)",
         ),
         (
             state_dir(),
@@ -450,7 +474,7 @@ pub fn run(
     cleanup_devices: &dyn Fn() -> Result<String, String>,
     devices_after: &dyn Fn() -> Vec<String>,
 ) -> i32 {
-    let root = install_root();
+    let root = uninstall_root();
     let mut result = plan(
         opts.keep_settings,
         root.clone(),

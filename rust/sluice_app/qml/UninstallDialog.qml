@@ -2,7 +2,6 @@
 // Help › Uninstall Sluice (0.15.0-beta.17; ui_uninstall in the Python window): the list of what goes first, then Sluice
 // closes and the command-line program removes it (sluice --uninstall --yes), checking that nothing is left.
 import QtQuick
-import QtQuick.Controls as Controls
 import Sluice
 
 SluiceDialog {
@@ -13,6 +12,18 @@ SluiceDialog {
     dialogWidth: Math.min(760, parent ? parent.width - 80 : 760)
 
     function start() { refresh(); open() }
+    function listText(plan) {
+        var gone = [], kept = []
+        plan.split("\n").forEach(function(l) {
+            var m = /^\s+- (.*?)  \((.*)\)$/.exec(l)
+            if (m) { gone.push("- **" + m[2].charAt(0).toUpperCase() + m[2].slice(1) + "**: `" + m[1] + "`"); return }
+            var k = /^Left alone: (.*?): (.*)$/.exec(l)
+            if (k) kept.push("- `" + k[1] + "`: " + k[2])
+        })
+        // (no list at all: the command line could not make one, and what it said is shown as it is)
+        if (plan.indexOf("Sluice will remove:") < 0) return plan.trim() || "The list of what to remove could not be made."
+        return (gone.length ? gone.join("\n") : "Nothing of Sluice is installed here.") + (kept.length ? "\n\n**Left alone**\n\n" + kept.join("\n") : "")
+    }
     function refresh() {
         var args = ["--uninstall", "--dry-run"]
         if (keep.checked) args.push("--keep-settings")
@@ -29,17 +40,20 @@ SluiceDialog {
             font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
             text: "Sluice closes, then removes what is listed below and checks that nothing is left. System packages such as PipeWire and Qt stay."
         }
-        Controls.CheckBox {
+        SluiceCheck {
             id: keep
-            text: "Keep my settings, presets, controller bindings and logs"
+            text: "Keep my settings, presets and logs"
             onToggled: root.refresh()
         }
+        // what goes, one to a line: what it is, then where (0.15.0-beta.29: the command's text, broken in the middle of
+        // words at the dialog's edge)
         Text {
             width: root.availableWidth
-            text: root.plan.replace("(dry run) nothing was removed.", "")
-            wrapMode: Text.WrapAnywhere
+            textFormat: Text.MarkdownText
+            text: root.listText(root.plan)
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             color: Theme.text2
-            font.family: Theme.monoFamily
+            font.family: Theme.textFamily
             font.pixelSize: Theme.px(12)
         }
     }

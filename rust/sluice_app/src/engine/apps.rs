@@ -83,6 +83,25 @@ impl Recording {
 
 /// The apps recording now, from a picture of the graph: each "Stream/Input/Audio" node that is not Sluice's, with the
 /// device whose sound reaches it (for a recording of an output, that output).
+/// A stream named after the library playing it, not the program (Discord's voice is "WEBRTC VoiceEngine", Chromium-based
+/// apps say "Chromium"): the window shows the program's own name instead (0.15.0-beta.29).
+pub(crate) fn generic_stream_name(name: &str) -> bool {
+    let n = name.to_lowercase();
+    [
+        "webrtc",
+        "voiceengine",
+        "chromium",
+        "audiostream",
+        "audio stream",
+        "alsa plug-in",
+        "playback",
+        "sdl application",
+        "openal",
+    ]
+    .iter()
+    .any(|g| n.contains(g))
+}
+
 pub fn recordings(snap: &Value) -> Vec<Recording> {
     let nodes = snap["nodes"].as_array().cloned().unwrap_or_default();
     let name_of: HashMap<u64, String> = nodes
@@ -463,19 +482,26 @@ impl Engine {
                         .iter()
                         .find_map(|k| c[*k].as_str().and_then(|v| v.parse::<u32>().ok()))
                 });
-            if let Some(steam) = pid.and_then(crate::catalog::steam_id_of_process) {
-                aliases.insert(steam);
+            let steam = pid.and_then(crate::catalog::steam_id_of_process);
+            if let Some(steam) = &steam {
+                aliases.insert(steam.clone());
             }
             aliases.remove("");
             aliases.insert(key.clone()); // (backend.Stream.names: the key and every other name)
-            let shown = if !app.is_empty() {
+                                         // (0.15.0-beta.29) what the window lists as playing: a Steam game by its Steam id, so it is the same entry as
+                                         // the installed game (it was listed twice, once by Proton's program name, and said to play on Desktop), and a
+                                         // program whose stream has a library's name (Discord's "WEBRTC VoiceEngine") by its own name
+            let shown_key = steam.clone().unwrap_or_else(|| key.clone());
+            let shown = if !app.is_empty() && !generic_stream_name(&app) {
                 app
             } else if !binary.is_empty() {
                 binary
+            } else if !app.is_empty() {
+                app
             } else {
                 name
             };
-            streams.push(json!({"index": index, "key": key, "name": shown, "age_ms": n["seen_ms_ago"].as_u64(),
+            streams.push(json!({"index": index, "key": key, "shown_key": shown_key, "name": shown, "age_ms": n["seen_ms_ago"].as_u64(),
                 "sink": sinks.get(&index).cloned().unwrap_or_default(), "names": aliases}));
         }
         if let Ok(mut l) = self.live.lock() {
@@ -483,7 +509,7 @@ impl Engine {
                 .iter()
                 .filter_map(|s| {
                     Some((
-                        s["key"].as_str()?.to_string(),
+                        s["shown_key"].as_str()?.to_string(),
                         s["name"].as_str()?.to_string(),
                     ))
                 })
@@ -930,5 +956,13 @@ mod move_check_tests {
             vec![(701, 501), (701, 502)]
         );
         assert_eq!(pair_ports(&[], &ins), vec![]);
+    }
+
+    #[test]
+    fn a_library_name_is_not_shown_as_the_program() {
+        assert!(super::generic_stream_name("WEBRTC VoiceEngine"));
+        assert!(super::generic_stream_name("Chromium"));
+        assert!(!super::generic_stream_name("Spotify"));
+        assert!(!super::generic_stream_name("Firefox"));
     }
 }

@@ -57,8 +57,10 @@ Item {
                     fill.addColorStop(0, Qt.rgba(ac.r, ac.g, ac.b, 0.34)); fill.addColorStop(1, Qt.rgba(ac.r, ac.g, ac.b, 0.14))
                     g.fillStyle = fill; g.fill(); g.strokeStyle = Theme.accent; g.lineWidth = 1; g.stroke()
                 } else if (Theme.clean && plain) {
-                    fill.addColorStop(0, Theme.frosted ? "rgba(255,255,255,0.55)" : "#f4f5f8")
-                    fill.addColorStop(1, Theme.frosted ? "rgba(255,255,255,0.3)" : "#d9dbe2")
+                    // (Glass: nearly solid, so the chosen one stands out over any picture; 0.15.0-beta.29, it was half see-through
+                    // and the dark words on it were hard to read)
+                    fill.addColorStop(0, Theme.frosted ? "rgba(255,255,255,0.94)" : "#f4f5f8")
+                    fill.addColorStop(1, Theme.frosted ? "rgba(255,255,255,0.80)" : "#d9dbe2")
                 } else {
                     fill.addColorStop(0, Qt.lighter(root.tone, 1.12)); fill.addColorStop(1, Qt.darker(root.tone, 1.15))
                 }

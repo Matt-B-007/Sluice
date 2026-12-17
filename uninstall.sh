@@ -5,7 +5,7 @@
 # `sluice` command is gone. Only your own folders are touched; nothing needs root.
 #
 #   ./uninstall.sh                  show the list, ask, remove
-#   ./uninstall.sh --keep-settings  keep your settings, presets and controller bindings
+#   ./uninstall.sh --keep-settings  keep your settings, presets and logs
 #   ./uninstall.sh --dry-run        only show the list
 #   ./uninstall.sh --yes            do not ask
 set -u

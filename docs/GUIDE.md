@@ -11,15 +11,14 @@ The [README](../README.md) has what Sluice is, how to install it and the first r
 - [Testing it safely](#testing-it-safely)
 - [Undoing everything](#undoing-everything)
 - [Settings and Help](#settings-and-help)
-- [Desktop widgets](#desktop-widgets)
 - [Appearance](#appearance)
 - [Crackles (Audio health)](#crackles-audio-health)
 - [OBS levels](#obs-levels)
-- [Check my voice level](#check-my-voice-level)
+- [Tune my mic](#tune-my-mic)
 - [Version and updates](#version-and-updates)
 - [Logs and bug reports](#logs-and-bug-reports)
 - [Privacy](#privacy)
-- [Controllers (Stream Deck, MIDI)](#controllers-stream-deck-midi)
+- [Controllers (Stream Deck)](#controllers-stream-deck)
 - [Effects](#effects)
 - [Recording one channel on its own](#recording-one-channel-on-its-own)
 - [Dials and meters](#dials-and-meters)
@@ -33,8 +32,8 @@ The [README](../README.md) has what Sluice is, how to install it and the first r
 
 The Mic channel starts on **System default**, so it follows whichever microphone your system uses: plug in a headset
 that becomes the default and Sluice switches to it within a couple of seconds. Every connected microphone is also
-listed in a channel's *Inputs…*, and a microphone plugged in while Sluice runs appears there within a couple of
-seconds (*Help (?) › Look at devices and apps again* checks at once). A microphone is only listed if the sound system exposes it as an input: if a USB device shows up as speakers
+listed in a channel's *What plays here…*, and a microphone plugged in while Sluice runs appears there within a couple
+of seconds. A microphone is only listed if the sound system exposes it as an input: if a USB device shows up as speakers
 only, `sluice --diagnose` says which sound-card profile to switch (`pactl set-card-profile ...`).
 
 ## What the devices are called
@@ -104,10 +103,10 @@ OBS plays into is in Broadcast, the card says so, with a button that mutes it th
 
 ## Starting Sluice from the desktop
 
-`install.sh` adds Sluice to the applications menu (since 0.12.0; `--no-desktop` skips it). To add it later, use
-*Settings › Desktop › Applications menu* or run `sluice --install-desktop`. It writes a
-launcher and an icon into your own folders (`~/.local/share/applications` and `~/.local/share/icons`), and nothing needs
-root. Then search for **Sluice** in your launcher. `sluice --uninstall-desktop` removes both again.
+`install.sh` adds Sluice to the applications menu (since 0.12.0; `--no-desktop` skips it). To add it later, or repair
+it, run `sluice --install-desktop`. It writes a launcher and an icon into your own folders
+(`~/.local/share/applications` and `~/.local/share/icons`), and nothing needs root. Then search for **Sluice** in your
+launcher. Uninstalling Sluice takes both away again.
 
 **If clicking it does nothing:** the menu entry has no terminal, so any error would vanish. Sluice's launcher keeps
 them in `~/.local/state/sluice/launcher.log`; read the last lines (`tail -20 ~/.local/state/sluice/launcher.log`). The most
@@ -139,12 +138,14 @@ working and the tray icon brings the window back) or **Quit Sluice** (the virtua
 are the defaults again). Starting Sluice a second time also brings the window back, and Ctrl+Q always quits. If your
 desktop has no system tray (some GNOME setups need an extension for it), closing quits, so the window can never get lost.
 
-**When I minimize the window:** **Keep it in the taskbar** (the default, as in any app) or **Hide it in the tray**.
+Minimizing the window keeps it in the taskbar, as in any app (0.15.0-beta.29: the choice to hide it in the tray went;
+closing the window does that).
 
 **The tray icon:** a click shows or hides the window, a middle-click mutes or unmutes your microphone, and its menu has the
 **On Air panel** and Quit. It closes its ring in green while you talk, turns red while your microphone is muted and grey
-while the audio is not running; a dot shows crackles (amber, red while it breaks up) or an update (blue). *Settings ›
-Desktop › Tray icon* draws it in colour, in white (for a dark panel) or dark (for a light panel), to match the other icons.
+while the audio is not running; a dot shows crackles (amber, red while it breaks up). It follows your desktop's theme,
+as the other icons on the panel do: white on a dark theme, dark on a light one. (An update shows in the window's top
+bar, not on the icon.) While the window is hidden, the tray also says when you talk with your microphone muted.
 
 The **On Air panel** (your microphone, Broadcast, and what OBS records) also opens from the **On Air** button in the top bar
 and Ctrl+Shift+O. From anywhere, even inside a game, give a key to the commands `sluice --on-air` and `sluice --mute-mic`
@@ -176,8 +177,8 @@ The choice is a file in `~/.config/autostart/`, which any desktop's start-up set
 Sluice does not edit your PipeWire or WirePlumber configuration files. While it runs it makes **Sluice: Desktop** and
 **Sluice: Mic** the default output and microphone, sets PipeWire's buffer to your choice and switches off WirePlumber's memory
 of where each app played; all three are put back when it quits (and after a crash, the next time it starts or quits).
-Its only files are its settings (`~/.config/sluice/config.json` and the backups beside it, plus `controls.json`,
-`presets.json` and a small `last_version` note there), its logs, `~/.local/state/sluice/pipewire-defaults.json` (what to
+Its only files are its settings (`~/.config/sluice/config.json` and the backups beside it, plus `presets.json` and a
+small `last_version` note there), its logs, `~/.local/state/sluice/pipewire-defaults.json` (what to
 put back), a lock file, and, only if you ask for them, the applications-menu launcher and the start-at-login entry. Its
 devices belong to its connection to PipeWire, so they go when Sluice stops, even if it crashes.
 
@@ -187,7 +188,7 @@ A careful first run:
 2. Turn your system volume down (about 30%) and use headphones, not speakers, so a mistake cannot become
    loud feedback. Note your defaults if you like: `pactl get-default-sink` and `pactl get-default-source`.
 3. Start `sluice` and change nothing. Your audio should sound as before, now through Sluice: Desktop.
-4. Put **one** app on a channel. Confirm it moves, then remove it (*⋯ › Apps… › Remove*) and confirm it goes back to
+4. Put **one** app on a channel. Confirm it moves, then remove it (*⋯ › What plays here… › Remove*) and confirm it goes back to
    Desktop.
 5. Only then try the microphone and OBS.
 
@@ -205,42 +206,21 @@ To watch what it is doing while you test: `tail -f ~/.local/state/sluice/sluice.
 
 ## Settings and Help
 
-**Settings** and **?** (Help) sit at the top left, **Set up apps** and **On Air** at the top right; an update button appears at the top when there is one. Every popup has a ✕ at the top and **Done** at the bottom. Everything works
+**Settings** and **?** (Help) sit at the top left, **Set up apps** and **On Air** at the top right; an update button appears at the top when there is one. Every popup has a ✕ at the top, and at the bottom **Done** where you change something or **Close** where you only read. Everything works
 from the keyboard (Tab to move, Enter or Space to use, Escape to close).
 
 | Where | What is in it |
 |---|---|
-| **Settings** (Ctrl+,) | A search box, then *Look* (Console, Clean or Glass with a picture of each, the frost for Glass, the background, the accent colour and dial readouts for Console, how levels are shown, smoothness, text size, reduce effects), *Sound* (the delay, voice apps and OBS, setting up your apps), *Desktop* (starting at log-in, closing and minimizing the window, the tray icon, the applications menu, the window's size), *Widgets and controllers*, *Updates* (checking, putting updates in by themselves, the channel, skipping a version, going back) and *Backup and reset* (export, import, earlier settings, the folders, resetting, uninstalling) |
-| **? (Help)** | Only help: *Get going* (the tour, keyboard shortcuts, what's new), *Something wrong?* (Check my setup, I heard a glitch, look at devices and apps again, report a problem) and *Sluice* (about, the project page, the Discord) |
+| **Settings** (Ctrl+,) | A search box, then *Look* (Console, Clean or Glass with a picture of each, the frost for Glass, the background, the accent colour for Console, text size, reduce effects), *Sound* (the delay, voice apps, lowering music while you talk, OBS, setting up your apps), *Desktop* (starting at log-in, closing the window), *Updates* (one choice: only when you check, tell you, or put them in by themselves; the channel, skipping a version, going back) and *Backup and reset* (export, import, earlier settings, the folders, resetting, uninstalling) |
+| **? (Help)** | Only help: *Get going* (the tour, keyboard shortcuts, what's new), *Something wrong?* (Check my setup, I heard a glitch, report a problem) and *Sluice* (about, the project page, the Discord) |
 | **Set up apps** (top bar) | Your apps on the left, each with a tick or what needs doing, and one app's page on the right: its checks first, the steps folded away unless something is missing. The number on the button counts the apps that need a look |
-| **On Air** (top bar, Ctrl+Shift+O) | What is live, Hear my stream (Ctrl+H), Mute mic, Mute broadcast, and OBS's sound sources |
+| **On Air** (top bar, Ctrl+Shift+O) | What is live (and whether OBS records Broadcast), Hear my stream (Ctrl+H), Mute mic, and OBS's sound sources |
 
-The delay (PipeWire's buffer) is in **Audio health** in the main window (see *Crackles*).
+The delay (PipeWire's buffer) is in **Audio health** in the main window (see *Crackles*) and in *Settings › Sound*.
 
 Keys anywhere in the window: Mute my mic (Ctrl+M), Hear my stream (Ctrl+H), On Air panel (Ctrl+Shift+O), I heard a glitch
 (Ctrl+Shift+G), Settings (Ctrl+,), full screen (F11), the keyboard shortcuts (F1), Quit (Ctrl+Q). Settings are saved
 automatically a few seconds after every change and when you quit (see *Saving*).
-
-## Desktop widgets
-
-A channel's **⋯** menu (*Put Listen on the desktop*, *Put Broadcast on the desktop*) and the button beside the microphone put small
-windows on your desktop, so the big window can stay closed: a microphone mute button, or one channel's dial for a mix.
-*Settings › Widgets and controllers › Desktop widgets* hides and shows them all, or closes them.
-Drag a widget by its edge to move it; drag or scroll a slider to change a level; right-click for its menu. Widgets snap to the screen's
-edges and to each other, and remember where they were on each screen. They follow the window's look, with an outline in your
-accent colour.
-
-**KDE Plasma on Wayland.** Wayland does not let an ordinary window place itself, and "keep on top" is only a request there. Sluice uses
-KDE's own layer-shell (the way Plasma's panels and widgets are made) when the `layer-shell-qt` package is installed, which it usually is
-with Plasma 6: then widgets go where you drop them, stay on top and never take the keyboard from your game. Without it they are ordinary
-windows. *Help (?) › Report a problem* says which of the two your widgets use, and why. On X11 desktops widgets place themselves and stay
-on top.
-
-**Moving widgets.** Drag a widget by any part that is not a slider or a button (the pointer shows an open hand). It snaps to the screen's
-edges and to other widgets when you let go.
-
-**Taskbar and tray.** With *Settings › Desktop › When I minimize the window: Hide it in the tray*, minimizing Sluice hides it in
-the tray; closing the window keeps it running there unless you chose *Quit Sluice*. Desktop widgets stay out of the taskbar and Alt-Tab.
 
 ## Appearance
 
@@ -254,15 +234,15 @@ Sluice has two looks. *Settings › Look* has their choices (only those for the 
   file is not changed).
 - **Accent colour** (Console): Plasma (violet, the default), Arc (cyan), Nebula (pink), Toxic (lime), Solar (yellow) or Chrome (silver).
   The colours that mean something never change: Listen blue, Broadcast orange, muted red, live green.
-- **Dial readouts** (Console): the small live display under the number in every dial, sixteen styles from pulse bars to a turning atom. One
-  on every channel, each channel its own, or *By each channel's kind* (a heartbeat for voices, warp rings for games, a spectrum for music).
-  A channel with no sound holds its readout still after a few seconds, until the sound comes back.
-- **Reduce effects**: no glow, grid, scan lines or turning rings, and the readouts hold still.
-- **Smoothness**: how often the meters move. *Light* (15 times a second) uses the least processor time, about two thirds
-  of *Smooth* (30, the starting choice); *Max* (45) about a quarter more.
+- **Text size**: Normal, Large or Larger.
+- **Reduce effects**: no glow, grid, scan lines or turning rings, and the meters move 15 times a second instead of 30
+  (the least processor time).
+
+(0.15.0-beta.29: the dial readouts, *Smoothness* and *Show levels as* went. A dial shows its level in percent, with dB
+under it.)
 
 The dials: drag up or down (Shift: finer), or select one and use the mouse
-wheel or the arrow keys; Home or a double-click puts it back to 0 dB; Enter or a right-click lets you type a level. The window is
+wheel or the arrow keys (1% a step; Shift: 0.1 dB); Home or a double-click puts it back to 0 dB; Enter or a right-click lets you type a level. The window is
 at least 1000 × 640 pixels.
 
 The skins (Calm, Tile), the layouts (Columns, Rows, the compact list) and the themes of 0.13 were replaced by these in 0.14.0.
@@ -275,8 +255,8 @@ ten minutes with a mark where it crackled. A crackle (a dropout, an "xrun") is a
 sounds like a click or a gap; any program can cause one, not only Sluice, and the line under the strip says how many came
 while Sluice itself ran late.
 
-**Delay** (click it) sets PipeWire's buffer while Sluice runs, for every program: 5, 11, 21 or 43 ms (256 to 2048 frames;
-11 ms is the usual). A larger one is lighter on the computer and stops crackles, with a little more delay; it changes at
+**Delay** (click it) sets PipeWire's buffer while Sluice runs, for every program: **Auto** (PipeWire decides, the
+starting choice), or 5, 11, 21 or 43 ms (256 to 2048 frames; 11 ms is the usual). A larger one is lighter on the computer and stops crackles, with a little more delay; it changes at
 once, and yours goes back when Sluice quits. After crackles, a **Fix** button offers the next size up. To see who is
 responsible, run `pw-top` in a terminal while it happens. *Help (?) › I heard a glitch* (Ctrl+Shift+G) puts a mark in the
 log, and the bug report includes the crackles, the buffer and a `pw-top` snapshot.
@@ -286,12 +266,14 @@ log, and the bug report includes the crackles, the buffer and a `pw-top` snapsho
 Leave the OBS faders for Sluice's devices at 0 dB and do the mixing in Sluice. Changing a fader in OBS lowers what is recorded without
 lowering what you hear, and it is easy to forget it is there.
 
-## Check my voice level
+## Tune my mic
 
-On the Noise Gate and
-Compressor pages, **Check my voice level...** listens while you talk normally for a few seconds and
-tells you whether to raise or lower the microphone, keeping peaks under -3 dB. It can apply the change with the channel's
-Gain effect. Each effect's card shows how many dB it is taking off right now.
+**Tune my mic…**, at the top of the microphone's Effects window, listens in up to three steps, one after another: your
+room's noise (stay quiet: it sets the Noise Gate, and the Noise Reducer starts from that noise), your room's echo (clap once:
+it sets the Echo Reducer) and your voice (talk normally for a few seconds: it tells you whether to raise or lower the
+microphone, keeping peaks under -3 dB, and can make the change with the channel's Gain effect). A step whose effect is not
+on the channel is left out; each can be used or skipped. Each effect's card shows how many dB it is taking off right now.
+(0.15.0-beta.29: these were three buttons on the effects' own cards.)
 
 ## Version and updates
 
@@ -301,12 +283,13 @@ on your channel and tells you whether yours is current. If a newer one exists it
 changes** (its release notes) with an **Update now** button and a button to open the download page. Nothing is sent
 except that request. For a different release feed, set `SLUICE_UPDATE_URL`.
 
-**Update now** downloads the release zip and its `.sha256` file from github.com over https and stops unless they match,
+**Update now** downloads the release zip, its checksums and their signature from github.com over https, and stops unless
+the signature is good (minisign, against both of Sluice's public keys) and the zip matches its checksum. It
 unpacks it into a `.update` folder inside the Sluice folder, starts the new code once to see that it loads, and then
 asks you to restart. *Later* installs it the next time you close Sluice; Sluice never swaps its own files while it runs.
 The old files are kept in `.previous`, and **Settings › Updates › Go back to …** (or `sluice --rollback`) restores
-them. Your settings are not touched. The checksum catches a damaged or cut-off download; it cannot catch a release that was
-tampered with on GitHub itself. A copy that is a git checkout (update it with `git pull`) or sits in a folder Sluice
+them. Your settings are not touched. The checksum catches a damaged or cut-off download, and the signature a release
+that was changed after it was signed. A copy that is a git checkout (update it with `git pull`) or sits in a folder Sluice
 cannot write to is never changed by the updater, and versions before 0.9.1 cannot update themselves: install 0.9.1 from the
 zip once.
 
@@ -315,9 +298,10 @@ default) gets only tested releases. **Beta** also gets test versions (pre-releas
 released. Switching from Beta back to Stable while running a test version asks whether to **go to the latest stable now**
 (an older version number, but tested) or **stay until stable is newer**, when the normal update simply carries on.
 
-**Settings › Updates › Put updates in by themselves** is off by default. When it is on, Sluice asks GitHub
-20 seconds after it starts and then every hour, and downloads and checks a newer version in the background; it is installed when you close
-Sluice, never while you are in a call or a game.
+**Settings › Updates › Updates** is one choice (0.15.0-beta.29: it was two switches): **Only when I check**, **Tell me
+when there is one** (Sluice asks GitHub once a day, a moment after it starts, and an update button appears in the top
+bar) or **Put them in by themselves** (also downloads and checks it in the background; it is installed when you close
+Sluice, never while you are in a call or a game).
 
 **After an update**, Sluice shows what is new in the version you now have, once (a brand-new install is not shown it, and
 a start minimized at login waits until you open the window). **Help (?) › What's new** shows it again. The
@@ -344,7 +328,7 @@ devices and apps by name and each effect's values; the look's settings that chan
 mixes and where they go; every app playing, where Sluice asked it to go and where it really plays; how soon after appearing the last apps were
 moved to their channels; OBS; Sluice's devices and
 links; how the window draws (the graphics system, which graphics card draws and its driver, the screen's scale, the window's size,
-your graphics cards and their drivers); desktop widgets and controllers; and the end of the log. A part with nothing in it says *none*. Your home folder,
+your graphics cards and their drivers); and the end of the log. A part with nothing in it says *none*. Your home folder,
 user name and computer name are taken out, but it contains device names and app names, so look it over before sharing.
 Please also say what you did, what you expected, and what happened (silence, crackling, the wrong output...).
 **Settings › Backup and reset › Logs folder** opens the folder.
@@ -373,10 +357,9 @@ Device names, app names and plugin paths stay in, so look a report over before s
 format version, upgraded on load, with rolling backups and every write made to a temporary file first), logs and crash notes
 in `~/.local/state/sluice/`, and the installed program in `~/.local/share/sluice/program/` (the House Standard allows
 `~/.local/share/<app>`). Outside those, Sluice writes only the applications-menu entry and the `sluice` command in
-`~/.local/bin/`, the start-at-login entry if you ask for it, a KWin window rule if desktop widgets need one to stay on top,
-and bug reports where you save them.
+`~/.local/bin/`, the start-at-login entry if you ask for it, and bug reports where you save them.
 
-## Controllers (Stream Deck, MIDI)
+## Controllers (Stream Deck)
 
 Everything on the mixer can be driven from outside while Sluice is running.
 
@@ -405,17 +388,9 @@ dial or touch strip on newer models can repeat a command depends on that program
 with 0 on success, 1 if Sluice refused it (the reason is printed), and 2 if Sluice is not running. It talks to a private
 socket in `$XDG_RUNTIME_DIR` that only your user can open, and it needs no extra packages.
 
-**MIDI faders, knobs and pads.** Open **Settings › Widgets and controllers › Controllers**, choose what the control
-should do, press **Learn**, and then move the fader, turn the knob or press the button on your device. Fader/knob
-bindings use an audio taper (top = 0 dB). Endless encoders send "turn" steps, with a configurable dB per click.
-Buttons toggle a mute when pressed. Bindings are saved in `~/.config/sluice/controls.json`.
-Sluice reads the raw MIDI device files (`/dev/snd/midi*`), so it needs no extra packages, but your user must be
-allowed to read them (the `audio` group). It only listens: nothing is ever sent to the device, so lights and motor
-faders are not updated yet, and a controller's own settings cannot be changed by sluice.
-
-Not covered: the GoXLR (on Linux it is run by the separate *goxlr-utility*, not by MIDI) and Rode interfaces. Any
-Rode or other device that shows up as a USB MIDI device should work through MIDI learn, but that has not been tried.
-**None of the controller support has been tried with real hardware yet**, only with simulated input.
+**MIDI controllers** were supported until 0.15.0-beta.28. They went in 0.15.0-beta.29, to keep Sluice simple; they may
+come back later in a better way. A `controls.json` an older Sluice saved is left alone. To drive Sluice from a MIDI
+device now, map its controls to `sluice ctl` commands in a MIDI-to-command program.
 
 ## Effects
 
@@ -432,7 +407,7 @@ moving the others. The usual order for a voice, which the voice chain uses:
 3. **Echo Reducer** (room echo time 0.6 s, reduction up to 9 dB): lowers the tail of the room's echo, the part that
    keeps going after a word ends, while you talk. It judges how fast your room's echo fades from the setting *Room echo
    time* (about 0.3 s for a carpeted room, 0.6 to 1 s for bare walls); set it to your room. It cannot remove the echo
-   that arrives in the first moments of a word. **Measure my room's echo...** (on this page): clap once, sharply, close
+   that arrives in the first moments of a word. *Tune my mic*'s echo step: clap once, sharply, close
    to the microphone, and stay quiet for 4 seconds; Sluice reads how fast the clap's echo dies away and offers a value.
    On simulated rooms it was within about 15% of the true value in a quiet room (usually within 5%); in a loud room it
    says the clap was not clear instead of guessing (the clap has to stand at least 35 dB above the room's noise).
@@ -462,7 +437,7 @@ The gate, the compressor and the limiter run in Sluice's audio engine (Rust), as
 **These defaults are built for a noisy, echoing room** (an air conditioner or fan, a TV, road noise, bare walls), not a
 studio. They were compared against the older defaults on a simulated room (with a tuning tool of the Python versions): the
 old gate, at -45 dB, never closed in a room that noisy, while the new one quiets the noise between words
-by about 15 dB in a typical room and more with a quiet mic (but hardly at all in a very noisy room or with a hot mic: see *Measure my room* below). Two honest limits:
+by about 15 dB in a typical room and more with a quiet mic (but hardly at all in a very noisy room or with a hot mic: see *Tune my mic* below). Two honest limits:
 
 - **Software cannot fully remove noise or echo that happens while you are talking.** The gate quiets the room
   *between* words. The Echo Reducer and Noise Reducer work while you talk, but only modestly: on simulated noisy,
@@ -472,7 +447,7 @@ by about 15 dB in a typical room and more with a quiet mic (but hardly at all in
   through. If your voice sounds thin or watery, lower their *Reduction*. Moving the mic closer to your mouth is still
   the best fix there is, and it works better than any setting.
 - **The gate threshold is the one setting that depends on your microphone.** How loud your room looks to the gate
-  depends on your mic's gain, so no fixed number suits everybody. That is what **Measure my room** is for (below). By hand:
+  depends on your mic's gain, so no fixed number suits everybody. That is what **Tune my mic** is for (below). By hand:
   if the room still comes through between words, raise the threshold (for example -26 dB); if the start or end of your
   words is cut off, lower it (for example -36 dB).
 
@@ -484,7 +459,8 @@ voice sounds in an echoing room, not measured. Every value can be changed, and e
 A new install puts this chain on the Mic channel. Settings
 you already have are kept when you update.
 
-**Room and Voice style.** The top of the Effects window has two rows of choices. *Room* is about the space around you and
+**The voice preset** (the microphone only: 0.15.0-beta.29, it showed on every channel). The top of the microphone's Effects
+window has one *Voice preset* with two rows of choices, *Style* and *Room*. *Room* is about the space around you and
 only sets the two reducers: **Quiet** (both off, no extra delay), **Normal** (the values above), **Noisy** (echo time
 0.8 s, 12 dB and 18 dB) and **Very noisy** (1.0 s, 15 dB and 22 dB, with some risk of a thin voice). *Voice style* is
 about how you want to sound and only sets the High-pass, EQ, Compressor and Limiter: **Natural** (the starting choice:
@@ -495,13 +471,13 @@ microphone. The choice that matches is lit; once you move any value, none is ("c
 Picking a choice adds any of its effects the channel does not have yet, in the usual order. The voice styles were tuned
 by ear and by listening tests on real speech, not measured, so judge them by ear.
 
-**My presets** keeps your own settings in `presets.json` beside your settings file; a personal preset also keeps the gate
-threshold and Gain. **Hear my original microphone** turns the whole chain off so you can compare with and without; on the
-reducers' cards, **Compare** switches both reducers off and on. Neither is saved, and both end when the Effects window
-closes. The two reducers are processed together in one pass when they are next to each other (they are), which gives the
+**My presets** (any channel) keeps your own settings in `presets.json` beside your settings file; a personal preset also
+keeps the gate threshold and Gain. **Compare: hear my mic without effects** (the microphone) turns the whole chain off so
+you can compare with and without; it is not saved, and it ends when the Effects window closes. (0.15.0-beta.29: the
+second Compare, on the reducers' cards, went.) The two reducers are processed together in one pass when they are next to each other (they are), which gives the
 16 ms of delay.
 
-**Measure my room.** (When you accept the result, the Noise Reducer on the same channel also starts from the noise it heard.) Select *Noise Gate* in the Effects window and press **Measure my room...**. Leave your usual
+**Tune my mic: the room.** (When you accept the result, the Noise Reducer on the same channel also starts from the noise it heard.) Press **Tune my mic…** in the microphone's Effects window. Leave your usual
 background noise on (the fan, the air conditioner, the TV), stay quiet for 5 seconds, and Sluice listens to the
 microphone, looks at how loud the room's noise gets, and offers a threshold just above it (4 dB over the loud end of the
 noise). In the six simulated rooms (measured with a tool of the Python versions) the threshold it set cut steady noise by
@@ -517,7 +493,7 @@ speech. You choose whether to use it, and double-clicking the slider puts the de
 
 It only listens to this channel's microphone, only while the window is open, and keeps nothing: the recording is thrown
 away as soon as the number is worked out. It measures the signal as it reaches the gate: it passes the recording through the built-in effects ahead of the gate
-that are switched on (normally Gain and High-pass), and not through VST3 plugins. It listens before the Echo Reducer and Noise Reducer, because they adapt during the first seconds, so the threshold is set above the raw noise and stays on the safe side.
+that are switched on (normally Gain and High-pass), and it listens before the Echo Reducer and Noise Reducer, because they adapt during the first seconds, so the threshold is set above the raw noise and stays on the safe side.
 Repeat it whenever the room or your microphone gain changes.
 
 **Typing values and resetting.** Every slider has a box beside it: click it, type a number (units are fine, `-20`,
@@ -539,7 +515,7 @@ running.
 
 A dial has more travel where you actually mix: 100% (0 dB) sits three quarters of the way round, and the top goes to +12 dB.
 Drag up or down (the drag stays on the dial even in a page that scrolls); one notch of the wheel or an arrow key moves the
-number you see by one, 1% or 1 dB as *Settings › Look › Show levels as* says (Shift: 0.1 dB); Home or a double-click
+number you see by one, 1% (Shift: 0.1 dB); Home or a double-click
 returns to 100%; Enter or a right-click lets you type a level. The ring around the dial shows the sound right now. While
 you drag or turn a dial, the sound follows at once and the change is saved when you let go (or stop turning the wheel).
 
@@ -550,10 +526,8 @@ hear after the effects, fills from the right. Between words the gate closes and 
 
 ## VST3 plugins
 
-Sluice no longer loads VST3 plugins (0.15.0-beta.13). Its own effects run in its audio engine without Python; a plugin
-needed Python for every block of sound, and one that crashed took your audio with it. A plugin that was on a channel is
-taken off, named once when Sluice starts, and its saved settings stay in Sluice's settings file (going back a version
-brings it back). To use plugins with Sluice, run them in a plugin host such as Carla and put that program on a channel.
+Sluice does not load VST3 plugins (since 0.15.0-beta.13); a plugin's saved settings stay in your settings file. To use
+plugins, run them in a plugin host such as Carla and put that program on a channel.
 
 ## How it works
 
@@ -594,8 +568,7 @@ Everything Sluice creates is named `sluice_*` or `sluice`. `sluice --cleanup` pu
 - **Chat is muted on Broadcast by default.** If a voice-chat app (Discord, etc.) plays into *Chat* and records from
   *Sluice: Broadcast*, un-muting Chat on Broadcast would send people their own voice back to them.
 - **Mute and push-to-talk.** *Mute my microphone* (button, Ctrl+M) works inside the Sluice window and the On Air panel. A key
-  that works while a game has focus must come from your desktop: bind `sluice ctl mic-mute toggle` (*Settings › Widgets and controllers › Controllers*
-  shows the command with a Copy button). Real
+  that works while a game has focus must come from your desktop: bind `sluice ctl mic-mute toggle` (see *Controllers*). Real
   push-to-talk (open only while a key is held) needs a desktop that can run a command on key press *and* on release:
   sway (`bindsym` and `bindsym --release`) and Hyprland (`bind` and `bindr`) can; KDE and GNOME shortcuts cannot. Bind
   the press to `sluice ctl mic-mute off` and the release to `sluice ctl mic-mute on`, and start Sluice muted with

@@ -99,7 +99,13 @@ pub struct Settings {
     pub obs_desktop_auto: bool,
     pub voice_mic_auto: bool,
     pub mic_auto_skip: Vec<String>,
+    /// Settings › Sound › Lower music while I talk (0.15.0-beta.29, off unless chosen): the music channels go down by
+    /// DUCK_DB while your microphone hears you, and back up a moment after you stop
+    pub duck_music: bool,
 }
+
+/// How far music goes down while you talk (0.15.0-beta.29).
+pub const DUCK_DB: f64 = -12.0;
 
 pub(super) fn strings(v: Option<&Value>) -> Vec<String> {
     v.and_then(Value::as_array)
@@ -149,10 +155,10 @@ impl Settings {
                                     .collect()
                             })
                             .unwrap_or_default(),
-                        separate: c
-                            .get("separate_output")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(false),
+                        // (0.15.0-beta.29) every channel but Desktop has its own device for OBS ("Sluice: Game for OBS"):
+                        // it was a choice per channel, and a channel without it could not be recorded on its own
+                        separate: c.get("id").and_then(Value::as_str) != Some("desktop")
+                            || c.get("separate_output").and_then(Value::as_bool) == Some(true),
                         effects: c
                             .get("effects")
                             .and_then(Value::as_array)
@@ -189,6 +195,7 @@ impl Settings {
             hear_broadcast: false,
             obs_desktop_auto: data.get("obs_desktop_auto").and_then(Value::as_bool) != Some(false),
             voice_mic_auto: data.get("voice_mic_auto").and_then(Value::as_bool) != Some(false),
+            duck_music: data.get("duck_music").and_then(Value::as_bool) == Some(true),
             mic_auto_skip: strings(data.get("mic_auto_skip"))
                 .into_iter()
                 .map(|s| s.to_lowercase())
@@ -208,6 +215,11 @@ impl Settings {
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
         }
+    }
+
+    /// A channel that is lowered while you talk: the Music channel, or one with "music" in its name (0.15.0-beta.29).
+    pub fn ducks(&self, channel: &Channel) -> bool {
+        self.duck_music && (channel.id == "music" || channel.label.to_lowercase().contains("music"))
     }
 
     pub fn desktop(&self) -> Option<&Channel> {

@@ -49,7 +49,7 @@ test_the_readme_has_one_whats_new_and_at_most_one_beta_section() {
 test_the_version_is_the_same_everywhere() {
     local version
     version="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$ROOT/sluice/__init__.py")"
-    grep -q "^version = \"$version\"$" "$ROOT/pyproject.toml" || fail "pyproject.toml has another version"
+    # (0.15.0-beta.29: pyproject.toml went; sluice/__init__.py is the one place the version is written)
     grep -q "^## $version$" "$ROOT/CHANGELOG.md" || fail "CHANGELOG.md has no section for $version"
     # (0.15.0-beta.24: Sluice carries the newest sections only; tools/check-version.py says which)
     python3 "$ROOT/tools/check-version.py" >/dev/null 2>&1 || fail "sluice/data/CHANGELOG.md is not the newest sections of CHANGELOG.md"

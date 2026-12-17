@@ -16,7 +16,6 @@ mod edit;
 mod engine;
 mod health;
 mod measure;
-mod midi;
 mod mixer;
 mod obs;
 mod paths;
@@ -181,6 +180,8 @@ fn main() {
         std::process::exit(1);
     }
     if !args.iter().any(|a| a == "--demo") && std::env::var_os("SLUICE_SNAPSHOT").is_none() {
+        // where this session begins, for the report's numbers (also after an update restarts the window: 0.15.0-beta.29)
+        crate::report::mark_session_start();
         // a menu entry or login entry written by an older Sluice is brought up to date (in the background)
         let cli = beside("sluice-cli");
         if cli.is_file() {

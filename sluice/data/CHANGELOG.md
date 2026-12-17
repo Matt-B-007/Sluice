@@ -1,5 +1,100 @@
 # Changelog
 
+## 0.15.0-beta.29
+**Every screen clicked through, and simpler** (a click-through of every button and screen in all three looks: the bugs it
+found are fixed, and what was there twice, or rarely used, is gone).
+
+**Fixes**
+- Adding or removing an app in a channel's apps list did nothing until the dialog was opened again: the dialogs kept a
+  copy of the channel from when they opened. They look it up each time now.
+- A new channel got no card until Sluice restarted, and a removed one left its card behind.
+- A fresh install, and *Reset all settings*, started with the demo mixer's settings. They start with real defaults now:
+  Mic (with the voice chain), Game, Chat, Music, Browser and Desktop.
+- The *Demo mode* button did nothing. It now says what the demo is, or, when your settings could not be read, what went
+  wrong, with a button to start fresh (the damaged file is kept).
+- A Steam game was listed by its number, and once more by Proton's program name; Discord by its voice library's name
+  ("WEBRTC VoiceEngine"). They are listed by name, once.
+- *Set up apps* said "0 apps on their channels" while apps played on Desktop, and listed an app twice when it had two
+  streams.
+- The microphone's Room, Voice style and "Hear my original microphone" showed on every channel with effects, and put a
+  voice's EQ on a game. They are the microphone's only.
+- *Update to …* in the top bar opened Settings on the wrong page, and Ctrl+, did not bring Settings to the front.
+- After an update, the bug report's "running for" and processor use counted the session before the update too.
+- `sluice --uninstall` run from a downloaded folder removed that folder and left the installed copy. It removes the
+  installed copy now, and a download stays.
+- Moving an effect up or down opened it and folded the one that was open; there was no line showing where a dragged
+  effect would land.
+- On Air said "OBS records Sluice: Broadcast" while OBS was not connected.
+- An update error was the network library's own message, a long line with a web address that did not wrap. It is a
+  sentence now (the details are in the log).
+- *Check my setup* was a terminal's text in a box that ran past its edge; it is a list that wraps, with what needs doing
+  first and the commands to copy.
+- *What's new* showed the notes for developers too.
+- *Reset all settings…* asked in the main window, behind Settings. It asks in Settings.
+- *Export…* opened with no folder and no file name in some file pickers.
+- The uninstall list broke words in the middle; menus were the plain Qt style, and a disabled line looked like the
+  others; the delay menu was too narrow; Glass's chosen buttons and letter tiles were faint; the tray warned "No Icon set"
+  at start; an empty channel name gave no reason why *Add* was greyed; *My presets* was a list of one line that did
+  nothing; the Apps list jumped in height as each filter was picked; *Add* left the search in place; the first-run tour's
+  boxes sat in the middle of the window instead of beside what they describe; "•••" was cut off.
+- Dialogs say **Done** where you change something and **Close** where you only read; Help and On Air had neither.
+
+**Simpler**
+- A channel's ⋯ menu has three lines: *Name and colour…*, *What plays here…* (its apps and its inputs) and *Remove
+  channel…*. A click on what plays, on the card, opens *What plays here*; a double-click on the name renames it.
+- Settings has five pages (Look, Sound, Desktop, Updates, Backup and reset). Gone: the dial readouts, *Smoothness*, *Show
+  levels as* (a dial shows percent with dB under it), *When I minimize the window* (minimizing keeps it in the taskbar),
+  *Tray icon* (the icon follows your desktop's theme), *Applications menu* and *Reset its size*. Updates are one choice:
+  only when I check, tell me, or put them in by themselves. *Set up your apps* is the top bar's button only; the delay is
+  chosen in Settings › Sound, and it can be **Auto** (PipeWire decides) again.
+- The microphone has one *Voice preset* (Style and Room), one *Compare*, and one **Tune my mic…**: the room, its echo and
+  your voice, one step after another (they were three buttons on the effects' cards).
+- **Desktop widgets** and **MIDI controllers** went. `sluice ctl` stays for Stream Deck buttons and scripts, and a
+  `controls.json` an older Sluice saved is left alone.
+- The top bar's Listen / Broadcast / Both switch went: every card shows both dials.
+- Every channel but Desktop has its own device for OBS ("Sluice: Game for OBS"); it was a setting per channel. Sluice
+  always connects to OBS by itself.
+- The one-time notice about VST3 plugins went; Help's *Look at devices and apps again* went (Sluice sees a device within
+  a couple of seconds).
+- Reset and Import keep your previous settings with the other backups, where *Go back to earlier settings* lists them
+  ("before reset", "before import"); `sluice --reset` does the same.
+- The tray icon comes in two styles (white and dark) and has no update dot (an update shows in the top bar). Sluice's
+  icon is its SVG and two PNGs.
+- `sluice --self-test` is now `sluice --diagnose --quick` in the help (the old name still works).
+
+**New**
+- When an app starts to play on Desktop, Sluice asks once which channel it belongs on.
+- Talking while your microphone is muted: Sluice says so (in the window, or from the tray while the window is hidden),
+  with an *Unmute* button.
+- **Lower music while I talk** (Settings › Sound, off unless you turn it on): the Music channel goes down 12 dB while your
+  microphone hears you, and back up a moment after you stop.
+- The settings are checked when they are read and imported: a value that is wrong (edited by hand, or damaged) goes back
+  to its default, and the log says which. Nothing Sluice does not know is removed.
+
+**Docs**: SUPPORT.md and CONTRIBUTING.md are part of the README now, PUBLISHING.md of RELEASING.md, and docs/RUST.md of
+docs/DEVELOPMENT.md. The guide, testing notes and README describe this version.
+
+**Tests** (none loosened)
+- New: the settings check (wrong values go back to defaults, good settings are not changed, unknown keys are kept); an
+  update error is a sentence without a web address; What's new leaves out the developers' parts; the session after an
+  update starts at the restart; the uninstaller run from a download removes the installed copy and keeps the download;
+  `--diagnose --quick`; a library's stream name is not shown as the program.
+- Changed, and why: "zoom hears your microphone directly" is now "Zoom…" (a program known only by its lowercase name is
+  written with a capital, on purpose); the report test checks the "Window and graphics" section instead of
+  "Controllers", and the look's line by "reduce effects" instead of "smoothness" (both went); the buffer test also
+  accepts 0 (Auto); the menu-entry test looks for the two PNG sizes Sluice ships now (it looked for eight), and also
+  checks that uninstalling removes a size an older Sluice put there.
+- Removed with what they tested: desktop widgets' edits, the MIDI tests, the dial readouts' and tray styles' allowed
+  values, the old Python-era settings checker's tests (replaced by the new ones above), the plugin notice's setting.
+
+**Under the hood**
+- Gone: `pyproject.toml` (the version is written in one place, `sluice/__init__.py`; the formatter's settings are in
+  `ruff.toml`), `tools/make-release.sh` (the release workflow builds the zip), `tools/set-github-repo.sh` (it edited a
+  Python file that no longer exists), the engine's `pyrules` and `controllers` modules, `has_profile`, `take_wait` and the
+  wait counters in the audio callback (always 0 since the window became Rust), `open_ids`, `PARTS`, and KDE's
+  layer-shell code and the setup check's layer-shell and kwriteconfig6 lines (only widgets used them).
+- `pretend_peer_uid` is built for the tests only.
+
 ## 0.15.0-beta.28
 **Menus drew their words as symbols** (a tester's screenshot of a channel's ⋯ menu, on CachyOS with KDE).
 
@@ -194,70 +289,5 @@ it to the tray does. Measured here without a screen or graphics card, so for com
   warnings, controllers, the look's settings, plugins, apps, devices and effect values.
 - The real-PipeWire test has the window write its report (SLUICE_TEST_REPORT, new) and checks every new part is in it, and
   that the log has one "devices ready" line and none of the old ones. No test was loosened.
-
-## 0.15.0-beta.22
-**Cleaner, faster and steadier: no new features** (from a tester's report: the dials flickered while being dragged or
-turned, the voice chain's bar went dark on the right, and the gate said "Open · talking" while nothing came out).
-
-**Processor time** (`tools/measure-cpu.sh`, new: the window against a private PipeWire with sound playing, drawn without a
-screen, so for comparing versions on one computer)
-- Window open: 21.4% of one processor in beta.21, 6.2% now. Hidden in the tray: 1.9% in both (that is the sound itself).
-- The Console look's dial readouts were most of it. Each covered its whole dial, so 15 times a second every dial cleared
-  and sent a picture eleven times larger than the strip it draws in; now each is only as large as its strip (style L, the
-  code rain, still fills the dial's centre). A channel with no sound holds its readout still once it has settled (about
-  three seconds) until the sound comes back.
-- The sound's ring on each dial, the microphone's ring and the voice chain's bar are drawn again only when what they show
-  changes (a segment, half a percent, a pixel), not for every reading.
-- The window used three timers to ask 20 times a second whether the control socket had a request, 5 times whether to quit
-  and twice whether the updater had news. A thread of the mixer's own now waits on the socket and tells the window when
-  there is something to do. (It still asks every 50 ms while a program watches the meters or a MIDI controller is plugged
-  in, and once a second otherwise, to notice a controller.)
-- The demo's pretend sound stops while nothing shows it. On Air, Controllers and Set up your apps keep their own timers:
-  they run only while their panel is open, so sharing one would save nothing.
-
-**Dials**
-- While you drag or turn a dial it shows its own level at once and the sound follows at once, but the settings are saved,
-  and given to the rest of the window, once, when you let go (or stop turning the wheel). Every step used to write the
-  settings file and make the whole window read every setting again, dozens of times a second: the dials flickered. A
-  linked dial follows the one you hold.
-- The needle and its bead are drawn once and turned or moved; only the arc is drawn again.
-
-**The voice chain**
-- The gate, the compressor and the limiter show what the audio engine says they do now. They were worked out from the
-  microphone's raw level, before Gain and the reducers, so the gate could say "Open · talking" while nothing came out. (The
-  demo, which has no engine, still works them out.)
-- The bar's halves say what they are ("In · your mic", "What people hear · Out") when there is room beside the numbers,
-  and the empty Out half says *gate closed* when it is.
-- The groove under the bar was one picture lit by one light, right for a round dial but not for something eighteen times
-  as long as it is high: from about two thirds along its shading turned round, and it looked flat and dark on the right.
-  It is now its evenly lit left half twice, the second mirrored.
-- A long effect name gets smaller to fit its module ("ECHO REDUC…" in a narrower window), and shows whole when you point
-  at it.
-
-**The bug report**
-- OBS closed reads "not-running: OBS is not open (Sluice connects when it opens)"; it was "failed", with no reason. A
-  connection OBS ends (OBS quit) is the same, and Sluice connects again when OBS opens, as before.
-- Mixes: Broadcast goes to Sluice: Broadcast (and to your ears only with Hear my stream). It said "the default output".
-- Audio: "PipeWire 1.6.12", not pw-cli's raw lines.
-
-**Cleaner code**
-- engine.rs (2,700 lines) and mixer.rs (2,200) are split by area into `engine/` (settings, links, apps, giving back) and
-  `mixer/` (the control socket and the pulse, OBS and apps, effects and measuring, the report, updates and files). The code
-  is moved, not changed.
-- Where Sluice keeps things (the settings file, the log's folder, the pictures, the login entry) is one file, `paths.rs`,
-  for both programs; each had its own copy, written slightly differently. What's new uses the text dialog it was a copy of.
-- Lints no longer switched off: `plan_moves` and the voice-app cards take one value instead of eight and ten arguments; the
-  limiter walks both channels together instead of by index; the two clean-up functions only the command line uses are
-  compiled only into it (a `sluice_cli` cfg its build sets). The one left, `manual_clamp` in the echo reducer, is on purpose
-  (a NaN becomes silence) and says so.
-- Removed what nothing used: the `update_notify` setting, two theme colours.
-- KDE's layer-shell: only its Qt 6 build is loaded. The Qt 5 build (".so.5", or an unversioned name that can point to it)
-  loaded into this Qt 6 program brings Qt 5 in beside it, which can crash. When a function is missing, the report names it.
-
-**Tests**
-- New: the report's PipeWire version, where Broadcast goes and why OBS is not connected; OBS closed is not-running; the
-  shared folders follow XDG.
-- The drag test also checks that while a dial is held it shows the new level but the settings keep the old one, and that
-  it lets go when released. No test was loosened.
 
 Earlier versions: CHANGELOG.md in Sluice's source, https://github.com/Matt-B-007/Sluice/blob/main/CHANGELOG.md

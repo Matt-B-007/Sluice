@@ -158,7 +158,7 @@ check_shell() {
 check_python() {
     step "Python (the developer tools): pyflakes (any finding fails), then ruff format --check"
     "$PY" -m pyflakes sluice tools
-    # one layout for all Python (pyproject.toml [tool.ruff]); "ruff format" fixes what this finds
+    # one layout for all Python (ruff.toml); "ruff format" fixes what this finds
     pinned ruff "$(ruff --version | sed -n 's/^ruff //p')" "$RUFF_VERSION" ruff format --check sluice tools
     step "The version files and the changelogs agree"
     "$PY" tools/check-version.py

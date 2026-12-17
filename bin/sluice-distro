@@ -5,7 +5,7 @@
 #
 #   sluice-distro [--os-release FILE] family|name|packages|command [needs...]
 #
-# needs: pipewire pulse session pactl qtquick xcb gl layershell kconfig rust clang pwdev qtdev tray
+# needs: pipewire pulse session pactl qtquick xcb gl rust clang pwdev qtdev tray
 # (without any: everything Sluice needs to run)
 set -u
 osr=/etc/os-release
@@ -55,12 +55,6 @@ packages() {
         fedora:gl) echo mesa-libGL mesa-libEGL libxkbcommon-x11 fontconfig ;;
         suse:gl) echo Mesa-libGL1 Mesa-libEGL1 libxkbcommon-x11-0 fontconfig ;;  # (Mesa-…: the names on openSUSE, 0.15.0-beta.27)
         void:gl) echo libGL libEGL libxkbcommon-x11 fontconfig ;;
-        arch:layershell|fedora:layershell|void:layershell) echo layer-shell-qt ;;
-        debian:layershell) echo liblayershellqtinterface6 ;;
-        suse:layershell) echo libLayerShellQtInterface6 ;;
-        arch:kconfig) echo kconfig ;;
-        debian:kconfig) echo libkf6config-bin ;;
-        fedora:kconfig|suse:kconfig|void:kconfig) echo kf6-kconfig ;;
         arch:rust) echo rust ;;
         debian:rust|fedora:rust|suse:rust|void:rust) echo cargo ;;
         *:clang) [ "$1" = unknown ] || echo clang ;;

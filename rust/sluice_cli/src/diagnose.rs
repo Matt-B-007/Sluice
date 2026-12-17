@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `sluice --diagnose` (and --self-test): checks every moving part and says what is missing, with the command that
+//! `sluice --diagnose` (and its old name, --self-test): checks every moving part and says what is missing, with the command that
 //! installs it on your distribution (diagnose.py and setup_check.py in the Python window). Each line starts with
 //! OK, FAIL (Sluice needs it), MISS (optional, missing) or -- (not checked here).
 
@@ -212,29 +212,6 @@ fn launcher() -> Check {
     }
 }
 
-fn desktop_name() -> String {
-    std::env::var("XDG_CURRENT_DESKTOP")
-        .unwrap_or_default()
-        .to_uppercase()
-}
-
-fn has_library(name: &str) -> bool {
-    run("ldconfig", &["-p"]).is_some_and(|out| out.contains(name))
-        || [
-            "/usr/lib",
-            "/usr/lib64",
-            "/usr/lib/x86_64-linux-gnu",
-            "/usr/lib/aarch64-linux-gnu",
-        ]
-        .iter()
-        .any(|d| Path::new(d).join(name).exists())
-}
-
-fn on_path(program: &str) -> bool {
-    std::env::var_os("PATH")
-        .is_some_and(|paths| std::env::split_paths(&paths).any(|d| d.join(program).is_file()))
-}
-
 /// Every check, in order.
 pub fn run_checks() -> Vec<Check> {
     let mut out = vec![check(
@@ -314,37 +291,7 @@ pub fn run_checks() -> Vec<Check> {
         Mark::Ok,
         "signature checking is built in (nothing else to install)",
     ));
-    let desktop = desktop_name();
-    let kde = desktop.contains("KDE");
-    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
-    out.push(if !(kde && wayland) {
-        check("KDE layer-shell (LayerShellQt)", Mark::NotChecked, "optional, not used on this desktop")
-    } else if has_library("libLayerShellQtInterface.so.6") {
-        check("KDE layer-shell (LayerShellQt)", Mark::Ok, "installed")
-    } else {
-        check(
-            "KDE layer-shell (LayerShellQt)",
-            Mark::Miss,
-            format!(
-                "optional, missing: lets the On Air panel and the desktop widgets stay on top on Plasma. To install: {}",
-                install_command(&["layershell"])
-            ),
-        )
-    });
-    out.push(if !kde {
-        check("KDE kwriteconfig6 (KConfig)", Mark::NotChecked, "optional, not used on this desktop")
-    } else if on_path("kwriteconfig6") {
-        check("KDE kwriteconfig6 (KConfig)", Mark::Ok, "installed")
-    } else {
-        check(
-            "KDE kwriteconfig6 (KConfig)",
-            Mark::Miss,
-            format!(
-                "optional, missing: adds the KWin rule that keeps the widgets on top. To install: {}",
-                install_command(&["kconfig"])
-            ),
-        )
-    });
+    // (0.15.0-beta.29: the KDE layer-shell and kwriteconfig6 checks went with the desktop widgets they were for)
     out
 }
 
@@ -367,7 +314,7 @@ pub fn format(checks: &[Check]) -> (String, bool) {
     )
 }
 
-/// `sluice --self-test --quick`: this copy starts, finds its pictures, reads the settings, and has its window (a few
+/// `sluice --diagnose --quick`: this copy starts, finds its pictures, reads the settings, and has its window (a few
 /// seconds, no network, no audio). Returns what failed, or nothing.
 pub fn quick(data: &Path, settings: &Path) -> Vec<String> {
     let mut failed = vec![];

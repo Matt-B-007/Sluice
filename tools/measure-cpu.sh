@@ -4,7 +4,7 @@
 # desktop's sound), with its window open and with it hidden (in the tray). It draws without a screen (offscreen), so the
 # numbers are for comparing one version with another on the same computer, not what a desktop with a graphics card shows.
 #   bash tools/measure-cpu.sh [path/to/sluice-window] [seconds]
-# SLUICE_MEASURE_SET="smoothness=light look=clean" sets settings first, to compare them (0.15.0-beta.23).
+# SLUICE_MEASURE_SET="reduce_effects=true look=clean" sets settings first, to compare them (0.15.0-beta.23).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 window="${1:-$(bash tools/window-path.sh)}"

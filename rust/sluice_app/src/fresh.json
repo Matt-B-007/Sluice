@@ -1,0 +1,221 @@
+{
+ "version": 2,
+ "vst3_folders": [],
+ "retired_effects": [],
+ "hints_seen": [],
+ "app_names": {},
+ "obs_sources_seen": [],
+ "buffer_frames": 0,
+ "close_action": "quit",
+ "auto_update": false,
+ "check_daily": true,
+ "tray_click_v2": "window",
+ "minimize_to_tray": false,
+ "obs_desktop_auto": true,
+ "voice_mic_auto": true,
+ "mic_auto_skip": [],
+ "panel_pinned": false,
+ "panel_places": {},
+ "notified_version": "",
+ "last_update_check": 0.0,
+ "skipped_version": "",
+ "update_channel": "stable",
+ "level_units": "both",
+ "text_size": "",
+ "reduce_effects": false,
+ "accent": "plasma",
+ "readout_mode": "auto",
+ "readout_all": "G",
+ "readout_each": {},
+ "console_focus": "both",
+ "smoothness": "smooth",
+ "look": "console",
+ "glass": 0.0,
+ "wallpaper": "vivid",
+ "wallpaper_picture": "",
+ "hidden_widgets": [],
+ "channels": [
+  {
+   "id": "mic",
+   "label": "Mic",
+   "color": "#2dd4bf",
+   "devices": [
+    ""
+   ],
+   "apps": [],
+   "levels": {
+    "monitor": 0.0,
+    "stream": 0.0
+   },
+   "mutes": {
+    "monitor": true,
+    "stream": false
+   },
+   "linked": false,
+   "separate_output": true,
+   "effects": [
+    {
+     "id": "f0000001",
+     "kind": "builtin",
+     "name": "High-pass",
+     "type": "highpass",
+     "path": "",
+     "plugin_name": "",
+     "bypass": false,
+     "params": {
+      "cutoff_frequency_hz": 80.0
+     },
+     "state": ""
+    },
+    {
+     "id": "f0000002",
+     "kind": "builtin",
+     "name": "Noise Gate",
+     "type": "noise_gate",
+     "path": "",
+     "plugin_name": "",
+     "bypass": false,
+     "params": {},
+     "state": ""
+    },
+    {
+     "id": "f0000003",
+     "kind": "builtin",
+     "name": "Compressor",
+     "type": "compressor",
+     "path": "",
+     "plugin_name": "",
+     "bypass": false,
+     "params": {},
+     "state": ""
+    },
+    {
+     "id": "f0000004",
+     "kind": "builtin",
+     "name": "Limiter",
+     "type": "limiter",
+     "path": "",
+     "plugin_name": "",
+     "bypass": false,
+     "params": {
+      "threshold_db": -2.0,
+      "release_ms": 60.0
+     },
+     "state": ""
+    }
+   ]
+  },
+  {
+   "id": "game",
+   "label": "Game",
+   "color": "#b78cff",
+   "devices": [],
+   "apps": [],
+   "levels": {
+    "monitor": -3.0,
+    "stream": -3.0
+   },
+   "mutes": {
+    "monitor": false,
+    "stream": false
+   },
+   "linked": true,
+   "separate_output": true,
+   "effects": []
+  },
+  {
+   "id": "chat",
+   "label": "Chat",
+   "color": "#a3e635",
+   "devices": [],
+   "apps": [
+    "discord"
+   ],
+   "levels": {
+    "monitor": 0.0,
+    "stream": 0.0
+   },
+   "mutes": {
+    "monitor": false,
+    "stream": true
+   },
+   "linked": true,
+   "separate_output": true,
+   "effects": []
+  },
+  {
+   "id": "music",
+   "label": "Music",
+   "color": "#f5c542",
+   "devices": [],
+   "apps": [
+    "spotify"
+   ],
+   "levels": {
+    "monitor": -8.0,
+    "stream": -18.0
+   },
+   "mutes": {
+    "monitor": false,
+    "stream": false
+   },
+   "linked": false,
+   "separate_output": true,
+   "effects": []
+  },
+  {
+   "id": "browser",
+   "label": "Browser",
+   "color": "#ff9f43",
+   "devices": [],
+   "apps": [
+    "firefox"
+   ],
+   "levels": {
+    "monitor": 0.0,
+    "stream": 0.0
+   },
+   "mutes": {
+    "monitor": false,
+    "stream": false
+   },
+   "linked": true,
+   "separate_output": true,
+   "effects": []
+  },
+  {
+   "id": "desktop",
+   "label": "Desktop",
+   "color": "#8aa0b8",
+   "devices": [],
+   "apps": [],
+   "levels": {
+    "monitor": 0.0,
+    "stream": 0.0
+   },
+   "mutes": {
+    "monitor": false,
+    "stream": true
+   },
+   "linked": false,
+   "separate_output": false,
+   "effects": []
+  }
+ ],
+ "mixes": [
+  {
+   "id": "monitor",
+   "device": "",
+   "gain_db": 0.0,
+   "mute": false,
+   "limiter": true
+  },
+  {
+   "id": "stream",
+   "device": null,
+   "gain_db": 0.0,
+   "mute": false,
+   "limiter": true
+  }
+ ]
+}

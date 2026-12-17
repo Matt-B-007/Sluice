@@ -26,7 +26,7 @@ pub const PUBLIC_KEYS: [(&str, &str); 2] = [
 
 // ------------------------------------------------------------------------------------------------ versions
 fn is_space(c: char) -> bool {
-    super::pyrules::py_isspace(c)
+    c.is_whitespace()
 }
 
 /// ``^\s*v?(\d+(?:\.\d+)*)``: the numbers at the start, and how far they went (in bytes), or None.
@@ -315,14 +315,14 @@ pub fn py_splitlines(text: &str) -> Vec<&str> {
 /// The hash from a ``sha256sum`` file (``<hash>  <name>``), or a bare hash; "" when it cannot be trusted.
 pub fn parse_checksum(text: &str, filename: &str) -> String {
     for line in py_splitlines(text) {
-        let line = super::pyrules::py_strip(line);
+        let line = str::trim(line);
         let mut parts = line.splitn(2, is_space);
         let Some(first) = parts.next() else { continue };
         if first.len() != 64 || !first.chars().all(|c| c.is_ascii_hexdigit()) {
             continue;
         }
         if let Some(rest) = parts.next() {
-            let rest = super::pyrules::py_strip(rest);
+            let rest = str::trim(rest);
             if !rest.is_empty() {
                 let name = rest.trim_start_matches('*');
                 let base = name.rsplit('/').next().unwrap_or("");
@@ -346,7 +346,7 @@ pub struct PublicKey {
 
 fn b64(text: &str, size: usize, what: &str) -> Result<Vec<u8>, String> {
     let raw = base64::engine::general_purpose::STANDARD
-        .decode(super::pyrules::py_strip(text).as_bytes())
+        .decode(str::trim(text).as_bytes())
         .map_err(|_| format!("{what} is not valid base64"))?;
     if raw.len() != size {
         return Err(format!("{what} has the wrong length"));

@@ -295,6 +295,9 @@ struct Engine {
     /// blocks and each input's missing buffers at the last look, and how many looks in a row each input got none
     missing_seen: (u64, BTreeMap<String, u64>),
     silent_looks: HashMap<String, u32>,
+    /// music is lowered now because you are talking, and when your voice was last heard (0.15.0-beta.29)
+    ducked: bool,
+    voice_heard: Option<Instant>,
 }
 
 impl Engine {
@@ -342,6 +345,8 @@ impl Engine {
             real_source: None,
             took_defaults: false,
             changed_buffer: false,
+            ducked: false,
+            voice_heard: None,
             routing_state: json!({"history": {}, "sent_to": {}, "backoff": [], "recent": []}),
             checks: Vec::new(),
             catalog: crate::catalog::scan(
@@ -500,8 +505,18 @@ impl Engine {
             });
             if let Some(ch) = g.channel_mut(&c.id) {
                 ch.solo_gain = solo;
+                // (Lower music while I talk: 0.15.0-beta.29; the graph ramps each change over a block, so it is smooth)
+                let duck = if self.ducked && settings.ducks(c) {
+                    db_to_linear(DUCK_DB)
+                } else {
+                    1.0
+                };
                 for m in &settings.mixes {
-                    let gain = if mic_silenced { 0.0 } else { c.route_gain(m) };
+                    let gain = if mic_silenced {
+                        0.0
+                    } else {
+                        c.route_gain(m) * duck
+                    };
                     if self.gains.get(&(c.id.clone(), m.id.clone())) != Some(&gain) {
                         ch.gains.insert(m.id.clone(), gain);
                         self.gains.insert((c.id.clone(), m.id.clone()), gain);
@@ -695,8 +710,18 @@ impl Engine {
                     .collect::<Vec<_>>(),
             )
         };
+        if before.buffer_frames != settings.buffer_frames
+            && settings.buffer_frames == 0
+            && self.changed_buffer
+        {
+            // Settings › Delay › Automatic (0.15.0-beta.29): PipeWire decides again, as before Sluice set one
+            giveback::give_back_buffer(&self.control);
+            self.changed_buffer = false;
+            crate::note!("sluice: the buffer is PipeWire's own again");
+        }
         if before.buffer_frames != settings.buffer_frames && settings.buffer_frames > 0 {
-            // Settings › Audio › Buffer: PipeWire's buffer changes at once (what it was before Sluice is remembered at start)
+            // Settings › Delay: PipeWire's buffer changes at once (what it was before Sluice is remembered first)
+            giveback::remember_buffer(&self.control);
             if self
                 .control
                 .set_metadata(
@@ -798,6 +823,7 @@ impl Engine {
             .keys()
             .map(|id| (id.clone(), self.effects.activity_db(id)))
             .collect();
+        self.follow_voice(settings, &channels);
         if let Ok(mut l) = self.live.lock() {
             l.channels = channels;
             l.mixes = mixes;
@@ -811,6 +837,27 @@ impl Engine {
             if !err.is_empty() && !l.errors.contains(&err) {
                 l.errors.push(err);
             }
+        }
+    }
+
+    /// Lower music while I talk (0.15.0-beta.29): your voice is the microphone channel after its effects (so a closed
+    /// Noise Gate is silence), louder than -40 dB; music goes back up 0.8 s after the last word.
+    fn follow_voice(&mut self, settings: &Settings, channels: &BTreeMap<String, (f64, f64)>) {
+        let want = settings.duck_music && !settings.mic_muted && {
+            let talking = settings
+                .channels
+                .iter()
+                .filter(|c| !c.devices.is_empty())
+                .any(|c| channels.get(&c.id).is_some_and(|(after, _)| *after > -40.0));
+            if talking {
+                self.voice_heard = Some(Instant::now());
+            }
+            self.voice_heard
+                .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(800))
+        };
+        if want != self.ducked {
+            self.ducked = want;
+            self.push_gains(settings);
         }
     }
 

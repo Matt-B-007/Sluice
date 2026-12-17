@@ -18,9 +18,19 @@ pub(super) fn set_update(v: Value) {
     UPDATE_NEWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// The first version's section of a changelog: from its "## " heading to the next one.
+/// The first version's section of a changelog: from its "## " heading to the next one, without the parts written for
+/// developers (0.15.0-beta.29: What's new showed the tests and the scripts too). Those start with a bold heading such as
+/// "**Tests**" or "**Under the hood**".
 pub(super) fn changelog_section(text: &str) -> String {
+    const FOR_DEVELOPERS: [&str; 5] = [
+        "**Tests",
+        "**Under the hood",
+        "**For developers",
+        "**Code",
+        "**Checks",
+    ];
     let mut out = Vec::new();
+    let mut skipping = false;
     for line in text.lines() {
         if line.starts_with("## ") {
             if !out.is_empty() {
@@ -28,7 +38,12 @@ pub(super) fn changelog_section(text: &str) -> String {
             }
             out.push(line.to_string());
         } else if !out.is_empty() {
-            out.push(line.to_string());
+            if line.starts_with("**") {
+                skipping = FOR_DEVELOPERS.iter().any(|h| line.starts_with(h));
+            }
+            if !skipping {
+                out.push(line.to_string());
+            }
         }
     }
     out.join("\n").trim().to_string()
@@ -62,41 +77,8 @@ impl qobject::Mixer {
             unsafe { std::ffi::CStr::from_ptr(sluice_graphics_info()) }.to_string_lossy(),
             crate::report::graphics_cards()
         );
-        let widgets = self.rust().data["desktop_widgets"]
-            .as_array()
-            .map(|w| w.len())
-            .unwrap_or(0);
-        // (whether desktop widgets use KDE's layer-shell, and why not: 0.15.0-beta.21)
-        let widgets = if widgets == 0 {
-            "none".to_string()
-        } else {
-            format!("{widgets} on the desktop\n{}", layer_status())
-        };
-        let controllers = match MIDI.lock() {
-            Ok(m) => match m.as_ref() {
-                Some(h) => format!(
-                    "{}; {} control(s) assigned{}",
-                    if h.inputs() == 0 {
-                        "none plugged in".to_string()
-                    } else {
-                        h.port_names().join(", ")
-                    },
-                    h.bindings.len(),
-                    if h.denied.is_empty() {
-                        String::new()
-                    } else {
-                        format!("; not allowed to read: {}", h.denied.len())
-                    }
-                ),
-                None => "none plugged in".to_string(),
-            },
-            Err(_) => "unknown".to_string(),
-        };
-        let window = [
-            ("Window and graphics".to_string(), graphics),
-            ("Desktop widgets".to_string(), widgets),
-            ("Controllers".to_string(), controllers),
-        ];
+        // (desktop widgets and MIDI controllers went in 0.15.0-beta.29)
+        let window = [("Window and graphics".to_string(), graphics)];
         let text = crate::report::build(&settings, &live, &qt, obs.as_ref(), &window);
         QString::from(text.as_str())
     }
@@ -174,21 +156,30 @@ impl qobject::Mixer {
 
     pub fn reset_settings(mut self: Pin<&mut Self>) -> QString {
         if *self.as_ref().demo() {
-            return QString::from("The demo uses no saved settings, so there is nothing to reset.");
-        }
-        let config = config_path();
-        if config.is_file() {
-            if let Err(e) =
-                std::fs::copy(&config, config.with_file_name("config.before-reset.json"))
-            {
+            // (0.15.0-beta.29) settings that could not be read show the demo: a reset there writes fresh ones, keeping
+            // the damaged file aside, for the next start
+            if self.as_ref().problem().is_empty() {
                 return QString::from(
-                    format!("Your settings could not be kept aside ({e}), so nothing was reset.")
-                        .as_str(),
+                    "The demo uses no saved settings, so there is nothing to reset.",
                 );
             }
+            let config = config_path();
+            let _ = std::fs::rename(&config, config.with_file_name("config.unreadable.json"));
+            return match std::fs::write(&config, super::FRESH) {
+                Ok(()) => QString::from("Done: fresh settings are saved. Quit Sluice and open it again to use them (the damaged file is kept as config.unreadable.json)."),
+                Err(e) => QString::from(format!("Fresh settings could not be saved ({e}).").as_str()),
+            };
         }
-        let fresh: Value = serde_json::from_str(DEMO).unwrap_or(Value::Null);
-        let keep = ["desktop_widgets", "hints_seen", "notified_version"];
+        let config = config_path();
+        let now = sluice_dsp::service::settings::now_seconds();
+        if let Err(e) = sluice_dsp::service::settings::backup_as(&config, "reset", now) {
+            return QString::from(
+                format!("Your settings could not be kept aside ({e}), so nothing was reset.")
+                    .as_str(),
+            );
+        }
+        let fresh: Value = serde_json::from_str(super::FRESH).unwrap_or(Value::Null);
+        let keep = ["hints_seen", "notified_version"];
         let mut fresh = fresh;
         for k in keep {
             if let Some(v) = self.as_ref().rust().data.get(k).cloned() {
@@ -197,8 +188,8 @@ impl qobject::Mixer {
         }
         self.as_mut().rust_mut().data = fresh;
         self.as_mut().publish(true);
-        crate::note!("sluice: settings reset to the defaults (yours: config.before-reset.json)");
-        QString::from("Done: every setting is back to how a fresh Sluice starts. Your previous ones are kept as config.before-reset.json (Your settings › Import… brings them back).")
+        crate::note!("sluice: settings reset to the defaults (yours are kept with the backups)");
+        QString::from("Done: every setting is back to how a fresh Sluice starts. Your previous ones are kept: Go back to earlier settings lists them as “before reset”.")
     }
 
     pub fn folder(&self, kind: &QString) -> QString {
@@ -252,14 +243,12 @@ impl qobject::Mixer {
             }
             Ok(data) => {
                 let config = config_path();
-                if config.is_file() {
-                    let _ =
-                        std::fs::copy(&config, config.with_file_name("config.before-import.json"));
-                }
+                let now = sluice_dsp::service::settings::now_seconds();
+                let _ = sluice_dsp::service::settings::backup_as(&config, "import", now);
                 self.as_mut().rust_mut().data = data;
                 self.as_mut().publish(true);
                 crate::note!("sluice: settings taken from {}", path.display());
-                "Done: Sluice uses these settings now. Your previous ones are kept as config.before-import.json.".to_string()
+                "Done: Sluice uses these settings now. Your previous ones are kept: Go back to earlier settings lists them as “before import”.".to_string()
             }
         };
         QString::from(message.as_str())

@@ -120,6 +120,35 @@ pub(super) fn give_back(control: &ControlCore, took_defaults: bool, changed_buff
     write_state(&state);
 }
 
+/// PipeWire's own delay again (0.15.0-beta.29): Settings › Delay set back to Automatic while Sluice runs.
+pub(super) fn give_back_buffer(control: &ControlCore) {
+    let mut state = read_state();
+    let previous = state
+        .get("force_quantum")
+        .and_then(Value::as_str)
+        .unwrap_or("0")
+        .to_string();
+    let _ = control.set_metadata("settings", 0, "clock.force-quantum", None, Some(previous));
+    state.remove("force_quantum");
+    write_state(&state);
+}
+
+/// Remembers PipeWire's delay before Sluice first sets one (at start, or when Settings › Delay is chosen later).
+pub(super) fn remember_buffer(control: &ControlCore) {
+    let mut state = read_state();
+    if state.contains_key("force_quantum") {
+        return;
+    }
+    let current = control
+        .metadata("settings")
+        .into_iter()
+        .find(|(s, k, _, _)| *s == 0 && k == "clock.force-quantum")
+        .map(|(_, _, _, v)| v)
+        .unwrap_or_else(|| "0".into());
+    state.insert("force_quantum".into(), Value::from(current));
+    write_state(&state);
+}
+
 /// Sluice's devices still in PipeWire (name, description), from any program: the Python window's linger after it.
 #[cfg(sluice_cli)] // (only the command-line program uses it: rust/sluice_cli compiles this file too, with this set)
 pub fn leftover_devices(control: &ControlCore) -> Vec<(u32, String)> {

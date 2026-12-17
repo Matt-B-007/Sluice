@@ -15,10 +15,31 @@ SluiceDialog {
     property real progress: 0
     property string text: ""
     dialogWidth: Math.min(560, parent ? parent.width - 60 : 560)
-    title: (kind === "echo" ? "Measure my room's echo" : kind === "voice" ? "Check my voice level" : "Measure my room")
+    // Tune my mic (0.15.0-beta.29): the three measurements one after another, as one walk-through. The steps whose
+    // effect is not on the channel are left out; each can be used or skipped.
+    property var queue: []
+    property int stepNo: 0
+    property int steps: 0
+    title: (steps > 1 ? "Tune my mic · " + stepNo + " of " + steps + ": " : "")
+           + (kind === "echo" ? "Your room's echo" : kind === "voice" ? "Your voice level" : "Your room's noise")
            + (channel ? " — " + channel.label : "")
 
     function begin(k, ch) { kind = k; channel = ch; step = "intro"; found = ({}); text = introText(); open() }
+    function tune(ch) {
+        var fx = (ch && ch.effects) || []
+        function has(t) { return fx.some(function(e) { return e.type === t }) }
+        var q = []
+        if (has("noise_gate") || has("noise_reducer")) q.push("room")
+        if (has("echo_reducer")) q.push("echo")
+        q.push("voice")
+        steps = q.length; stepNo = 1; queue = q.slice(1)
+        begin(q[0], ch)
+    }
+    // the next step of Tune my mic, or close
+    function next() {
+        if (queue.length) { var q = queue.slice(); var k = q.shift(); queue = q; stepNo++; begin(k, channel) }
+        else { steps = 0; close() }
+    }
     function effect(type) { for (var i = 0; i < effects.length; i++) if (effects[i].type === type) return effects[i]; return null }
     function param(e, key, dflt) { return e && e.params && e.params[key] !== undefined ? e.params[key] : dflt }
 
@@ -107,11 +128,16 @@ SluiceDialog {
             visible: root.step === "result"
             text: root.step === "result" ? root.useLabel(root.found) : ""
             tone: Theme.listen
-            onClicked: { var said = root.mixer.measure_use(); root.close(); if (said) root.used(said) }
+            onClicked: { var said = root.mixer.measure_use(); if (said) root.used(said); root.next() }
+        },
+        HudButton {
+            visible: root.queue.length > 0 && root.step !== "listening"
+            text: "Skip this step"
+            onClicked: root.next()
         },
         HudButton {
             text: root.step === "listening" ? "Stop" : root.step === "result" ? "Not now" : root.step === "intro" ? "Cancel" : "Close"
-            onClicked: root.close()
+            onClicked: { root.queue = []; root.steps = 0; root.close() }
         }
     ]
     signal used(string message)

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The control socket, MIDI controllers and the pulse that tells the window when there is something to do.
+//! The control socket and the pulse that tells the window when there is something to do.
 //! (A part of mixer.rs, in a file of its own since 0.15.0-beta.22.)
 
 use super::*;
@@ -14,8 +14,7 @@ pub(super) static PULSE_STARTED: std::sync::atomic::AtomicBool =
 /// The window used to ask, on timers, 20 times a second whether the control socket had a request, 5 times whether to quit
 /// and twice whether the updater had news, even in the tray. This thread watches for those instead and wakes the window only
 /// when there is something to do (0.15.0-beta.22). It waits on the control socket itself; it asks the window every 50 ms
-/// only while a program watches the meters or a MIDI controller is plugged in, and otherwise once a second (to notice a
-/// controller plugged in).
+/// only while a program watches the meters, and otherwise once a second.
 pub(super) fn pulse(qt: cxx_qt::CxxQtThread<qobject::Mixer>) {
     use std::sync::atomic::Ordering::Relaxed;
     let mut news = UPDATE_NEWS.load(Relaxed);
@@ -57,11 +56,7 @@ pub(super) fn pulse(qt: cxx_qt::CxxQtThread<qobject::Mixer>) {
         let busy = LISTENER
             .lock()
             .ok()
-            .is_some_and(|l| l.as_ref().is_some_and(|l| !l.watcher_ids().is_empty()))
-            || MIDI
-                .try_lock()
-                .ok()
-                .is_some_and(|m| m.as_ref().is_some_and(|h| h.inputs() > 0));
+            .is_some_and(|l| l.as_ref().is_some_and(|l| !l.watcher_ids().is_empty()));
         let due = readable || busy || last_poll.elapsed() >= std::time::Duration::from_secs(1);
         if due && !CONTROL_QUEUED.swap(true, Relaxed) {
             last_poll = std::time::Instant::now();
@@ -120,32 +115,6 @@ pub(super) fn meters() -> Value {
 impl qobject::Mixer {
     pub fn poll_control(mut self: Pin<&mut Self>) -> QString {
         use std::sync::atomic::Ordering::Relaxed;
-        // MIDI controllers first: each moved control is a request, answered as the socket's are
-        let midi_requests = MIDI
-            .lock()
-            .ok()
-            .map(|mut m| {
-                let hub = m.get_or_insert_with(crate::midi::Hub::new);
-                hub.poll()
-            })
-            .unwrap_or_default();
-        let mut midi_changed = false;
-        for request in midi_requests {
-            let mut switches = crate::control::Switches {
-                mic_muted: MIC_MUTED.load(Relaxed),
-                hear_broadcast: HEAR_BROADCAST.load(Relaxed),
-            };
-            let answer = {
-                let mut this = self.as_mut().rust_mut();
-                crate::control::handle(&mut this.data, &mut switches, &request, &meters)
-            };
-            MIC_MUTED.store(switches.mic_muted, Relaxed);
-            HEAR_BROADCAST.store(switches.hear_broadcast, Relaxed);
-            midi_changed |= answer.changed;
-        }
-        if midi_changed {
-            self.as_mut().publish(true);
-        }
         let Ok(guard) = LISTENER.lock() else {
             return QString::default();
         };
@@ -219,60 +188,5 @@ impl qobject::Mixer {
 
     pub fn should_quit(&self) -> bool {
         QUIT.load(std::sync::atomic::Ordering::Relaxed)
-    }
-
-    pub fn midi_state(&self) -> QString {
-        let Ok(mut m) = MIDI.lock() else {
-            return QString::default();
-        };
-        let hub = m.get_or_insert_with(crate::midi::Hub::new);
-        let v = serde_json::json!({
-            "inputs": hub.inputs(),
-            "denied": hub.denied.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
-            "bindings": hub.bindings,
-            "learning": hub.learning,
-            "learned": hub.learned.as_ref().map(|(s, k)| serde_json::json!({"source": s, "kind": k})),
-        });
-        QString::from(v.to_string().as_str())
-    }
-
-    pub fn midi_learn(&self) {
-        if let Ok(mut m) = MIDI.lock() {
-            let hub = m.get_or_insert_with(crate::midi::Hub::new);
-            hub.learned = None;
-            hub.learning = true;
-        }
-    }
-
-    pub fn midi_bind(
-        &self,
-        source: &QString,
-        control: &QString,
-        action: &QString,
-        channel: &QString,
-        mix: &QString,
-    ) -> QString {
-        let source = String::from(source);
-        let Ok(mut m) = MIDI.lock() else {
-            return QString::default();
-        };
-        let hub = m.get_or_insert_with(crate::midi::Hub::new);
-        hub.bindings
-            .retain(|b| b["source"].as_str() != Some(source.as_str()));
-        if !String::from(action).is_empty() {
-            let b = serde_json::json!({"source": source, "control": String::from(control), "action": String::from(action),
-                "channel": String::from(channel), "mix": String::from(mix), "step_db": 1.0});
-            match crate::midi::check_binding(&b) {
-                Ok(b) => hub.bindings.push(b),
-                Err(e) => return QString::from(e.as_str()),
-            }
-        }
-        hub.learned = None;
-        match crate::midi::save_bindings(&crate::midi::controls_path(), &hub.bindings) {
-            Ok(()) => QString::default(),
-            Err(e) => {
-                QString::from(format!("Could not save the controller settings: {e}").as_str())
-            }
-        }
     }
 }

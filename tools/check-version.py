@@ -34,12 +34,6 @@ def problems(root: Path = ROOT, tag: str = "") -> list:
         return ["sluice/__init__.py has no __version__ line."]
     if not VERSION.match(version):
         found.append(f"The version {version!r} is not in the form 0.12.2 (or 0.13.0-beta.1 for a test version).")
-    project = re.search(r'^version = "(.+?)"', (root / "pyproject.toml").read_text(), re.M)
-    if not project or project.group(1) != version:
-        found.append(
-            f"pyproject.toml says {project.group(1) if project else 'nothing'} but sluice/__init__.py says {version}: "
-            f"make them the same (tools/release.sh --set {version} does both)."
-        )
     changelog = (root / "CHANGELOG.md").read_text()
     first = re.search(r"^## (\S+)", changelog, re.M)
     if not first or first.group(1) != version:

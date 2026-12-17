@@ -1,5 +1,100 @@
 # Changelog
 
+## 0.15.0-beta.29
+**Every screen clicked through, and simpler** (a click-through of every button and screen in all three looks: the bugs it
+found are fixed, and what was there twice, or rarely used, is gone).
+
+**Fixes**
+- Adding or removing an app in a channel's apps list did nothing until the dialog was opened again: the dialogs kept a
+  copy of the channel from when they opened. They look it up each time now.
+- A new channel got no card until Sluice restarted, and a removed one left its card behind.
+- A fresh install, and *Reset all settings*, started with the demo mixer's settings. They start with real defaults now:
+  Mic (with the voice chain), Game, Chat, Music, Browser and Desktop.
+- The *Demo mode* button did nothing. It now says what the demo is, or, when your settings could not be read, what went
+  wrong, with a button to start fresh (the damaged file is kept).
+- A Steam game was listed by its number, and once more by Proton's program name; Discord by its voice library's name
+  ("WEBRTC VoiceEngine"). They are listed by name, once.
+- *Set up apps* said "0 apps on their channels" while apps played on Desktop, and listed an app twice when it had two
+  streams.
+- The microphone's Room, Voice style and "Hear my original microphone" showed on every channel with effects, and put a
+  voice's EQ on a game. They are the microphone's only.
+- *Update to …* in the top bar opened Settings on the wrong page, and Ctrl+, did not bring Settings to the front.
+- After an update, the bug report's "running for" and processor use counted the session before the update too.
+- `sluice --uninstall` run from a downloaded folder removed that folder and left the installed copy. It removes the
+  installed copy now, and a download stays.
+- Moving an effect up or down opened it and folded the one that was open; there was no line showing where a dragged
+  effect would land.
+- On Air said "OBS records Sluice: Broadcast" while OBS was not connected.
+- An update error was the network library's own message, a long line with a web address that did not wrap. It is a
+  sentence now (the details are in the log).
+- *Check my setup* was a terminal's text in a box that ran past its edge; it is a list that wraps, with what needs doing
+  first and the commands to copy.
+- *What's new* showed the notes for developers too.
+- *Reset all settings…* asked in the main window, behind Settings. It asks in Settings.
+- *Export…* opened with no folder and no file name in some file pickers.
+- The uninstall list broke words in the middle; menus were the plain Qt style, and a disabled line looked like the
+  others; the delay menu was too narrow; Glass's chosen buttons and letter tiles were faint; the tray warned "No Icon set"
+  at start; an empty channel name gave no reason why *Add* was greyed; *My presets* was a list of one line that did
+  nothing; the Apps list jumped in height as each filter was picked; *Add* left the search in place; the first-run tour's
+  boxes sat in the middle of the window instead of beside what they describe; "•••" was cut off.
+- Dialogs say **Done** where you change something and **Close** where you only read; Help and On Air had neither.
+
+**Simpler**
+- A channel's ⋯ menu has three lines: *Name and colour…*, *What plays here…* (its apps and its inputs) and *Remove
+  channel…*. A click on what plays, on the card, opens *What plays here*; a double-click on the name renames it.
+- Settings has five pages (Look, Sound, Desktop, Updates, Backup and reset). Gone: the dial readouts, *Smoothness*, *Show
+  levels as* (a dial shows percent with dB under it), *When I minimize the window* (minimizing keeps it in the taskbar),
+  *Tray icon* (the icon follows your desktop's theme), *Applications menu* and *Reset its size*. Updates are one choice:
+  only when I check, tell me, or put them in by themselves. *Set up your apps* is the top bar's button only; the delay is
+  chosen in Settings › Sound, and it can be **Auto** (PipeWire decides) again.
+- The microphone has one *Voice preset* (Style and Room), one *Compare*, and one **Tune my mic…**: the room, its echo and
+  your voice, one step after another (they were three buttons on the effects' cards).
+- **Desktop widgets** and **MIDI controllers** went. `sluice ctl` stays for Stream Deck buttons and scripts, and a
+  `controls.json` an older Sluice saved is left alone.
+- The top bar's Listen / Broadcast / Both switch went: every card shows both dials.
+- Every channel but Desktop has its own device for OBS ("Sluice: Game for OBS"); it was a setting per channel. Sluice
+  always connects to OBS by itself.
+- The one-time notice about VST3 plugins went; Help's *Look at devices and apps again* went (Sluice sees a device within
+  a couple of seconds).
+- Reset and Import keep your previous settings with the other backups, where *Go back to earlier settings* lists them
+  ("before reset", "before import"); `sluice --reset` does the same.
+- The tray icon comes in two styles (white and dark) and has no update dot (an update shows in the top bar). Sluice's
+  icon is its SVG and two PNGs.
+- `sluice --self-test` is now `sluice --diagnose --quick` in the help (the old name still works).
+
+**New**
+- When an app starts to play on Desktop, Sluice asks once which channel it belongs on.
+- Talking while your microphone is muted: Sluice says so (in the window, or from the tray while the window is hidden),
+  with an *Unmute* button.
+- **Lower music while I talk** (Settings › Sound, off unless you turn it on): the Music channel goes down 12 dB while your
+  microphone hears you, and back up a moment after you stop.
+- The settings are checked when they are read and imported: a value that is wrong (edited by hand, or damaged) goes back
+  to its default, and the log says which. Nothing Sluice does not know is removed.
+
+**Docs**: SUPPORT.md and CONTRIBUTING.md are part of the README now, PUBLISHING.md of RELEASING.md, and docs/RUST.md of
+docs/DEVELOPMENT.md. The guide, testing notes and README describe this version.
+
+**Tests** (none loosened)
+- New: the settings check (wrong values go back to defaults, good settings are not changed, unknown keys are kept); an
+  update error is a sentence without a web address; What's new leaves out the developers' parts; the session after an
+  update starts at the restart; the uninstaller run from a download removes the installed copy and keeps the download;
+  `--diagnose --quick`; a library's stream name is not shown as the program.
+- Changed, and why: "zoom hears your microphone directly" is now "Zoom…" (a program known only by its lowercase name is
+  written with a capital, on purpose); the report test checks the "Window and graphics" section instead of
+  "Controllers", and the look's line by "reduce effects" instead of "smoothness" (both went); the buffer test also
+  accepts 0 (Auto); the menu-entry test looks for the two PNG sizes Sluice ships now (it looked for eight), and also
+  checks that uninstalling removes a size an older Sluice put there.
+- Removed with what they tested: desktop widgets' edits, the MIDI tests, the dial readouts' and tray styles' allowed
+  values, the old Python-era settings checker's tests (replaced by the new ones above), the plugin notice's setting.
+
+**Under the hood**
+- Gone: `pyproject.toml` (the version is written in one place, `sluice/__init__.py`; the formatter's settings are in
+  `ruff.toml`), `tools/make-release.sh` (the release workflow builds the zip), `tools/set-github-repo.sh` (it edited a
+  Python file that no longer exists), the engine's `pyrules` and `controllers` modules, `has_profile`, `take_wait` and the
+  wait counters in the audio callback (always 0 since the window became Rust), `open_ids`, `PARTS`, and KDE's
+  layer-shell code and the setup check's layer-shell and kwriteconfig6 lines (only widgets used them).
+- `pretend_peer_uid` is built for the tests only.
+
 ## 0.15.0-beta.28
 **Menus drew their words as symbols** (a tester's screenshot of a channel's ⋯ menu, on CachyOS with KDE).
 

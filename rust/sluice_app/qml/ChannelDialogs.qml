@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The dialogs a channel's "•••" menu opens: rename it, its colour, its inputs, its apps, removing it. And adding a channel.
+// The dialogs a channel's ⋯ menu opens (0.15.0-beta.29: three): Name and colour, What plays here (its apps, and its inputs),
+// and removing it. And adding a channel.
 import QtQuick
 import QtQuick.Controls
 import Sluice
@@ -13,19 +14,23 @@ Item {
     readonly property var inputs: sources.filter(function(s) { return s[0].slice(-8) !== ".monitor" })
     readonly property var monitors: sources.filter(function(s) { return s[0].slice(-8) === ".monitor" })
     property var channels: []
-    property var channel: null
+    // (0.15.0-beta.29) the channel a dialog is for, looked up by its id each time the settings change: a copy kept from
+    // when the dialog opened did not change, so Add and Remove in the apps dialog seemed to do nothing until it reopened
+    property string channelId: ""
+    readonly property var channel: channelId === "" ? null : (channels.find(function(c) { return c.id === channelId }) || null)
     function edit(op, args) { if (mixer) return mixer.edit(op, JSON.stringify(args)); return "" }
-    function openRename(c) { channel = c; nameField.text = c.label; renameDialog.open(); nameField.forceActiveFocus(); nameField.selectAll() }
-    function openAdd() { channel = null; nameField.text = ""; renameDialog.open(); nameField.forceActiveFocus() }
-    function openInputs(c) { channel = c; inputsDialog.open() }
-    function openApps(c) { channel = c; appField.text = ""; appsDialog.open() }
-    function openRemove(c) { channel = c; removeDialog.open() }
-    function openColour(c) { channel = c; colourDialog.open() }
+    function openRename(c) { channelId = c.id; nameField.text = c.label; renameDialog.open(); nameField.forceActiveFocus(); nameField.selectAll() }
+    function openAdd() { channelId = ""; nameField.text = ""; renameDialog.open(); nameField.forceActiveFocus() }
+    function openInputs(c) { channelId = c.id; appsDialog.close(); inputsDialog.open() }
+    function openApps(c) { channelId = c.id; inputsDialog.close(); appField.text = ""; appsDialog.open() }
+    // What plays here: a channel with inputs (the Mic), and Desktop, start with the inputs; the others with their apps
+    function openWhat(c) { if (c.id === "desktop" || (c.devices || []).length > 0) openInputs(c); else openApps(c) }
+    function openRemove(c) { channelId = c.id; removeDialog.open() }
     readonly property var colours: ["#2dd4bf", "#3ddc84", "#ff9f43", "#b78cff", "#a3e635", "#f5c542", "#e879f9", "#8aa0b8"]
 
     SluiceDialog {
         id: renameDialog
-        title: root.channel ? "Rename " + root.channel.label : "Add a channel"
+        title: root.channel ? "Name and colour" : "Add a channel"
         dialogWidth: 420
         Text { text: root.channel ? "The name shows on the card and in OBS (“Sluice: " + (nameField.text || "…") + "”)." : "Name it for what plays in it: Game, Chat, Music…"; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); wrapMode: Text.WordWrap; width: parent.width }
         TextField {
@@ -34,17 +39,41 @@ Item {
             maximumLength: 24
             placeholderText: "Channel name"
             Accessible.name: "Channel name"
-            onAccepted: okButton.clicked()
+            onAccepted: if (okButton.enabled) okButton.clicked()
+        }
+        // (0.15.0-beta.29: an empty name said nothing; the button was only greyed)
+        Text { visible: nameField.text.trim().length === 0; text: "Type a name to go on."; color: Theme.warn; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
+        // the colour, in the same dialog (0.15.0-beta.29: it was a dialog of its own)
+        Row {
+            visible: root.channel !== null
+            spacing: 10
+            Repeater {
+                model: root.colours
+                Rectangle {
+                    required property string modelData
+                    readonly property bool chosen: root.channel !== null && root.channel.color === modelData
+                    width: 30; height: 30; radius: Theme.clean ? 15 : 3
+                    color: modelData
+                    border.color: chosen ? Theme.text : "transparent"
+                    border.width: 2
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: "Colour " + modelData
+                    Accessible.checked: chosen
+                    Keys.onSpacePressed: root.edit("set_channel_color", [root.channel.id, modelData])
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.edit("set_channel_color", [root.channel.id, modelData]) }
+                }
+            }
         }
         buttons: [
             HudButton { text: "Cancel"; onClicked: renameDialog.close() },
             HudButton {
                 id: okButton
-                text: root.channel ? "Rename" : "Add"
+                text: root.channel ? "Done" : "Add"
                 tone: Theme.listen
                 enabled: nameField.text.trim().length > 0
                 onClicked: {
-                    if (root.channel) root.edit("rename_channel", [root.channel.id, nameField.text])
+                    if (root.channel) { if (nameField.text.trim() !== root.channel.label) root.edit("rename_channel", [root.channel.id, nameField.text]) }
                     else root.edit("add_channel", [nameField.text])
                     renameDialog.close()
                 }
@@ -52,31 +81,8 @@ Item {
         ]
     }
     SluiceDialog {
-        id: colourDialog
-        title: "Colour"
-        Row {
-            spacing: 10
-            Repeater {
-                model: root.colours
-                Rectangle {
-                    required property string modelData
-                    width: 34; height: 34; radius: Theme.clean ? 17 : 3
-                    color: modelData
-                    border.color: root.channel && root.channel.color === modelData ? Theme.text : "transparent"
-                    border.width: 2
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Colour " + modelData
-                    Keys.onSpacePressed: { root.edit("set_channel_color", [root.channel.id, modelData]); colourDialog.close() }
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.edit("set_channel_color", [root.channel.id, modelData]); colourDialog.close() } }
-                }
-            }
-        }
-        buttons: [HudButton { text: "Close"; onClicked: colourDialog.close() }]
-    }
-    SluiceDialog {
         id: inputsDialog
-        title: root.channel ? root.channel.label + ": inputs" : "Inputs"
+        title: root.channel ? "What plays in " + root.channel.label : "Inputs"
         dialogWidth: 480
         Text { text: "Microphones and other inputs that play into this channel. “What … plays” is the sound of one of your outputs."; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); wrapMode: Text.WordWrap; width: parent.width }
         // (0.15.0-beta.20: the names wrap inside the dialog instead of running past its edge, and your microphones come
@@ -114,7 +120,10 @@ Item {
             }
             Text { visible: !root.sources.length; text: "The list fills in once Sluice's audio is running."; color: Theme.faint; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); width: parent.width; wrapMode: Text.WordWrap }
         }
-        buttons: [HudButton { text: "Done"; onClicked: inputsDialog.close() }]
+        buttons: [
+            HudButton { visible: root.channel !== null && root.channel.id !== "desktop"; text: "Apps and games…"; onClicked: root.openApps(root.channel) },
+            HudButton { text: "Done"; tone: Theme.listen; checked: true; onClicked: inputsDialog.close() }
+        ]
     }
     function toggleDevice(name, on) {
         var list = (channel.devices || []).slice()
@@ -128,7 +137,7 @@ Item {
     // Move here when it is on another channel. A Steam game Sluice has no name for is "A Steam game", never its number.
     SluiceDialog {
         id: appsDialog
-        title: root.channel ? root.channel.label + ": apps" : "Apps"
+        title: root.channel ? "What plays in " + root.channel.label : "Apps"
         dialogWidth: 560
         property var installed: []
         property string filter: "all"
@@ -202,7 +211,8 @@ Item {
         ScrollView {
             id: appScroll
             width: appsDialog.availableWidth
-            height: Math.min(appColumn.implicitHeight, Math.max(160, root.height - 400))
+            // (one height whatever the filter shows: 0.15.0-beta.29, the dialog jumped as each filter was picked)
+            height: Math.max(160, Math.min(380, root.height - 400))
             Column {
                 id: appColumn
                 width: appScroll.width - 12
@@ -234,7 +244,6 @@ Item {
                                     x: 6; anchors.verticalCenter: parent.verticalCenter
                                     width: 30; height: 30; radius: Theme.clean ? 8 : 2
                                     color: root.colours[Math.abs(appRow.modelData.key.split("").reduce(function(h, c) { return (h * 31 + c.charCodeAt(0)) | 0 }, 7)) % root.colours.length]
-                                    opacity: 0.85
                                     Text { anchors.centerIn: parent; text: (appsDialog.label(appRow.modelData.key)[0] || "?").toUpperCase(); color: "#0b0e13"; font.family: Theme.textFamily; font.pixelSize: Theme.px(14); font.weight: Font.DemiBold }
                                 }
                                 Column {
@@ -253,7 +262,8 @@ Item {
                                     height: 30
                                     text: appRow.modelData.here ? "Remove" : appRow.elsewhere ? "Move here" : "Add"
                                     tone: appRow.modelData.here ? Theme.mute : Theme.listen
-                                    onClicked: root.edit("assign_app", [appRow.modelData.key, appRow.modelData.here ? "" : root.channel.id])
+                                    // (0.15.0-beta.29: the search is cleared, so what was added shows under "On <channel>")
+                                    onClicked: { root.edit("assign_app", [appRow.modelData.key, appRow.modelData.here ? "" : root.channel.id]); if (!appRow.modelData.here) appField.text = "" }
                                     Accessible.name: text + " " + appsDialog.label(appRow.modelData.key)
                                 }
                             }
@@ -265,17 +275,24 @@ Item {
         Text {
             visible: appsDialog.sections.length === 0
             width: appsDialog.availableWidth; wrapMode: Text.WordWrap
-            text: appField.text.trim() ? "Nothing installed is called that." : "Nothing to show here."
+            text: appField.text.trim() ? "Nothing installed is called that. If it is a program you start yourself, add it by the name it runs as."
+                : appsDialog.filter === "playing" ? "Nothing is playing right now. Start the app, and it shows here."
+                : appsDialog.filter === "games" ? "No games found. Steam games show once Steam has installed them."
+                : "No apps found yet."
             color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
         }
         HudButton {
             readonly property string typed: appField.text.trim()
             visible: typed.length > 0 && !appsDialog.sections.some(function(s) { return s[2].some(function(a) { return a.name.toLowerCase() === typed.toLowerCase() || a.key === typed.toLowerCase() }) })
             width: Math.min(implicitWidth, appsDialog.availableWidth)
-            text: "Add “" + typed + "” by name"
-            onClicked: { root.edit("assign_app", [typed, root.channel.id]); appField.text = "" }
+            text: "Add the program “" + typed.toLowerCase() + "”"
+            // (by the name it runs as, which is in small letters: 0.15.0-beta.29, "Firefox" typed did not match firefox)
+            onClicked: { root.edit("assign_app", [typed.toLowerCase(), root.channel.id]); appField.text = "" }
         }
-        buttons: [HudButton { text: "Done"; tone: Theme.listen; checked: true; onClicked: appsDialog.close() }]
+        buttons: [
+            HudButton { text: "Microphones and inputs…"; onClicked: root.openInputs(root.channel) },
+            HudButton { text: "Done"; tone: Theme.listen; checked: true; onClicked: appsDialog.close() }
+        ]
     }
     SluiceDialog {
         id: removeDialog

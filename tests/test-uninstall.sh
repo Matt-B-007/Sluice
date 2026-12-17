@@ -21,7 +21,7 @@ test_a_dry_run_lists_everything_and_removes_nothing() {
     local out home="~"  # (the list writes your home folder as ~)
     out="$("$(program)/bin/sluice-cli" --uninstall --dry-run)"
     assert_contains "$out" "$home/.local/share/applications/sluice.desktop  (applications-menu entry)"
-    assert_contains "$out" "$home/.config/sluice  (settings, presets and controller bindings)"
+    assert_contains "$out" "$home/.config/sluice  (settings and presets)"
     assert_contains "$out" "$home/.local/bin/sluice  (the sluice command)"
     assert_contains "$out" "$home/.local/share/sluice/program  (the Sluice folder"
     assert_contains "$out" "(settings or logs from the old name (pwmix))"
@@ -84,6 +84,20 @@ test_uninstall_sh_removes_the_installed_copy_even_from_a_download() {
     fake_tree "$HOME/Downloads/sluice"
     bash "$HOME/Downloads/sluice/uninstall.sh" --yes >/dev/null
     assert_no_file "$(program)"
+    assert_file "$HOME/Downloads/sluice/install.sh"
+}
+
+test_run_from_a_download_it_removes_the_installed_copy_and_keeps_the_download() {
+    # (0.15.0-beta.29) it removed the download it ran from, and left the installed copy
+    installed
+    fake_tree "$HOME/Downloads/sluice"
+    local out
+    out="$("$HOME/Downloads/sluice/bin/sluice-cli" --uninstall --yes)"
+    assert_no_file "$(program)"
+    assert_file "$HOME/Downloads/sluice/install.sh"
+    # and with no installed copy, the download stays, saying why
+    out="$("$HOME/Downloads/sluice/bin/sluice-cli" --uninstall --yes)"
+    assert_contains "$out" "it is a download, not the installed copy"
     assert_file "$HOME/Downloads/sluice/install.sh"
 }
 

@@ -502,65 +502,6 @@ pub fn set_mix_mute(data: &mut Value, mix_id: &str, muted: bool) -> bool {
     }
 }
 
-pub const WIDGET_KINDS: [&str; 5] = ["mic", "dial", "strip", "channel", "mix"];
-
-fn widgets(data: &mut Value) -> &mut Vec<Value> {
-    if data
-        .get("desktop_widgets")
-        .and_then(Value::as_array)
-        .is_none()
-    {
-        data["desktop_widgets"] = json!([]);
-    }
-    data["desktop_widgets"].as_array_mut().expect("just made")
-}
-
-/// A widget left on the desktop (ui_widgets): {kind, mix, channel, x, y}. One of each kind for the same thing.
-pub fn add_widget(data: &mut Value, kind: &str, mix: &str, channel: &str) -> bool {
-    if !WIDGET_KINDS.contains(&kind) || (kind == "channel" && channel.is_empty()) {
-        return false;
-    }
-    let text = |v: &str| {
-        if v.is_empty() {
-            Value::Null
-        } else {
-            Value::from(v)
-        }
-    };
-    let spec = json!({"kind": kind, "mix": text(mix), "channel": text(channel), "x": Value::Null, "y": Value::Null});
-    let list = widgets(data);
-    let same = |w: &Value| {
-        w["kind"] == spec["kind"] && w["mix"] == spec["mix"] && w["channel"] == spec["channel"]
-    };
-    if list.iter().any(same) {
-        return false;
-    }
-    list.push(spec);
-    true
-}
-
-pub fn remove_widget(data: &mut Value, index: usize) -> bool {
-    let list = widgets(data);
-    if index < list.len() {
-        list.remove(index);
-        true
-    } else {
-        false
-    }
-}
-
-pub fn move_widget(data: &mut Value, index: usize, x: f64, y: f64) -> bool {
-    let list = widgets(data);
-    match list.get_mut(index) {
-        Some(w) if x.is_finite() && y.is_finite() => {
-            w["x"] = json!(x.round());
-            w["y"] = json!(y.round());
-            true
-        }
-        _ => false,
-    }
-}
-
 /// Remembers that a hint or the tour was seen (model.hints_seen).
 pub fn mark_seen(data: &mut Value, key: &str) {
     if data.get("hints_seen").and_then(Value::as_array).is_none() {
@@ -715,20 +656,6 @@ mod tests {
         let c = channel_mut(&mut d, "game").unwrap().clone();
         assert_eq!(c["levels"]["monitor"], json!(12.0));
         assert_eq!(c["levels"]["stream"], json!(-6.0));
-    }
-
-    #[test]
-    fn desktop_widgets_are_kept_once_each_and_remember_where_they_are() {
-        let mut d = demo();
-        d["desktop_widgets"] = json!([]);
-        assert!(add_widget(&mut d, "mic", "", ""));
-        assert!(!add_widget(&mut d, "mic", "", ""));
-        assert!(!add_widget(&mut d, "channel", "stream", ""));
-        assert!(add_widget(&mut d, "channel", "stream", "game"));
-        assert!(move_widget(&mut d, 1, 120.4, 80.6));
-        assert_eq!(d["desktop_widgets"][1]["x"], json!(120.0));
-        assert!(remove_widget(&mut d, 0));
-        assert_eq!(d["desktop_widgets"].as_array().unwrap().len(), 1);
     }
 
     #[test]

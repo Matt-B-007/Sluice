@@ -44,15 +44,15 @@ Virtual audio mixer for PipeWire. With no option, Sluice's window opens (or come
 
 the window:
   --demo                 the demo mixer: touches no audio and saves nothing
-  --reset                start with fresh settings (the old ones are kept as config.json.bak)
+  --reset                start with fresh settings (the old ones are kept with the backups)
   --minimized            start with the window minimized (to the tray if you chose that)
   --debug                log every detail (links, commands) to the log file and the terminal
   --on-air               open or close the On Air panel of the running Sluice
   --mute-mic             mute or unmute your microphone in the running Sluice
 
 checks and help:
-  --diagnose             check that everything Sluice needs is installed and running
-  --self-test [--quick]  the same as --diagnose; with --quick, only whether this copy is whole (no audio, no network)
+  --diagnose [--quick]   check that everything Sluice needs is installed and running; with --quick, only whether
+                         this copy is whole (no audio, no network)
   --report [FILE]        write a bug report (default: ~/sluice-report-VERSION-DATE-TIME.txt); it is cleaned of names
   --cleanup              remove Sluice's devices left behind by a crash, and give back the default devices
   --version              the version
@@ -62,13 +62,12 @@ updates (a Sluice unpacked from its zip; a package is updated by your package ma
   --rollback             go back to the version before the last update
 
 the desktop:
-  --install-desktop      add Sluice to the applications menu (your own folders only)
-  --uninstall-desktop    remove Sluice from the applications menu
+  --install-desktop      add Sluice to the applications menu, or repair its entry (your own folders only)
   --autostart MODE       start Sluice when you log in: window, minimized, or off
 
 removing Sluice:
   --uninstall            remove Sluice completely (shows what it will remove and asks first)
-     --keep-settings     keep your settings, presets, controller bindings and logs
+     --keep-settings     keep your settings, presets and logs
      --clear-caches      also clear the pip and cargo download caches (other programs share them)
      --remove-git-folder also remove the Sluice folder when it is a git clone (unpushed changes are lost)
      --yes               do not ask
@@ -347,7 +346,9 @@ fn run(args: &[String]) -> i32 {
     if has("--why-no-window") {
         return why_no_window();
     }
-    if has("--self-test") && has("--quick") {
+    // (0.15.0-beta.29: --diagnose --quick; --self-test is the old name of --diagnose, still understood, no longer listed;
+    // --uninstall-desktop is left out of the help too: --uninstall takes the menu entry away with the rest)
+    if (has("--diagnose") || has("--self-test")) && has("--quick") {
         let failed = diagnose::quick(&data_dir(), &config_path());
         if failed.is_empty() {
             println!(

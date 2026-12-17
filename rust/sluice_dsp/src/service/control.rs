@@ -339,17 +339,13 @@ impl Listener {
         ids.len() - gone.len()
     }
 
-    pub fn open_ids(&self) -> Vec<u64> {
-        let mut ids: Vec<u64> = locked(&self.shared.open).keys().copied().collect();
-        ids.sort();
-        ids
-    }
-
     pub fn watcher_ids(&self) -> Vec<u64> {
         locked(&self.shared.watchers).clone()
     }
 
-    /// For the tests: treat every new connection as coming from this user (None: ask the system, as always).
+    /// For the tests: treat every new connection as coming from this user (None: ask the system, as always). (0.15.0-beta.29:
+    /// built only for the tests, so the program itself has no way to pretend.)
+    #[cfg(test)]
     pub fn pretend_peer_uid(&self, uid: Option<u32>) {
         *locked(&self.shared.pretend_uid) = uid;
     }

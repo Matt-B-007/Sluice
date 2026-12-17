@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Releases the version that is in the code, so the tag can never disagree with it.
 #
-#   tools/release.sh --set 0.13.0   # 1. set a new version in sluice/__init__.py and pyproject.toml, and start its changelog section
+#   tools/release.sh --set 0.13.0   # 1. set a new version in sluice/__init__.py, and start its changelog section
 #                                   #    (then write the changelog section, run the tests and commit)
 #   tools/release.sh                # 2. check everything, then tag v<version> and push the tag; GitHub builds the release
 #
@@ -20,8 +20,7 @@ from pathlib import Path
 new = sys.argv[1]
 if not re.match(r"^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$", new):
     sys.exit(f"{new} is not a version like 0.13.0 or 0.13.0-beta.1")
-for path, pattern, line in (("sluice/__init__.py", r'^__version__ = ".*"$', f'__version__ = "{new}"'),
-                            ("pyproject.toml", r'^version = ".*"$', f'version = "{new}"')):
+for path, pattern, line in (("sluice/__init__.py", r'^__version__ = ".*"$', f'__version__ = "{new}"'),):
     p = Path(path)
     p.write_text(re.sub(pattern, line, p.read_text(), count=1, flags=re.M))
 readme = Path("README.md")

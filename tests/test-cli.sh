@@ -7,7 +7,7 @@ test_help_version_and_unknown_options() {
     fake_tree "$HOME/s"
     local cli="$HOME/s/bin/sluice-cli"
     assert_contains "$("$cli" --help)" "remote control (Stream Deck buttons, scripts): sluice ctl --help"
-    assert_eq "$("$cli" --version)" "sluice 0.15.0-beta.28"
+    assert_eq "$("$cli" --version)" "sluice 0.15.0-beta.29"
     local code=0
     "$cli" --frobnicate 2>/dev/null || code=$?
     assert_eq "$code" 2
@@ -16,6 +16,8 @@ test_help_version_and_unknown_options() {
 test_the_quick_self_test_passes_on_a_whole_copy_and_names_what_is_missing() {
     fake_tree "$HOME/s"
     assert_contains "$("$HOME/s/bin/sluice-cli" --self-test --quick)" "Self-test passed"
+    # (0.15.0-beta.29) its name in the help now: --diagnose --quick; the old name above still works
+    assert_contains "$("$HOME/s/bin/sluice-cli" --diagnose --quick)" "Self-test passed"
     mkdir -p "$HOME/.config/sluice" && echo "not json" > "$HOME/.config/sluice/config.json"
     local out code=0
     out="$("$HOME/s/bin/sluice-cli" --self-test --quick)" || code=$?
@@ -36,7 +38,7 @@ test_the_bug_report_is_written_and_cleaned_of_names() {
     local text
     text="$(cat "$HOME/report.txt")"
     assert_contains "$text" "Sluice bug report"
-    assert_contains "$text" "0.15.0-beta.28"
+    assert_contains "$text" "0.15.0-beta.29"
     assert_not_contains "$text" "$HOME"
     assert_not_contains "$text" "abc123def456"
 }

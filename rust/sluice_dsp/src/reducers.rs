@@ -101,10 +101,6 @@ impl NoiseState {
         }
     }
 
-    pub fn has_profile(&self) -> bool {
-        self.profile.is_some()
-    }
-
     pub fn set_profile(&mut self, power: Option<Vec<f64>>) {
         self.profile = power;
         match &self.profile {

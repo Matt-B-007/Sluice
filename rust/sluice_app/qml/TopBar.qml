@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The top of the window: Settings, the name and version, what the cards show, On Air and the health light.
+// The top of the window: Settings, the name and version, Set up apps, On Air and the health light. (0.15.0-beta.29: the
+// Listen / Broadcast / Both switch went; every card shows both dials.)
 import QtQuick
 import Sluice
 
@@ -7,13 +8,12 @@ Item {
     id: root
     property string version: ""
     property bool demo: false
-    property string show: "both"
     signal openSettings()
     signal openHelp(Item from)
-    signal chooseShow(string which)
     signal openOnAir(Item from)
     signal updateClicked()
     signal openApps()
+    signal demoClicked()
     property int appsAttention: 0   // (apps that need something: shown on Set up apps)
     property var update: ({})
     property string skipped: ""   // Settings › Updates › Skip this version
@@ -30,7 +30,7 @@ Item {
         Item { width: 14; height: 1 }
         Text { anchors.verticalCenter: parent.verticalCenter; text: Theme.clean ? "Sluice" : "SLUICE"; color: Theme.text; font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily; font.pixelSize: Theme.px(20); font.weight: Font.DemiBold; font.letterSpacing: Theme.clean ? 0 : 5 }
         Text { visible: !root.tight; anchors.verticalCenter: parent.verticalCenter; text: root.version; color: Theme.dim; font.family: Theme.monoFamily; font.pixelSize: Theme.px(11)}
-        HudButton { visible: root.demo; text: root.tight ? "Demo" : "Demo mode"; tone: Theme.warn }
+        HudButton { visible: root.demo; text: root.tight ? "Demo" : "Demo mode"; tone: Theme.warn; onClicked: root.demoClicked() }
         HudButton {
             // (Skip this version: no pill for that one, until a newer version comes or it is downloaded anyway)
             visible: root.update.state === "ready" || (root.update.state === "available" && root.update.version !== root.skipped)
@@ -43,17 +43,6 @@ Item {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         spacing: 8
-        Repeater {
-            model: [["monitor", "Listen"], ["stream", "Broadcast"], ["both", "Both"]]
-            HudButton {
-                required property var modelData
-                text: modelData[1]
-                tone: modelData[0] === "both" ? Theme.text : Theme.mixColor(modelData[0])
-                checked: root.show === modelData[0]
-                onClicked: root.chooseShow(modelData[0])
-            }
-        }
-        Item { width: 8; height: 1 }
         // (0.15.0-beta.24: Set up your apps, from the Help menu to here, with how many apps need something)
         HudButton {
             text: (root.tight ? "Apps" : "Set up apps") + (root.appsAttention > 0 ? "  " + root.appsAttention : "")

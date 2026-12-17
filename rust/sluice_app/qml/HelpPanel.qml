@@ -22,7 +22,6 @@ SluiceDialog {
         ["Something wrong?", [
             ["check", "Check my setup", "PipeWire, devices and what Sluice needs"],
             ["glitch", "I heard a glitch", "Puts a mark in the log (Ctrl+Shift+G)"],
-            ["refresh", "Look at devices and apps again", "After plugging something in"],
             ["report", "Report a problem", "A bug report without your private details"]]],
         ["Sluice", [
             ["about", "About Sluice", "Version, licence and credits"],
@@ -77,4 +76,5 @@ SluiceDialog {
             }
         }
     }
+    buttons: [HudButton { text: "Close"; onClicked: root.close() }]
 }

@@ -8,7 +8,10 @@
 use std::path::{Path, PathBuf};
 
 pub const APP_ID: &str = "sluice";
-pub const PNG_SIZES: [u32; 8] = [16, 24, 32, 48, 64, 128, 256, 512];
+/// The PNG icons Sluice ships beside its SVG (0.15.0-beta.29: two; a bold small one and a large one).
+pub const PNG_SIZES: [u32; 2] = [32, 256];
+/// Every size an older Sluice put in the menu, so uninstalling still takes them all away.
+pub const OLD_PNG_SIZES: [u32; 8] = [16, 24, 32, 48, 64, 128, 256, 512];
 pub const COMMAND_MARK: &str = "# Written by Sluice's install.sh";
 pub const AUTOSTART_MODES: [&str; 3] = ["off", "window", "minimized"];
 /// Keys the desktop can bind system-wide (KDE lists them under System Settings › Shortcuts › Sluice).
@@ -58,7 +61,7 @@ pub fn icon_path() -> PathBuf {
 }
 
 pub fn png_icon_paths() -> Vec<PathBuf> {
-    PNG_SIZES
+    OLD_PNG_SIZES
         .iter()
         .map(|s| data_home().join(format!("icons/hicolor/{s}x{s}/apps/{APP_ID}.png")))
         .collect()
@@ -182,7 +185,8 @@ pub fn autostart_text(minimized: bool, script: &Path) -> String {
 /// The icons Sluice ships (in its data folder) and where the menu's copies go.
 fn icon_pairs(data: &Path) -> Vec<(PathBuf, PathBuf)> {
     let mut pairs = vec![(data.join("sluice-launcher.svg"), icon_path())];
-    for (size, target) in PNG_SIZES.iter().zip(png_icon_paths()) {
+    for size in PNG_SIZES {
+        let target = data_home().join(format!("icons/hicolor/{size}x{size}/apps/{APP_ID}.png"));
         pairs.push((data.join(format!("png/sluice-{size}.png")), target));
     }
     pairs

@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The Python formatter's settings, for the developer tools (tools/*.py). scripts/check.sh fails on a file it would change;
+# its version is pinned in scripts/tool-versions. (0.15.0-beta.29: moved here from pyproject.toml, which went: Sluice
+# has no Python package, and its version is in one place, sluice/__init__.py.)
+line-length = 130
+target-version = "py310"
+extend-exclude = ["themes", "rust"]
+
+[format]
+quote-style = "double"

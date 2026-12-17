@@ -18,8 +18,6 @@ Item {
     property bool linked: false
     property string caption: ""
     property bool editing: false     // typing a level (Enter or a right-click)
-    property string readout: ""     // the Console look's readout style under the number ("" for none)
-    readonly property bool showsReadout: !Theme.clean && readout !== ""
     signal moved(real db)
     // (0.15.0-beta.22) While you drag or turn it, the dial shows its own number at once and tells the mixer it is held, so
     // the sound follows at once and the settings are saved once, when you let go (see HOLD in mixer.rs).
@@ -214,32 +212,13 @@ Item {
             root.bead(g, c, c, r)
         }
     }
-    Readout {
-        // only as large as the strip it draws in (0.15.0-beta.22: it covered the whole dial, so 15 times a second every dial
-        // cleared and sent a picture eleven times the size; the readouts were most of what the window cost). Style L, the
-        // code rain, fills the dial's centre and keeps the whole dial.
-        readonly property bool wholeDial: root.readout === "L"
-        readonly property real margin: 5 * root.k
-        readonly property rect strip: Qt.rect(root.width / 2 - 28 * root.k, root.height / 2 + 12 * root.k, 56 * root.k, 17.5 * root.k)
-        x: wholeDial ? 0 : strip.x - margin
-        y: wholeDial ? 0 : strip.y - margin
-        width: wholeDial ? root.width : strip.width + 2 * margin
-        height: wholeDial ? root.height : strip.height + 2 * margin
-        visible: root.showsReadout
-        style: root.showsReadout ? root.readout : ""
-        level: root.live
-        color: root.color
-        light: Theme.mixTextColor(root.color === Theme.cast ? "stream" : "monitor")
-        box: wholeDial ? strip : Qt.rect(margin, margin, strip.width, strip.height)
-        fieldRadius: 30 * root.k
-    }
     Column {
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: Theme.clean ? -2 * root.k : (root.showsReadout ? -11 * root.k : -4 * root.k)
+        anchors.verticalCenterOffset: Theme.clean ? -2 * root.k : -4 * root.k
         spacing: 0
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: root.muted ? Theme.cased("Muted") : Theme.levelUnits === "db" ? Theme.dbText(root.shownDb) : Theme.levelText(root.shownDb)
+            text: root.muted ? Theme.cased("Muted") : Theme.levelText(root.shownDb)
             color: root.muted ? (root.muteColor === Theme.mute ? Theme.muteText : Theme.text2) : Theme.text
             font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily
             font.pixelSize: (root.muted ? 13 : (Theme.clean ? 21 : 20)) * root.k
@@ -247,7 +226,7 @@ Item {
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            visible: !root.muted && Theme.levelUnits === "both"
+            visible: !root.muted
             text: Theme.cased(Theme.dbText(root.shownDb))
             color: Theme.dim
             font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily
@@ -329,7 +308,7 @@ Item {
         if (e.key === Qt.Key_Home) { root.moved(0); e.accepted = true }
         else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && !root.editing) { root.typeLevel(); e.accepted = true }
     }
-    function typeLevel() { typing.text = Theme.levelUnits === "percent" ? Theme.levelText(root.db) : (Math.round(root.db * 10) / 10).toString(); root.editing = true; typing.selectAll(); typing.forceActiveFocus() }
+    function typeLevel() { typing.text = (Math.round(root.db * 10) / 10).toString(); root.editing = true; typing.selectAll(); typing.forceActiveFocus() }
     function typed(text) {
         var t = text.trim().toLowerCase(), v = parseFloat(t.replace("db", "").replace("%", "").replace("−", "-"))
         if (!isNaN(v)) root.moved(Math.max(Theme.minDb, Math.min(Theme.maxDb, t.indexOf("%") >= 0 ? Theme.pctToDb(v) : v)))
@@ -354,12 +333,10 @@ Item {
         }
     }
     // One step of the wheel or an arrow key moves the number you see by one (0.15.0-beta.20; beta.19 moved 1 dB, which is
-    // about 4% near 100%): 1% when the dial shows percent, 1 dB when it shows dB (Settings › Look › Show levels as).
-    // Shift: a fine step of 0.1 dB.
+    // about 4% near 100%): 1%, the big number the dial shows. Shift: a fine step of 0.1 dB.
     function stepped(fromDb, steps, fine) {
         var to
         if (fine) to = Math.round(fromDb * 10) / 10 + 0.1 * steps
-        else if (Theme.levelUnits === "db") to = Math.round(fromDb) + steps
         else {
             var pct = Math.round(Theme.dbToPct(fromDb)) + steps
             var lowest = Math.round(Theme.dbToPct(Theme.minDb + 0.001)) + 1   // (just above silence, 0%, is 11%)

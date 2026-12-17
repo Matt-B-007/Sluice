@@ -10,15 +10,16 @@ Panel {
     property var levels: ({})        // the sound now: { "monitor": 0..1, "stream": 0..1 }
     property var mixer: null
     property real heldDb: NaN        // the level of a dial being held (for its linked partner)
-    property string showing: "both"   // the top bar's Show switch: "monitor", "stream" or "both"
     signal effectsRequested()
     signal menuRequested(Item from)
+    signal whatRequested()     // a click on what plays (0.15.0-beta.29)
+    signal renameRequested()   // a double-click on the name
     tone: channel.color || Theme.live
     padding: 14
     implicitHeight: 252   // (0.15.0-beta.19: 238 left the mute buttons on the card's bottom edge)
     property var sourceList: []     // [[PipeWire's name, the name people read], …] (Main.qml)
     property var appNames: ({})     // an app's key -> its name, from the programs installed (Main.qml)
-    readonly property var mixIds: showing === "both" ? ["monitor", "stream"] : [showing]
+    readonly property var mixIds: ["monitor", "stream"]
     readonly property string what: {
         var parts = []
         var devices = channel.devices || [], apps = channel.apps || []
@@ -27,7 +28,8 @@ Panel {
             var named = root.sourceList.find(function(s) { return s[0] === devices[i] })
             parts.push(devices[i] === "" ? "Default mic" : named ? named[1] : devices[i])
         }
-        for (var j = 0; j < apps.length; j++) parts.push(root.appNames[apps[j]] || apps[j])   // ("Baldur's Gate 3", not steam:1086940)
+        // ("Baldur's Gate 3", not steam:1086940; a Steam game Sluice has no title for is "A Steam game", 0.15.0-beta.29)
+        for (var j = 0; j < apps.length; j++) parts.push(root.appNames[apps[j]] || (apps[j].indexOf("steam:") === 0 ? "A Steam game" : apps[j]))
         return parts.join("  ·  ")
     }
 
@@ -38,17 +40,27 @@ Panel {
         Rectangle {
             width: 32; height: 32
             radius: Theme.clean ? 16 : 3
-            color: Theme.clean ? Qt.rgba(Qt.color(root.tone).r, Qt.color(root.tone).g, Qt.color(root.tone).b, 0.22) : root.tone
+            // (Glass: a stronger tint, as the card behind it is see-through: 0.15.0-beta.29)
+            color: Theme.clean ? Qt.rgba(Qt.color(root.tone).r, Qt.color(root.tone).g, Qt.color(root.tone).b, Theme.frosted ? 0.38 : 0.22) : root.tone
             Text { anchors.centerIn: parent; text: root.channel.label.charAt(0).toUpperCase(); color: Theme.clean ? root.tone : "#0b0e13"; font.family: Theme.textFamily; font.pixelSize: Theme.px(15); font.weight: Font.Bold }
         }
         Column {
             width: parent.width - 32 - fx.width - more.width - 3 * 10
             spacing: 2
-            Text { text: Theme.cased(root.channel.label); color: Theme.text; font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily; font.pixelSize: Theme.px(Theme.clean ? 16 : 15); font.weight: Font.DemiBold; font.letterSpacing: Theme.clean ? 0 : 2; elide: Text.ElideRight; width: parent.width }
-            Text { text: root.what || (Theme.clean ? "Every app on no other channel" : "Every app on no other channel"); color: Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(12); elide: Text.ElideRight; width: parent.width }
+            Text {
+                text: Theme.cased(root.channel.label); color: Theme.text; font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily; font.pixelSize: Theme.px(Theme.clean ? 16 : 15); font.weight: Font.DemiBold; font.letterSpacing: Theme.clean ? 0 : 2; elide: Text.ElideRight; width: parent.width
+                MouseArea { anchors.fill: parent; onDoubleClicked: root.renameRequested() }
+            }
+            Text {
+                text: root.what || (root.channel.id === "desktop" ? "Every app on no other channel" : "Nothing yet · click to add apps")
+                color: whatMouse.containsMouse ? Theme.text2 : Theme.dim; font.family: Theme.clean ? Theme.textFamily : Theme.monoFamily; font.pixelSize: Theme.px(12); elide: Text.ElideRight; width: parent.width
+                MouseArea { id: whatMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.whatRequested() }
+                Accessible.role: Accessible.Button
+                Accessible.name: root.channel.label + ": what plays here"
+            }
         }
         HudButton { id: fx; text: (root.channel.effects || []).length ? "FX " + root.channel.effects.length : "FX"; height: 32; onClicked: root.effectsRequested(); Accessible.name: root.channel.label + " effects" }
-        HudButton { id: more; text: "•••"; width: 30; height: 32; onClicked: root.menuRequested(more); Accessible.name: root.channel.label + ": more" }
+        HudButton { id: more; text: "⋯"; width: 36; height: 32; onClicked: root.menuRequested(more); Accessible.name: root.channel.label + ": more" }
     }
     Row {
         anchors.top: head.bottom; anchors.topMargin: 14
@@ -72,7 +84,6 @@ Panel {
                     muted: parent.muted
                     linked: !!root.channel.linked
                     caption: Theme.mixName(modelData)
-                    readout: Theme.styleFor(root.channel)
                     mixer: root.mixer
                     outsideHeld: root.channel.linked ? root.heldDb : NaN   // (a linked partner follows while one is held)
                     onMoved: function(db) { root.heldDb = db; if (root.mixer) root.mixer.set_level(root.channel.id, modelData, db) }
@@ -111,7 +122,6 @@ Panel {
     }
     // the link between the two dials
     Item {
-        visible: root.showing === "both"
         x: parent.width / 2 - 20; y: head.height + 14 + 34
         width: 40; height: 46
         activeFocusOnTab: true

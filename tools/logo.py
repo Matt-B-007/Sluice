@@ -21,7 +21,7 @@ SPINE = [
     (-0.14, -0.56),
     (-0.33, -0.42),
 ]
-SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
+SIZES = (32, 256)  # (0.15.0-beta.29: the SVG plus a bold small icon and a large one)
 
 
 def s_path(scale: float = 57.5 * 0.84, centre: float = 64.0) -> str:
@@ -75,7 +75,8 @@ the large PNGs come from the Blender render (docs/logo-render.png). -->
 # ------------------------------------------------------------------------------------------ the system tray icon
 TRAY_STATES = ("idle", "talking", "muted", "disconnected")
 # 0.13.1: the House Standard's amber and red status colours; 0.15.0-beta.10: blue for an update
-TRAY_DOTS = {"warning": "#fbbf24", "problem": "#f87171", "update": "#60a5fa"}
+# (0.15.0-beta.29: no update dot; an update shows in the window, as the house standard says)
+TRAY_DOTS = {"warning": "#fbbf24", "problem": "#f87171"}
 
 
 # 0.15.0-beta.16: the new logo (the dial ring from Listen blue to Broadcast orange, a silver S). Idle: the logo as it is.

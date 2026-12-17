@@ -10,18 +10,27 @@ Item {
     property var window: null
     property var mixer: null
     property string state: "idle"       // idle, talking, muted, disconnected
-    property string dot: ""             // "", warning, problem, update
+    property string dot: ""             // "", warning, problem (0.15.0-beta.29: an update shows in the window, not here)
     property string tooltip: "Sluice"
     property string dataDir: ""
-    property string style: "colour"     // colour, light (for dark panels), dark (for light panels): Settings › Your desktop
+    // (0.15.0-beta.29) the icon follows the desktop's theme, as the other icons on the panel do: white on a dark theme,
+    // dark on a light one (it was a choice in Settings, with a colour one as well)
+    SystemPalette { id: desktop; colorGroup: SystemPalette.Active }
+    readonly property string style: desktop.window.hslLightness < 0.5 ? "light" : "dark"
+    readonly property string iconPath: dataDir ? dataDir + "tray/" + style + "/" + state + (dot ? "-" + dot : "") + ".png" : ""
+    // shown once the picture is set, a moment later: shown first, Qt warned "No Icon set" (0.15.0-beta.29)
+    property bool ready: false
+    onIconPathChanged: Qt.callLater(function() { root.ready = root.iconPath !== "" })
     readonly property bool available: icon.available
+    // a message from the tray, for something to know while the window is hidden (0.15.0-beta.29)
+    function tell(title, text) { if (icon.supportsMessages) icon.showMessage(title, text) }
     signal toggleWindow()
     signal openOnAir()
     signal quitSluice()
     Platform.SystemTrayIcon {
         id: icon
-        visible: root.dataDir !== ""  // (once the picture is known)
-        icon.source: root.dataDir ? root.dataDir + "tray/" + (root.style === "light" || root.style === "dark" ? root.style + "/" : "") + root.state + (root.dot ? "-" + root.dot : "") + ".png" : ""
+        visible: root.ready
+        icon.source: root.iconPath
         tooltip: root.tooltip
         onActivated: function(reason) {
             if (reason === Platform.SystemTrayIcon.Trigger) root.toggleWindow()

@@ -278,8 +278,8 @@ report="$XDG_RUNTIME_DIR/report.txt"
 [ -s "$report" ] || fail "the window did not write its bug report"
 # (a copy for a person to read, when asked: SLUICE_KEEP_REPORT=file)
 if [ -n "${SLUICE_KEEP_REPORT:-}" ]; then cp "$report" "$SLUICE_KEEP_REPORT"; fi
-for part in "== Warnings" "== Window and graphics" "Qt Quick draws with" "graphics cards:" "== Desktop widgets" \
-    "== Controllers" "memory " "MB its own" "smoothness " "plugins taken off:" "  devices: " "  apps: " "  effects: " \
+for part in "== Warnings" "== Window and graphics" "Qt Quick draws with" "graphics cards:" \
+    "memory " "MB its own" "reduce effects " "plugins taken off:" "  devices: " "  apps: " "  effects: " \
     "PipeWire 1." "== Log" "graphics card drawing:" "== Last session" "computer: " "installed: " "set for drawing: " \
     "== Your sound devices" "== App moves" "running for " "the most "; do
     grep -qF -- "$part" "$report" || fail "the bug report has no \"$part\""

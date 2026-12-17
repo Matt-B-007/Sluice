@@ -59,6 +59,15 @@ pub fn friendly(app: &str) -> String {
     match app.trim().to_lowercase().as_str() {
         "webrtc voiceengine" => "Discord".into(),
         "obs" | "obs-studio" | "com.obsproject.studio" => "OBS".into(),
+        // (0.15.0-beta.29) a program's name as its binary is spelt ("discord", "firefox") starts with a capital, and a
+        // Steam game Sluice has no title for is never shown by its number
+        n if n.starts_with("steam:") => "A Steam game".into(),
+        n if !n.is_empty() && app.trim() == n && !n.contains(' ') => {
+            let mut c = n.chars();
+            c.next()
+                .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                .unwrap_or_default()
+        }
         _ => app.to_string(),
     }
 }
@@ -114,6 +123,16 @@ fn channel_of<'a>(chs: &'a [Ch], key: &str) -> Option<&'a Ch> {
     let key = key.to_lowercase();
     chs.iter()
         .find(|c| c.id != "desktop" && c.apps.contains(&key))
+}
+
+/// One line per thing said (0.15.0-beta.29): an app with several streams (Discord's voice and its sounds) or several
+/// recordings was listed once for each.
+fn dedupe(checks: Vec<Value>) -> Vec<Value> {
+    let mut seen = BTreeSet::new();
+    checks
+        .into_iter()
+        .filter(|c| seen.insert(c["text"].as_str().unwrap_or_default().to_string()))
+        .collect()
 }
 
 fn status(checks: &[Value], running: bool, idle: &str) -> Value {
@@ -279,6 +298,7 @@ fn voice_card(seen: &Seen, apps: &VoiceApps, problems: &mut Vec<Value>) -> Value
             ));
         }
     }
+    let checks = dedupe(checks);
     let steps: Vec<[&str; 2]> = if key == "discord" {
         vec![
             [
@@ -546,12 +566,19 @@ fn apps_card(chs: &[Ch], live: &Live) -> Value {
             )),
         }
     }
+    let checks = dedupe(checks);
     let running = !checks.is_empty();
     let good = checks.iter().filter(|c| c["ok"] == true).count();
-    let status = if good > 0 {
+    let desktop = checks.len() - good;
+    // (0.15.0-beta.29: "Nothing to set" showed above a list of apps playing on Desktop)
+    let status = if good > 0 && desktop == 0 {
         json!({"ok": true, "text": format!("{good} playing on their channels")})
+    } else if good > 0 {
+        json!({"ok": true, "text": format!("{good} on their channels, {desktop} on Desktop")})
+    } else if desktop > 0 {
+        json!({"ok": null, "text": format!("{desktop} playing on Desktop")})
     } else {
-        json!({"ok": null, "text": "Nothing to set"})
+        json!({"ok": null, "text": "Nothing playing"})
     };
     json!({"key": "apps", "title": "Games, browsers and music", "icon": "gamepad", "status": status, "running": running,
            "steps": [
@@ -622,7 +649,8 @@ mod tests {
         assert_eq!(calls["status"]["ok"], false);
         assert_eq!(
             s["problems"][0]["title"],
-            "zoom hears your microphone directly"
+            // (0.15.0-beta.29: a program known only by its lowercase name is written with a capital)
+            "Zoom hears your microphone directly"
         );
         assert_eq!(s["problems"][0]["button"][1], "mic:zoom");
     }

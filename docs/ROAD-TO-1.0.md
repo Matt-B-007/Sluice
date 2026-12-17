@@ -19,13 +19,13 @@ Wave XLR Pro. A report (`sluice --report`) from each of these, with nothing seri
 - [ ] Ubuntu or Linux Mint (22.04 or newer)
 - [ ] An X11 session (any distribution)
 - [ ] A computer without an Elgato interface (a plain USB microphone or headset)
-- [ ] Controllers: a Stream Deck or a MIDI controller
+- [ ] A Stream Deck (MIDI controllers went in 0.15.0-beta.29)
 - [ ] A recording device on a channel other than Mic (a capture card, a second microphone)
 
 ### Installs like any other app
 - [x] The one-command install (`get.sh`) and the release zip (`install.sh`)
 - [x] An Arch package in the repository (`packaging/aur`), built from source (0.15.0-beta.12)
-- [ ] The Arch package published on the AUR, and installed from there on a clean system ([PUBLISHING.md](PUBLISHING.md))
+- [ ] The Arch package published on the AUR, and installed from there on a clean system ([RELEASING.md](../RELEASING.md))
 
 ### The rewrite (decided 2026-12-06: before 1.0)
 - [x] VST3 plugins no longer loaded; every effect runs in the Rust engine; pedalboard only for the tests (0.15.0-beta.13)

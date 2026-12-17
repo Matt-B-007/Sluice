@@ -36,6 +36,11 @@ SluiceDialog {
     property string obsText: ""
     property var obsNames: []
     function source(name) { return (obs.sources || []).find(function(x) { return x.name === name }) || ({ name: name, device: "", level_db: -90, volume_db: 0 }) }
+    readonly property bool obsRecordsBroadcast: (obs.sources || []).some(function(x) { return (x.device || "").indexOf("sluice_stream") === 0 && !x.muted })
+    readonly property string broadcastText: stream && stream.mute ? "Broadcast is muted: your stream hears nothing"
+        : obs.status !== "connected" ? "Broadcast is on. OBS is not connected yet"
+        : obsRecordsBroadcast ? "Broadcast is on, and OBS records it"
+        : "Broadcast is on, but no OBS source records Sluice: Broadcast"
     title: "On air"
     dialogWidth: 520
     Column {
@@ -48,7 +53,8 @@ SluiceDialog {
         Row {
             spacing: 10
             Rectangle { width: 12; height: 12; radius: 6; anchors.verticalCenter: parent.verticalCenter; color: root.stream && root.stream.mute ? Theme.mute : Theme.cast }
-            Text { text: root.stream && root.stream.mute ? "Broadcast is muted: your stream hears nothing" : "Broadcast is on: OBS records “Sluice: Broadcast”"; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(14); wrapMode: Text.WordWrap; width: 320 }
+            // (0.15.0-beta.29: it said OBS records Broadcast even while OBS was not connected, or recorded something else)
+            Text { text: root.broadcastText; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(14); wrapMode: Text.WordWrap; width: root.availableWidth - 22 }
         }
         // Hear my stream (0.15.0-beta.24: here, from the Help menu)
         SluiceSwitch {
@@ -61,12 +67,11 @@ SluiceDialog {
         Row {
             spacing: 8
             HudButton { text: root.micMuted ? "Unmute mic" : "Mute mic"; tone: Theme.mute; checked: root.micMuted; onClicked: root.mixer.set_mic_muted(!root.micMuted) }
-            HudButton { text: root.stream && root.stream.mute ? "Unmute Broadcast" : "Mute Broadcast"; tone: Theme.mute; checked: !!(root.stream && root.stream.mute); onClicked: root.mixer.set_mix_mute("stream", !(root.stream && root.stream.mute)) }
         }
         // OBS, when Sluice is connected to it: live or not, and its sound sources (which Sluice device each records)
         Text {
             visible: root.obs.status !== undefined
-            width: 370; wrapMode: Text.WordWrap
+            width: root.availableWidth; wrapMode: Text.WordWrap
             text: root.obs.status === "connected" ? "OBS " + root.obs.version + (root.obs.streaming ? " · streaming" : "") + (root.obs.recording ? " · recording" : "") : "OBS: " + (root.obs.detail || root.obs.status || "")
             color: root.obs.status === "connected" ? Theme.text : Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
         }
@@ -121,4 +126,5 @@ SluiceDialog {
         }
         Text { text: "Ctrl+M mutes your microphone from anywhere in Sluice."; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
     }
+    buttons: [HudButton { text: "Done"; tone: Theme.listen; checked: true; onClicked: root.close() }]
 }

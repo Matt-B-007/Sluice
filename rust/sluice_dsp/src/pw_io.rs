@@ -56,11 +56,6 @@ struct Shared {
     recent_start_ns: [AtomicU64; RECENT],
     recent_busy_ns: [AtomicU64; RECENT],
     block_index: AtomicU64,
-    wait_ns: AtomicU64,
-    wait_sum_ns: AtomicU64,
-    wait_peak_ns: AtomicU64,
-    peak_block_wait_ns: AtomicU64,
-    wait_blocks_seen: AtomicU64,
     native: Mutex<Option<Arc<Mutex<GraphCore>>>>,
     native_on: AtomicBool,
     native_blocks: AtomicU64,
@@ -190,7 +185,6 @@ unsafe extern "C" fn on_process(data: *mut c_void, position: *mut spa_sys::spa_i
             s.xruns_ours.fetch_add(1, Ordering::Relaxed);
         }
     }
-    s.wait_ns.store(0, Ordering::Relaxed);
     if let Ok(ports) = s.ports.try_lock() {
         if s.native_on.load(Ordering::Acquire) && run_native(s, &ports, frames, &fd.zeros) {
             // mixed in Rust
@@ -207,12 +201,9 @@ unsafe extern "C" fn on_process(data: *mut c_void, position: *mut spa_sys::spa_i
     let busy = s.now_ns().saturating_sub(start);
     s.busy_sum_ns.fetch_add(busy, Ordering::Relaxed);
     s.blocks.fetch_add(1, Ordering::Relaxed);
-    let wait = s.wait_ns.load(Ordering::Relaxed);
-    s.wait_sum_ns.fetch_add(wait, Ordering::Relaxed);
-    s.wait_peak_ns.fetch_max(wait, Ordering::Relaxed);
-    if s.busy_peak_ns.fetch_max(busy, Ordering::Relaxed) < busy {
-        s.peak_block_wait_ns.store(wait, Ordering::Relaxed);
-    }
+    // (0.15.0-beta.29: the time spent waiting for Python's lock was measured here too; it has been 0 since the window
+    // became Rust, so it went)
+    s.busy_peak_ns.fetch_max(busy, Ordering::Relaxed);
     let slot = (s.block_index.fetch_add(1, Ordering::Relaxed) as usize) % RECENT;
     s.recent_start_ns[slot].store(start, Ordering::Relaxed);
     s.recent_busy_ns[slot].store(busy, Ordering::Relaxed);
@@ -322,11 +313,6 @@ impl PwCore {
             recent_start_ns: std::array::from_fn(|_| AtomicU64::new(0)),
             recent_busy_ns: std::array::from_fn(|_| AtomicU64::new(0)),
             block_index: AtomicU64::new(0),
-            wait_ns: AtomicU64::new(0),
-            wait_sum_ns: AtomicU64::new(0),
-            wait_peak_ns: AtomicU64::new(0),
-            peak_block_wait_ns: AtomicU64::new(0),
-            wait_blocks_seen: AtomicU64::new(0),
             native: Mutex::new(None),
             native_on: AtomicBool::new(false),
             native_blocks: AtomicU64::new(0),
@@ -481,26 +467,6 @@ impl PwCore {
     /// How many blocks have run so far (a running node keeps counting; the checks use it to see sound is flowing).
     pub fn block_count(&self) -> u64 {
         self.shared.block_index.load(Ordering::Relaxed)
-    }
-
-    pub fn take_wait(&self) -> (f64, f64, f64) {
-        let s = &self.shared;
-        let total = s.wait_sum_ns.swap(0, Ordering::Relaxed);
-        let peak = s.wait_peak_ns.swap(0, Ordering::Relaxed);
-        let in_slowest = s.peak_block_wait_ns.swap(0, Ordering::Relaxed);
-        let blocks = s.block_index.load(Ordering::Relaxed).max(1);
-        let counted = s.wait_blocks_seen.swap(blocks, Ordering::Relaxed);
-        let n = blocks.saturating_sub(counted).max(1);
-        let p = s.period_ns.load(Ordering::Relaxed);
-        if p == 0 {
-            return (0.0, 0.0, 0.0);
-        }
-        let p = p as f64;
-        (
-            total as f64 / n as f64 / p,
-            peak as f64 / p,
-            in_slowest as f64 / p,
-        )
     }
 
     pub fn take_load(&self) -> (f64, f64) {

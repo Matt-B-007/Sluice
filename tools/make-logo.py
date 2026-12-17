@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from logo import SIZES, TRAY_DOTS, TRAY_PX, TRAY_STATES, TRAY_STYLES, svg, tray_glyph  # noqa: E402
+from logo import SIZES, TRAY_DOTS, TRAY_PX, TRAY_STATES, svg, tray_glyph  # noqa: E402
 
 
 def main() -> None:
@@ -58,9 +58,9 @@ def main() -> None:
     # 0.15.0-beta.16: the tray's pictures for the Rust window (it shows files): each state, with each status dot
     tray = data / "tray"
     tray.mkdir(exist_ok=True)
-    # (0.15.0-beta.19: the tray glyph, in each style: tray/<state>.png in colour, tray/light/ and tray/dark/ in one colour)
-    for style in TRAY_STYLES:
-        folder = tray if style == "colour" else tray / style
+    # (0.15.0-beta.29: tray/light/ for a dark desktop theme and tray/dark/ for a light one; the window picks by the theme)
+    for style in ("light", "dark"):
+        folder = tray / style
         folder.mkdir(exist_ok=True)
         for state in TRAY_STATES:
             for dot in (None, *TRAY_DOTS):

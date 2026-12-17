@@ -38,8 +38,8 @@ pub fn check_handshake(reply: &[u8], key: &str) -> Option<String> {
     let mut accept: Option<String> = None;
     for line in &lines[1..] {
         if let Some((name, value)) = line.split_once(':') {
-            if super::pyrules::py_strip(name).to_lowercase() == "sec-websocket-accept" {
-                accept = Some(super::pyrules::py_strip(value).to_string()); // (the last one counts, as in a dict)
+            if name.trim().to_lowercase() == "sec-websocket-accept" {
+                accept = Some(value.trim().to_string()); // (the last one counts, as in a dict)
             }
         }
     }

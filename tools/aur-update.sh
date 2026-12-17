@@ -8,7 +8,7 @@
 # same check the updater makes), and puts that checksum in the PKGBUILD. It needs curl, Python with the cryptography
 # package, and makepkg (so run it on Arch, or an Arch-based system such as CachyOS). It changes nothing outside
 # packaging/aur. Publishing is then: copy PKGBUILD and .SRCINFO into your clone of the AUR repository, commit and push
-# (docs/PUBLISHING.md says how).
+# (RELEASING.md says how).
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"

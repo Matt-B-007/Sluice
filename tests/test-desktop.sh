@@ -14,7 +14,8 @@ test_install_writes_the_entry_the_script_and_every_icon_and_uninstall_removes_th
     [ -x "$(script)" ] && [ -x "$(apps)" ] || fail "the entry and the script must be runnable"
     assert_file "$HOME/.local/share/icons/hicolor/scalable/apps/sluice.svg"
     local size
-    for size in 16 24 32 48 64 128 256 512; do
+    # (0.15.0-beta.29: the SVG and two PNGs; there were eight sizes)
+    for size in 32 256; do
         assert_file "$HOME/.local/share/icons/hicolor/${size}x${size}/apps/sluice.png"
         head -c 4 "$HOME/.local/share/icons/hicolor/${size}x${size}/apps/sluice.png" | grep -q PNG || fail "not a PNG: $size"
     done
@@ -22,10 +23,14 @@ test_install_writes_the_entry_the_script_and_every_icon_and_uninstall_removes_th
     assert_contains "$(cat "$(apps)")" "[Desktop Action MuteMic]"
     assert_contains "$(cat "$(script)")" "'$HOME/s/bin/sluice' \"\$@\""
     assert_not_contains "$(cat "$(script)")" "python"
+    # a size an older Sluice put there goes too
+    mkdir -p "$HOME/.local/share/icons/hicolor/48x48/apps"
+    cp "$HOME/.local/share/icons/hicolor/32x32/apps/sluice.png" "$HOME/.local/share/icons/hicolor/48x48/apps/sluice.png"
     "$HOME/s/bin/sluice-cli" --uninstall-desktop >/dev/null
     assert_no_file "$(apps)"
     assert_no_file "$(script)"
     assert_no_file "$HOME/.local/share/icons/hicolor/48x48/apps/sluice.png"
+    assert_no_file "$HOME/.local/share/icons/hicolor/256x256/apps/sluice.png"
 }
 
 test_the_start_script_really_starts_sluice_and_logs_a_failure() {

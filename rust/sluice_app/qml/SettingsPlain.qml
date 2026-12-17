@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Settings (0.15.0-beta.24: six sections, a search, pictures of the looks, and the short choices as buttons side by side;
+// Settings (0.15.0-beta.29: five sections, the fewest choices that matter; widgets, controllers, readouts, smoothness,
+// level units, the minimize and tray-icon choices went, and updates are one choice)
+// (0.15.0-beta.24: six sections, a search, pictures of the looks, and the short choices as buttons side by side;
 // 0.15.0-beta.19: one design for everyone, in four sections). Until beta.18 there were two Settings pages, this
 // long single column and a KDE (Kirigami) one, with the choices in a different order; testers found it confusing. Now: a
 // list of sections on the left (Look, Your desktop, Updates, Your settings), each choice's name and a short
-// note on the left of it and the control on the right, and only the choices for the look in use (the accent colour and
-// dial readouts for Console, the background for Glass). The delay (buffer) moved to Audio health in the main window; the
+// note on the left of it and the control on the right, and only the choices for the look in use (the accent colour for
+// Console, the background for Glass). The delay (buffer) moved to Audio health in the main window; the
 // settings that were in the Help menu are here. `action` asks the main window for what it does (dialogs, the window).
 import QtQuick
 import QtQuick.Controls
@@ -17,26 +19,20 @@ Item {
     property var mixer: null
     property var settings: ({})
     property var update: ({})
-    property bool widgetsShown: true
     property int section: 0
     signal action(string what)
-    readonly property var sections: ["Look", "Sound", "Desktop", "Widgets and controllers", "Updates", "Backup and reset"]
+    readonly property var sections: ["Look", "Sound", "Desktop", "Updates", "Backup and reset"]
     // the search: each choice's name, its section, and other words people may look for it by
     property string query: ""
     readonly property var findable: [
         ["Look", 0, "console clean glass theme style appearance"], ["Frost", 0, "glass blur"], ["Background", 0, "wallpaper picture glass"],
-        ["Accent colour", 0, "color highlight"], ["Dial readouts", 0, "animation display"], ["Show levels as", 0, "percent db units"],
-        ["Smoothness", 0, "frame rate fps power"], ["Text size", 0, "font bigger accessibility"], ["Reduce effects", 0, "glow animation accessibility"],
-        ["Delay", 1, "buffer latency crackle crackling"], ["Voice apps use Sluice: Mic", 1, "discord zoom microphone"],
-        ["OBS gets all your channels", 1, "obs desktop audio stream"],
+        ["Accent colour", 0, "color highlight"], ["Text size", 0, "font bigger accessibility"], ["Reduce effects", 0, "glow animation accessibility power"],
+        ["Delay", 1, "buffer latency crackle crackling automatic"], ["Voice apps use Sluice: Mic", 1, "discord zoom microphone"],
+        ["OBS gets all your channels", 1, "obs desktop audio stream"], ["Lower music while I talk", 1, "duck ducking music voice"],
         ["Start Sluice when I log in", 2, "autostart login boot"], ["When I close the window", 2, "tray quit"],
-        ["When I minimize the window", 2, "tray taskbar"], ["Tray icon", 2, "panel colour dark white"],
-        ["Applications menu", 2, "launcher menu entry"], ["The window", 2, "size full screen reset"],
-        ["Desktop widgets", 3, "dials desktop overlay"], ["Controllers", 3, "midi knobs buttons"],
-        ["Check for updates", 4, "update version"], ["Check every day", 4, "update daily"],
-        ["Put updates in by themselves", 4, "automatic update"], ["Channel", 4, "beta stable update"],
-        ["Save or use a file", 5, "export import backup"], ["Go back to earlier settings", 5, "restore backup undo"],
-        ["Folders", 5, "logs settings folder"], ["Start over", 5, "reset defaults"], ["Uninstall", 5, "remove delete"]]
+        ["Updates", 3, "update version automatic daily check"], ["Channel", 3, "beta stable update"],
+        ["Save or use a file", 4, "export import backup"], ["Go back to earlier settings", 4, "restore backup undo"],
+        ["Folders", 4, "logs settings folder"], ["Start over", 4, "reset defaults"], ["Uninstall", 4, "remove delete"]]
     readonly property var found: {
         var q = query.trim().toLowerCase()
         if (!q) return []
@@ -308,69 +304,6 @@ Item {
                     }
                 }
             }
-            Line {
-                visible: root.console_
-                name: "Dial readouts"
-                note: (root.settings.readout_mode || "auto") === "all"
-                    ? Theme.readoutStyles[Math.max(0, "ABCDEFGHIJKLMNOP".indexOf(root.settings.readout_all || "A"))][2]
-                    : (root.settings.readout_mode || "auto") === "auto"
-                    ? "A heartbeat for voices, warp rings for games, a spectrum for music, pulse bars for the rest."
-                    : "The small live display under each dial's number."
-                SluiceCombo {
-                    Layout.fillWidth: true
-                    model: ["By each channel's kind", "The same on every dial", "Each channel its own"]
-                    selected: Math.max(0, ["auto", "all", "each"].indexOf(root.settings.readout_mode || "auto"))
-                    onActivated: function(i) { root.set("readout_mode", ["auto", "all", "each"][i]) }
-                    Accessible.name: "Dial readouts"
-                }
-                SluiceCombo {
-                    visible: (root.settings.readout_mode || "auto") === "all"
-                    Layout.fillWidth: true
-                    model: Theme.readoutStyles.map(function(r) { return r[0] + "  " + r[1] })
-                    selected: Math.max(0, "ABCDEFGHIJKLMNOP".indexOf(root.settings.readout_all || "A"))
-                    onActivated: function(i) { root.set("readout_all", Theme.readoutStyles[i][0]) }
-                    Accessible.name: "Readout on every dial"
-                }
-                Repeater {
-                    model: (root.settings.readout_mode || "auto") === "each" ? (root.settings.channels || []) : []
-                    RowLayout {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        spacing: 8
-                        Label { text: modelData.label; color: Theme.text2; font.family: Theme.textFamily; Layout.preferredWidth: 90; elide: Text.ElideRight }
-                        SluiceCombo {
-                            Layout.fillWidth: true
-                            model: Theme.readoutStyles.map(function(r) { return r[0] + "  " + r[1] })
-                            selected: Math.max(0, "ABCDEFGHIJKLMNOP".indexOf(Theme.styleFor(modelData)))
-                            onActivated: function(i) {
-                                var each = JSON.parse(JSON.stringify(root.settings.readout_each || {}))
-                                each[modelData.id] = Theme.readoutStyles[i][0]
-                                root.set("readout_each", each)
-                            }
-                            Accessible.name: "Readout for " + modelData.label
-                        }
-                    }
-                }
-            }
-            Line {
-                name: "Show levels as"
-                Seg {
-                    options: [["both", "Both"], ["percent", "Percent"], ["db", "dB"]]
-                    current: root.settings.level_units || "both"
-                    onPicked: function(v) { root.set("level_units", v) }
-                    Accessible.name: "Show levels as"
-                }
-            }
-            Line {
-                name: "Smoothness"
-                note: "How often meters move: Light 15 times a second (the least power), Smooth 30, Max with the audio."
-                Seg {
-                    options: [["light", "Light"], ["smooth", "Smooth"], ["max", "Max"]]
-                    current: root.settings.smoothness || "smooth"
-                    onPicked: function(v) { root.set("smoothness", v) }
-                    Accessible.name: "Smoothness"
-                }
-            }
             Gap {}
             Line {
                 name: "Text size"
@@ -383,7 +316,7 @@ Item {
             }
             Line {
                 name: "Reduce effects"
-                note: "No glows or moving readouts, and the lightest redrawing."
+                note: "No glows, and the lightest redrawing (15 times a second instead of 30)."
                 SluiceSwitch {
                     checked: !!root.settings.reduce_effects
                     onToggled: root.set("reduce_effects", checked)
@@ -397,10 +330,10 @@ Item {
             Heading { text: "Sound" }
             Line {
                 name: "Delay"
-                note: "How much sound PipeWire holds. Larger stops crackles, with a little more delay; it changes at once. Audio health on the main window suggests one if the sound crackles."
+                note: "How much sound PipeWire holds. Auto leaves it to PipeWire; larger stops crackles, with a little more delay. It changes at once. Audio health on the main window suggests one if the sound crackles."
                 Seg {
-                    options: [[256, "5 ms"], [512, "11 ms"], [1024, "21 ms"], [2048, "43 ms"]]
-                    current: root.settings.buffer_frames || 1024
+                    options: [[0, "Auto"], [256, "5 ms"], [512, "11 ms"], [1024, "21 ms"], [2048, "43 ms"]]
+                    current: root.settings.buffer_frames || 0
                     onPicked: function(v) { root.set("buffer_frames", v) }
                     Accessible.name: "Delay"
                 }
@@ -412,15 +345,16 @@ Item {
                 SluiceSwitch { checked: root.settings.voice_mic_auto !== false; onToggled: root.set("voice_mic_auto", checked); Accessible.name: "Voice apps use Sluice: Mic" }
             }
             Line {
+                name: "Lower music while I talk"
+                note: "Music goes down by 12 dB while your microphone hears you, and back up a moment after you stop. For a channel called Music."
+                SluiceSwitch { checked: !!root.settings.duck_music; onToggled: root.set("duck_music", checked); Accessible.name: "Lower music while I talk" }
+            }
+            Line {
                 name: "OBS gets all your channels"
                 note: "OBS's Desktop Audio becomes everything but your mic."
                 SluiceSwitch { checked: root.settings.obs_desktop_auto !== false; onToggled: root.set("obs_desktop_auto", checked); Accessible.name: "OBS gets all your channels" }
             }
-            Line {
-                name: "Your apps, step by step"
-                note: "Discord, OBS, calls and games: what each one needs, and whether it is set up."
-                Push { text: "Set up your apps…"; onClicked: root.action("apps") }
-            }
+            // (0.15.0-beta.29: Set up your apps is the top bar's Set up apps button only)
         }
 
         // ---------------------------------------------------------------------------------------------- Desktop
@@ -448,61 +382,6 @@ Item {
                     onActivated: function(i) { root.set("close_action", i ? "quit" : "tray") }
                     Accessible.name: "When I close the window"
                 }
-            }
-            Line {
-                name: "When I minimize the window"
-                SluiceCombo {
-                    Layout.fillWidth: true
-                    model: ["Keep it in the taskbar", "Hide it in the tray"]
-                    selected: root.settings.minimize_to_tray ? 1 : 0
-                    onActivated: function(i) { root.set("minimize_to_tray", i === 1) }
-                    Accessible.name: "When I minimize the window"
-                }
-            }
-            Line {
-                name: "Tray icon"
-                note: "White or dark matches the other icons on your panel."
-                SluiceCombo {
-                    Layout.fillWidth: true
-                    model: ["In colour", "White (for a dark panel)", "Dark (for a light panel)"]
-                    selected: Math.max(0, ["colour", "light", "dark"].indexOf(root.settings.tray_style || "colour"))
-                    onActivated: function(i) { root.set("tray_style", ["colour", "light", "dark"][i]) }
-                    Accessible.name: "Tray icon"
-                }
-            }
-            Line {
-                name: "Applications menu"
-                note: "Sluice in your desktop's list of programs."
-                Push { text: "Add Sluice to the menu"; onClicked: root.action("menu-entry") }
-            }
-            Line {
-                name: "The window"
-                note: "F11 makes it full screen."
-                Push { text: "Reset its size"; onClicked: root.action("window-reset") }
-            }
-        }
-
-        // ------------------------------------------------------------------------------- Widgets and controllers
-        Page {
-            Heading { text: "Widgets and controllers" }
-            Line {
-                name: "Desktop widgets"
-                note: "Dials you put on the desktop from a channel's ⋯ menu."
-                SluiceSwitch {
-                    text: "Show my widgets"
-                    checked: root.widgetsShown
-                    onToggled: root.action(checked ? "widgets-show" : "widgets-hide")
-                }
-                Push {
-                    text: "Close all widgets"
-                    enabled: (root.settings.desktop_widgets || []).length > 0
-                    onClicked: root.action("widgets-close")
-                }
-            }
-            Line {
-                name: "Controllers"
-                note: "MIDI knobs and buttons for your channels."
-                Push { text: "Set up controllers…"; onClicked: root.action("controllers") }
             }
         }
 
@@ -541,15 +420,18 @@ Item {
                 text: "Skipped: " + (root.settings.skipped_version || "") + ". The daily check does not offer it; a newer one is offered as usual."
             }
             Gap {}
+            // (0.15.0-beta.29: one choice; it was a daily-check switch and an install-by-themselves switch)
             Line {
-                name: "Check every day"
-                SluiceSwitch { checked: !!root.settings.check_daily; onToggled: root.set("check_daily", checked); Accessible.name: "Check for updates every day" }
+                name: "Updates"
+                SluiceCombo {
+                    Layout.fillWidth: true
+                    model: ["Only when I check", "Tell me when there is one", "Put them in by themselves"]
+                    selected: root.settings.auto_update ? 2 : root.settings.check_daily ? 1 : 0
+                    onActivated: function(i) { root.set("check_daily", i > 0); root.set("auto_update", i === 2) }
+                    Accessible.name: "Updates"
+                }
             }
-            Line {
-                name: "Put updates in by themselves"
-                note: "Signed updates are downloaded, checked and put in; Sluice restarts when you next close it."
-                SluiceSwitch { checked: !!root.settings.auto_update; onToggled: root.set("auto_update", checked); Accessible.name: "Put updates in by themselves" }
-            }
+            Note { text: "Signed updates are checked once a day; put in by themselves, Sluice restarts into the new one when you next close it." }
             Line {
                 name: "Channel"
                 note: "Beta gets test versions before everyone else."
@@ -600,7 +482,9 @@ Item {
                 title: "Export settings"
                 fileMode: Platform.FileDialog.SaveFile
                 nameFilters: ["Settings (*.json)"]
-                currentFile: "file://" + root.home + "/sluice-settings.json"
+                // (0.15.0-beta.29: it opened with no folder and no name in some file pickers; both are given, and the name has the day)
+                folder: "file://" + root.home
+                currentFile: "file://" + root.home + "/sluice-settings-" + new Date().toISOString().slice(0, 10) + ".json"
                 onAccepted: fileNote.text = root.mixer.export_settings(file.toString())
             }
             Platform.FileDialog {
@@ -608,6 +492,7 @@ Item {
                 title: "Import settings"
                 fileMode: Platform.FileDialog.OpenFile
                 nameFilters: ["Settings (*.json)"]
+                folder: "file://" + root.home
                 onAccepted: { fileNote.text = root.mixer.import_settings(file.toString()); backupList.refresh() }
             }
             Line {
@@ -622,7 +507,20 @@ Item {
             Line {
                 name: "Start over"
                 note: "Every setting back to how a fresh Sluice starts. Your current ones are kept as a copy."
-                Push { text: "Reset all settings…"; onClicked: root.action("reset") }
+                Push { visible: !resetAsk.visible; text: "Reset all settings…"; onClicked: { resetAsk.visible = true; fileNote.text = "" } }
+            }
+            // (0.15.0-beta.29: asked here, in Settings; the question opened in the main window, behind this one)
+            ColumnLayout {
+                id: resetAsk
+                visible: false
+                Layout.fillWidth: true
+                spacing: 8
+                Note { text: "Put every setting back to how a fresh Sluice starts: the default channels, levels, effects, look and options? Your current settings are kept, and Go back to earlier settings brings them back."; color: Theme.text2 }
+                RowLayout {
+                    spacing: 8
+                    Push { text: "Cancel"; onClicked: resetAsk.visible = false }
+                    Push { text: "Reset"; onClicked: { resetAsk.visible = false; fileNote.text = root.mixer.reset_settings(); backupList.refresh() } }
+                }
             }
             Line {
                 name: "Uninstall"

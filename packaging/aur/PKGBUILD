@@ -1,6 +1,6 @@
 # Maintainer: Matt-B-007 <https://github.com/Matt-B-007>
 # Sluice's Arch package (for the AUR). tools/aur-update.sh sets _tag, pkgver and the checksum for a published release and
-# writes .SRCINFO; see docs/PUBLISHING.md, "The Arch package (AUR)".
+# writes .SRCINFO; see RELEASING.md, "The Arch package (AUR)".
 
 pkgname=sluice
 _tag=v0.15.0-beta.16
@@ -22,10 +22,6 @@ depends=(
 makedepends=(
     'rust'
     'clang'
-)
-optdepends=(
-    'layer-shell-qt: desktop widgets that place themselves and stay on top on KDE Wayland'
-    'kconfig: Sluice writes its KDE settings with kwriteconfig6'
 )
 source=("sluice-$_tag.zip::$url/releases/download/$_tag/sluice-$_tag.zip")
 sha256sums=('SKIP')
@@ -69,7 +65,7 @@ package() {
     mkdir -p "$pkgdir/usr/share/sluice"
     cp -r sluice/data "$pkgdir/usr/share/sluice/data"
     install -Dm644 sluice/data/sluice-launcher.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/sluice.svg"
-    for size in 16 24 32 48 64 128 256 512; do
+    for size in 32 256; do
         install -Dm644 "sluice/data/png/sluice-$size.png" "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/sluice.png"
     done
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
