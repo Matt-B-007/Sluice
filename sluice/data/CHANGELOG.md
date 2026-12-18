@@ -68,6 +68,11 @@ every size; with a reading of the new code it found 33 bugs. All are fixed here.
   wrong.
 
 **Tests changed, and why**
+- `tools/start-test-pipewire.sh` (it starts the private PipeWire the PipeWire checks use): on Arch, on GitHub, pipewire-pulse
+  stopped at once with "mkdir() …/pulse failed: File exists", then "failed to create context". It looks for its folder,
+  finds it missing, makes it, and takes "File exists" as fatal when something else made it in between, a race other
+  projects starting a private PipeWire have met too. The folder is made before any daemon starts, so pipewire-pulse finds
+  it, and pipewire-pulse is started again (up to three times) if it quits anyway. The checks themselves are unchanged.
 - New: `tools/test-robot.sh`, the robot, run by `scripts/check.sh` after the window test. The window itself does it when
   `SLUICE_TEST_ROBOT=1` (`app.cpp`); it never presses Quit, Uninstall, an update, Go back or Restart. Its first version
   took about 25 minutes and ran out of time on GitHub: it now waits for each popup to open rather than a fixed 300 ms after

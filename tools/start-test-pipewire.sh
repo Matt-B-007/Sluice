@@ -15,6 +15,10 @@ export XDG_RUNTIME_DIR="$runtime"
 # has even started, which made the tests flaky.
 export XDG_STATE_HOME="$runtime/state" XDG_CONFIG_HOME="$runtime/config" XDG_DATA_HOME="$runtime/data"
 mkdir -p "$XDG_STATE_HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
+# (0.16.0-beta.2) pipewire-pulse's own folder is made here, before any daemon starts: pipewire-pulse looks for it, finds it
+# missing, makes it, and takes "File exists" as fatal when something else made it in between (Arch on GitHub: "mkdir()
+# .../pulse failed: File exists", then "failed to create context"). Found there, it is not made again.
+mkdir -m 700 "$runtime/pulse"
 unset PIPEWIRE_REMOTE PULSE_SERVER
 dbus-daemon --session --address="unix:path=$runtime/bus" --fork --print-pid >"$runtime/pids"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus"
@@ -26,14 +30,25 @@ for _ in $(seq 1 100); do
 done
 wireplumber >"$runtime/wireplumber.log" 2>&1 &
 echo $! >>"$runtime/pids"
-pipewire-pulse >"$runtime/pipewire-pulse.log" 2>&1 &
-echo $! >>"$runtime/pids"
+start_pulse() {
+    pipewire-pulse >>"$runtime/pipewire-pulse.log" 2>&1 &
+    pulse_pid=$!
+    echo "$pulse_pid" >>"$runtime/pids"
+}
+start_pulse
+pulse_starts=1
 # pipewire-pulse can take a while to take connections on a busy CI machine (a fixed wait once gave "pa_context_connect()
 # failed: Connection refused"): each step is tried again for up to 30 seconds, and its log is shown if it never works
 retry() {
     local tries=0
     until "$@" >/dev/null 2>&1; do
         tries=$((tries + 1))
+        # (and pipewire-pulse started again, up to three times, if it quit: see the folder made above)
+        if ! kill -0 "$pulse_pid" 2>/dev/null && [ "$pulse_starts" -lt 3 ]; then
+            echo "start-test-pipewire: pipewire-pulse quit; starting it again" >&2
+            start_pulse
+            pulse_starts=$((pulse_starts + 1))
+        fi
         if [ "$tries" -ge 150 ]; then
             echo "start-test-pipewire: this kept failing for 30 seconds: $*" >&2
             for log in pipewire wireplumber pipewire-pulse; do
