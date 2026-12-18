@@ -31,7 +31,8 @@ RUST_VERSION="$(sed -n 's/^channel = "\(.*\)"/\1/p' "$RUST_DIR/rust-toolchain.to
 advisory=()
 
 step() {
-    printf '\n== %s\n' "$1"
+    # (0.16.0-beta.3) with the time since the check began, so a step that runs out of time shows which part took it
+    printf '\n== %s [%dm%02ds]\n' "$1" $((SECONDS / 60)) $((SECONDS % 60))
 }
 
 # ------------------------------------------------------------------------------------------------- tools, checked first
@@ -195,9 +196,11 @@ check_rust() {
         bash tools/test-robot.sh "$(bash tools/window-path.sh)"
         # the same against a newer Qt where one is at hand: PySide6 carries its own (a release's window is built against
         # the oldest Qt Sluice supports and must run on the newest). A developer's extra; GitHub installs PySide6 for it.
-        newer_qt="$("$PY" -c 'import PySide6, os; print(os.path.join(os.path.dirname(PySide6.__file__), "Qt", "lib"))' 2>/dev/null || true)"
+        # (0.16.0-beta.3: the heading first, and the look for PySide6 with a time limit and nothing to read, after a run on
+        # the computer before pushing stalled between the robot and this heading)
+        step "The window: the same on the Qt that PySide6 carries (a newer one)"
+        newer_qt="$(timeout 60 "$PY" -c 'import PySide6, os; print(os.path.join(os.path.dirname(PySide6.__file__), "Qt", "lib"))' 2>/dev/null </dev/null || true)"
         if [ -n "$newer_qt" ] && [ -f "$newer_qt/libQt6Quick.so.6" ]; then
-            step "The window: the same on the Qt that PySide6 carries (a newer one)"
             SLUICE_QT_LIBS="$newer_qt" bash tools/test-window.sh "$(bash tools/window-path.sh)"
         else
             echo "SKIPPED: the window on a newer Qt (no PySide6 with Qt Quick for $PY: pip install PySide6)"

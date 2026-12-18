@@ -64,7 +64,20 @@ A narrow window becomes a strip, one row for each channel, with **System** at th
 
 ![The strip: a row for each channel with a small circle, its two levels, Link and M](docs/strip.png)
 
-## What's new in 0.16.0-beta.2
+## What's new in 0.16.0-beta.3
+Fixes from the beta.2 bug report, and a quieter start.
+- **A new install starts on Natural and the Quiet room**, with noise removal and room echo off, and nothing marked
+  *(changed)*. The mic card and first run say noise removal is off; **Tune my mic** turns it on when your room is noisy
+  or echoes, and says so (Undo puts it back). What Tune my mic measures is not marked *(changed)* either.
+- **The circles empty when the sound stops**: they stayed lit at the last level.
+- **What's new** shows names in angle brackets (every line after one was an empty bullet) and no longer shows the notes
+  for developers.
+- **Your desktop's own sounds** (KDE's kded6, the GNOME shell, the portals and the like) go to a channel called System
+  if you have one, without asking.
+- Messages are shown as written (no stray Markdown), point to **System › Report a problem**, and the log and the bug
+  report use Advanced's words for each part.
+
+### In beta.2
 A bug hunt on beta.1 (a robot pressed every button, slid every slider and typed into every box, on every screen) found 33
 bugs; all are fixed, and the robot now runs with every check.
 - **Typing a level** closes the box on Enter, **Escape** closes Voice › Advanced, and the mouse wheel scrolls Advanced
@@ -76,16 +89,6 @@ bugs; all are fixed, and the robot now runs with every check.
   failed; the tray goes green whenever you talk; **the demo** changes nothing real (it could uninstall Sluice).
 - **The bug report** says your voice in the mic card's words, the window's last errors, Solo, the new apps, the tray, and
   whether it came from the demo.
-
-### In beta.1
-- **A new window.** One dark look (Console, Clean and Glass went), two tabs (Mixer and System), and a circle on each card
-  with You outside and Stream inside, filled by chunky blocks that move smoothly with the sound. Listen and Broadcast are
-  now called **You** and **Stream**.
-- **Your voice on the mic card**: a style, three dials (Noise, Tone, Steady), Tune my mic with Undo, Hold to compare and
-  Hear myself; **Advanced** has every other value, with Solo. The Effects window and the Voice tab went.
-- **Output is one card**, **Link keeps the difference** between You and Stream, a new app asks which channel with a best
-  guess, **+ Channel** is one sheet with a preview, **first run** walks you through four steps, and the window works
-  compact and as a narrow strip. A new logo, and a tray icon that turns green while you talk.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 

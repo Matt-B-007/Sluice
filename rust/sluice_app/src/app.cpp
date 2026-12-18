@@ -285,6 +285,8 @@ extern "C" void sluice_test_drag(void *app, const char *name)
 #include <deque>
 #include <set>
 #include <QKeyEvent>
+#include <QQmlComponent>
+#include <QQmlEngine>
 #include <QWheelEvent>
 #include <QVariant>
 
@@ -625,6 +627,38 @@ static void keys()
     steps.push_back([]() -> int { reset_state(); key(Qt::Key_Comma, Qt::ControlModifier); return 300; });
     steps.push_back([]() -> int { reset_state(); return 200; });
 }
+// (0.16.0-beta.3) a ring whose sound stops falls to empty: it stayed lit, because silence is 0 again and again, which is
+// no change, and the fall ran only on a change. A ring of its own, so the demo's sound cannot move it.
+static QPointer<QQuickItem> ring;
+static void silent_ring()
+{
+    steps.push_back([]() -> int {
+        QQmlEngine *engine = qmlEngine(win->contentItem());
+        if (!engine) { check("a-silent-ring-empties", false, "no engine"); return 0; }
+        QQmlComponent c(engine);
+        // (next to the window's own files, so BlockRing is found)
+        c.setData("import QtQuick\nimport Sluice\nBlockRing { width: 80; height: 80; live: 0.6 }", QUrl("qrc:/qt/qml/Sluice/qml/RobotRing.qml"));
+        auto *item = qobject_cast<QQuickItem *>(c.create());
+        if (!item) { check("a-silent-ring-empties", false, c.errorString()); return 0; }
+        item->setParentItem(win->contentItem());
+        ring = item;
+        return pace(300);
+    });
+    steps.push_back([]() -> int {
+        if (!ring) return 0;
+        check("a-ring-lights-with-sound", ring->property("shown").toDouble() > 0.3,
+              QString("shown %1").arg(ring->property("shown").toDouble()));
+        ring->setProperty("live", 0.0);
+        return pace(5000);   // (a full ring falls in about 3 seconds)
+    });
+    steps.push_back([]() -> int {
+        if (!ring) return 0;
+        check("a-silent-ring-empties", ring->property("shown").toDouble() == 0.0,
+              QString("shown %1").arg(ring->property("shown").toDouble()));
+        ring->deleteLater();
+        return 0;
+    });
+}
 void start();
 }  // namespace robot
 
@@ -652,7 +686,7 @@ void robot::start()
         if (todo.contains("buttons")) robot::press_everything();
         if (todo.contains("typing")) robot::type_everywhere();
         if (todo.contains("sliders")) robot::slide_everything();
-        if (todo.contains("circles")) robot::circles();
+        if (todo.contains("circles")) { robot::silent_ring(); robot::circles(); }
         if (todo.contains("keys")) robot::keys();
         robot::run();
     }

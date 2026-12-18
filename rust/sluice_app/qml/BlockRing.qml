@@ -28,17 +28,27 @@ Canvas {
 
     // quick up (about 60 ms), slow down (about 600 ms), so it never jitters
     property real shown: 0
-    onLiveChanged: {
-        // (0.16.0-beta.2) a ring that cannot be seen (the other tab, a window in the tray) neither counts nor draws; it
-        // starts again from the sound as it is when it shows
+    onLiveChanged: step()
+    Component.onCompleted: step()   // (0.16.0-beta.3: a sound or setting that is there from the start, and never changes)
+    // (0.16.0-beta.2) a ring that cannot be seen (the other tab, a window in the tray) neither counts nor draws; it
+    // starts again from the sound as it is when it shows
+    function step() {
         if (!visible) return
         var t = muted ? 0 : Math.max(0, Math.min(1, live))
         if (immediate) shown = t
         else if (t > shown) shown = shown + (t - shown) * 0.85
         else shown = shown + (t - shown) * Math.min(1, Theme.frameMs / 600)
-        if (shown < 0.002) shown = 0
+        if (Math.abs(shown - t) < 0.002) shown = t   // (there, so the timer below stops)
         var q = Math.round(shown * blocks * 8)   // (drawn again only when a block's brightness moves an eighth)
         if (q !== drawnStep) { drawnStep = q; requestPaint() }
+    }
+    // (0.16.0-beta.3) the fall goes on by itself: a channel gone silent sends 0 again and again, which is no change, so
+    // the ring stayed lit where the sound stopped. This runs only while the ring is not yet at the sound.
+    Timer {
+        interval: Theme.frameMs
+        repeat: true
+        running: root.visible && !root.immediate && root.shown !== (root.muted ? 0 : Math.max(0, Math.min(1, root.live)))
+        onTriggered: root.step()
     }
     property int drawnStep: -1
     onVisibleChanged: if (visible) { shown = muted ? 0 : Math.max(0, Math.min(1, live)); drawnStep = -1; requestPaint() }

@@ -49,6 +49,38 @@ pub(super) fn changelog_section(text: &str) -> String {
     out.join("\n").trim().to_string()
 }
 
+/// What's new, for you (0.16.0-beta.3): the changelog's section up to its notes for developers ("**Tests changed",
+/// "**For developers"), with "<" and ">" written so Markdown shows them: a "<name>" in it was taken for a tag, and every
+/// line after it showed as an empty bullet.
+pub(super) fn whats_new_text(section: &str) -> String {
+    let mut out: Vec<String> = vec![];
+    for line in section.lines() {
+        let t = line.trim_start();
+        if t.starts_with("**Tests changed") || t.starts_with("**For developers") {
+            break;
+        }
+        // (not inside `code`, where Markdown shows the text as it is)
+        let escaped: Vec<String> = line
+            .split('`')
+            .enumerate()
+            .map(|(i, part)| {
+                if i % 2 == 1 {
+                    part.to_string()
+                } else {
+                    part.replace('&', "&amp;")
+                        .replace('<', "&lt;")
+                        .replace('>', "&gt;")
+                }
+            })
+            .collect();
+        out.push(escaped.join("`"));
+    }
+    while out.last().is_some_and(|l| l.trim().is_empty()) {
+        out.pop();
+    }
+    out.join("\n")
+}
+
 /// What the demo may run of the command line: what only looks (0.16.0-beta.2).
 fn demo_may_run(args: &[String]) -> bool {
     args.iter().any(|a| a == "--dry-run")
@@ -172,7 +204,7 @@ impl qobject::Mixer {
     pub fn whats_new(&self) -> QString {
         let path = std::path::PathBuf::from(&start().data_dir).join("CHANGELOG.md");
         let text = std::fs::read_to_string(path).unwrap_or_default();
-        QString::from(changelog_section(&text).as_str())
+        QString::from(whats_new_text(&changelog_section(&text)).as_str())
     }
 
     pub fn mark_glitch(&self) -> QString {
@@ -191,7 +223,7 @@ impl qobject::Mixer {
             live.status
         );
         QString::from(
-            "Marked in the log. If it happens again, Help › Report a problem includes these marks.",
+            "Marked in the log. If it happens again, System › Report a problem includes these marks.",
         )
     }
 
@@ -356,5 +388,24 @@ impl qobject::Mixer {
             }
             Err(e) => crate::note!("sluice: could not start the uninstaller: {e}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::whats_new_text;
+
+    /// (0.16.0-beta.3) a "<name>" made every bullet after it empty, and the testing notes were shown to everybody
+    #[test]
+    fn whats_new_shows_angle_brackets_and_stops_before_the_notes_for_developers() {
+        let section = "## 1.0\n- shows as \"<name> (changed)\"\n- `a<b` stays\n- the next line\n\n**Tests changed, and why**\n- a test";
+        let text = whats_new_text(section);
+        assert!(text.contains("&lt;name&gt; (changed)"), "{text}");
+        assert!(text.contains("the next line"));
+        assert!(text.contains("`a<b` stays"), "{text}");
+        assert!(
+            !text.contains("Tests changed") && !text.contains("a test"),
+            "{text}"
+        );
     }
 }

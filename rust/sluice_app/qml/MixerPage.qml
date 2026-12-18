@@ -46,6 +46,7 @@ Item {
         sourceList: root.win.sourceList
         advancedOpen: root.advancedOpen
         voiceTick: root.win.settingsTick
+        noiseNoteSeen: { root.win.settingsTick; return (root.win.settings.hints_seen || []).indexOf("noise-chosen") >= 0 }
         hearState: root.hearState
         onAdvancedRequested: root.win.toggleAdvanced(root.win.micChannel)
         onInputsRequested: if (root.win.micChannel) root.win.dialogs.openInputs(root.win.micChannel)

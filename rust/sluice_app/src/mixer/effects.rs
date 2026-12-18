@@ -334,9 +334,42 @@ impl qobject::Mixer {
             return QString::default();
         }
         let value = found["value"].as_f64().unwrap_or(0.0);
+        let status = found["status"].as_str().unwrap_or("").to_string();
+        let mine = crate::presets::load_mine(&Self::presets_file());
         let (message, noise_ids, profile) = {
             let mut this = self.as_mut().rust_mut();
             let data = &mut this.data;
+            // (0.16.0-beta.3) a new install starts with noise removal and room echo off: Tune my mic turns them on when it
+            // hears a noisy room or a long echo, and says so; and what it measures is where the voice starts from, so it
+            // is not marked as moved in Advanced (a measured room echo was, in a bug report)
+            let reducers_off = |data: &Value, kind: &str| {
+                crate::presets::effects_of(data, &channel_id)
+                    .iter()
+                    .find(|e| e["type"].as_str() == Some(kind))
+                    .is_none_or(|e| e["bypass"].as_bool().unwrap_or(false))
+            };
+            let mut turned_on = String::new();
+            match kind.as_str() {
+                "room" if status == "ok" && reducers_off(data, "noise_reducer") => {
+                    let normal = crate::presets::rooms()
+                        .into_iter()
+                        .find(|(n, _, _)| *n == "Normal")
+                        .map(|(_, _, e)| e)
+                        .unwrap_or_default();
+                    crate::presets::apply(data, &channel_id, &normal, false);
+                    crate::presets::remember_room(data, &channel_id, "Normal", &mine);
+                    turned_on = " Your room has noise, so noise removal and room echo are now on (Noise: Low).".into();
+                }
+                "echo" if value >= 0.4 && reducers_off(data, "echo_reducer") => {
+                    let entry = serde_json::json!({"type": "echo_reducer", "bypass": false, "params": {"reverb_time": value, "reduction_db": 9.0}});
+                    crate::presets::apply(data, &channel_id, &[entry], false);
+                    turned_on = " Your room echoes, so room echo is now on.".into();
+                }
+                "room" if status == "quiet_room" && reducers_off(data, "noise_reducer") => {
+                    turned_on = " Your room is quiet, so noise removal stays off.".into();
+                }
+                _ => {}
+            }
             let effects: Vec<Value> = data["channels"]
                 .as_array()
                 .and_then(|c| {
@@ -352,7 +385,7 @@ impl qobject::Mixer {
                     .and_then(|e| e["id"].as_str())
                     .map(str::to_string)
             };
-            match kind.as_str() {
+            let result = match kind.as_str() {
                 "echo" => match first("echo_reducer") {
                     Some(id) => {
                         crate::edit::set_effect_param(data, &channel_id, &id, "reverb_time", value);
@@ -420,7 +453,19 @@ impl qobject::Mixer {
                         ),
                     }
                 }
-            }
+            };
+            // what it set is where the voice starts from now
+            let kinds: Vec<String> = match kind.as_str() {
+                "echo" => vec!["echo_reducer".into()],
+                "voice" => vec!["gain".into()],
+                _ => vec![
+                    "noise_gate".into(),
+                    "noise_reducer".into(),
+                    "echo_reducer".into(),
+                ],
+            };
+            crate::presets::rebase(data, &channel_id, &mine, &kinds);
+            (format!("{}{turned_on}", result.0), result.1, result.2)
         };
         self.as_mut().publish(true);
         if let (Some(profile), false) = (profile, noise_ids.is_empty()) {

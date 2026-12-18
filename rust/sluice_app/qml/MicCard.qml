@@ -23,6 +23,8 @@ Card {
     signal advancedRequested()
     signal inputsRequested()
     signal tuneRequested()
+    // (0.16.0-beta.3) a new install starts with noise removal off; this says so until Noise is turned or Tune my mic runs
+    property bool noiseNoteSeen: true
     signal hearRequested()
     property string hearState: "idle"
     index: "00"
@@ -165,7 +167,11 @@ Card {
             choices: [["off", "Off"], ["low", "Low"], ["high", "High"]]
             value: root.voice.noise || "off"
             doing: root.taken("noise_reducer") < -1 ? "cutting " + root.dbWords(root.taken("noise_reducer")) : root.taken("noise_gate") < -6 ? "quiet between words" : ""
-            onPicked: function(v) { if (root.mixer && root.channel) root.mixer.apply_preset(root.channel.id, "room", v === "off" ? "Quiet" : v === "low" ? "Normal" : "Noisy") }
+            onPicked: function(v) {
+                if (!root.mixer || !root.channel) return
+                root.mixer.apply_preset(root.channel.id, "room", v === "off" ? "Quiet" : v === "low" ? "Normal" : "Noisy")
+                root.mixer.edit("mark_seen", JSON.stringify(["noise-chosen"]))
+            }
         }
         VoiceKnob {
             width: knobs.w; r: 26 * root.s
@@ -184,6 +190,18 @@ Card {
             doing: root.taken("compressor") < -1 ? "evening out " + root.dbWords(root.taken("compressor")) : ""
             onPicked: function(v) { if (root.mixer && root.channel) root.mixer.edit("set_steady", JSON.stringify([root.channel.id, v ? 1 : 0])) }
         }
+    }
+    Text {
+        id: noiseNote
+        x: root.pad; y: knobs.y + knobs.height + 4 * root.s
+        width: root.width - 2 * root.pad
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.WordWrap; maximumLineCount: 2
+        // (shown only where it fits above the buttons)
+        visible: !root.noiseNoteSeen && (root.voice.noise || "off") === "off" && y + height <= actions.y - 2
+        text: "Noise removal is off · turn Noise up for a noisy room"
+        color: Theme.text2
+        font.family: Theme.textFamily; font.pixelSize: Theme.px(11)
     }
     // Mute mic, Tune my mic, Hold to compare, Hear myself
     Grid {

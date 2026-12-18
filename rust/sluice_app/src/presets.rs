@@ -19,7 +19,7 @@ pub fn rooms() -> Vec<(&'static str, &'static str, Vec<Value>)> {
     vec![
         ("Quiet", "Treated or very quiet room: both reducers off (no extra delay).",
          vec![entry("echo_reducer", true, &[]), entry("noise_reducer", true, &[])]),
-        ("Normal", "An ordinary room: some fan or traffic and a little echo. The starting choice.",
+        ("Normal", "An ordinary room: some fan or traffic and a little echo.",
          vec![entry("echo_reducer", false, &[("reverb_time", 0.6), ("reduction_db", 9.0)]), entry("noise_reducer", false, &[("reduction_db", 12.0)])]),
         ("Noisy", "A loud fan, bare walls: more reduction and a longer echo time.",
          vec![entry("echo_reducer", false, &[("reverb_time", 0.8), ("reduction_db", 12.0)]), entry("noise_reducer", false, &[("reduction_db", 18.0)])]),
@@ -115,7 +115,7 @@ fn axis(name: &str) -> Vec<(&'static str, &'static str, Vec<Value>)> {
     }
 }
 
-fn effects_of<'a>(data: &'a Value, channel_id: &str) -> Vec<&'a Value> {
+pub fn effects_of<'a>(data: &'a Value, channel_id: &str) -> Vec<&'a Value> {
     data["channels"]
         .as_array()
         .into_iter()
@@ -410,6 +410,22 @@ pub fn remember_room(
     keep_base(data, channel_id, &b);
 }
 
+/// An effect kind in the words Voice › Advanced uses (0.16.0-beta.2; shared by the bug report and the log since 0.16.0-beta.3).
+pub fn part_name(kind: &str) -> &str {
+    match kind {
+        "noise_gate" => "gate",
+        "noise_reducer" => "noise removal",
+        "echo_reducer" => "room echo",
+        "eq" => "tone curve",
+        "highpass" => "cut low rumble",
+        "deesser" => "soften S sounds",
+        "compressor" => "even out",
+        "limiter" => "limit",
+        "gain" => "input level",
+        other => other,
+    }
+}
+
 /// Settings from before 0.16.0-beta.2: each channel with effects gets the copy of where its voice started (the nearest
 /// style and room), once. What was done, for the log.
 pub fn tidy(data: &mut Value, mine: &serde_json::Map<String, Value>) -> Vec<String> {
@@ -427,7 +443,11 @@ pub fn tidy(data: &mut Value, mine: &serde_json::Map<String, Value>) -> Vec<Stri
         .map(|id| {
             let b = base(data, &id, mine);
             keep_base(data, &id, &b);
-            let moved = changed_kinds(data, &id, mine);
+            // (in Advanced's words: 0.16.0-beta.3, it said "echo_reducer, compressor")
+            let moved: Vec<String> = changed_kinds(data, &id, mine)
+                .iter()
+                .map(|k| part_name(k).to_string())
+                .collect();
             format!(
                 "{id}'s voice starts from {} and {}{}",
                 b.style,
@@ -494,6 +514,22 @@ pub fn changed_kinds(
         }
     }
     out
+}
+
+/// Takes these kinds as they are now into where the voice started (0.16.0-beta.3: what Tune my mic measured for you is
+/// not a change from your style).
+pub fn rebase(
+    data: &mut Value,
+    channel_id: &str,
+    mine: &serde_json::Map<String, Value>,
+    kinds: &[String],
+) {
+    let mut b = base(data, channel_id, mine);
+    let now = snapshot(data, channel_id);
+    let wanted = |e: &Value| kinds.iter().any(|k| e["type"].as_str() == Some(k.as_str()));
+    b.effects.retain(|e| !wanted(e));
+    b.effects.extend(now.into_iter().filter(|e| wanted(e)));
+    keep_base(data, channel_id, &b);
 }
 
 /// Puts the voice back where it started (all of it, or only these kinds): the values then, and a part added since
@@ -867,9 +903,8 @@ mod tests {
         // the first start keeps that, once
         let said = tidy(&mut data, &none());
         assert!(
-            said.iter().any(|s| s.contains(
-                "mic's voice starts from Natural and Normal, changed: compressor, limiter"
-            )),
+            said.iter().any(|s| s
+                .contains("mic's voice starts from Natural and Normal, changed: even out, limit")),
             "{said:?}"
         );
         assert_eq!(
@@ -959,5 +994,33 @@ mod tests {
         let v = voice_summary(&data, "mic", &none());
         assert_eq!(v["base_room"], json!("Noisy"));
         assert_eq!(v["changed"], json!(["compressor", "limiter"]));
+    }
+
+    /// (0.16.0-beta.3) a new install starts on Natural with the Quiet room (noise removal and room echo off, and the window
+    /// says so), nothing marked as moved and nothing for the first start to tidy: it had four parts, no tone curve, and
+    /// started as "Natural (changed)" with a note about settings from before
+    #[test]
+    fn a_new_install_starts_on_natural_and_quiet_with_nothing_moved() {
+        let mut data: Value = serde_json::from_str(include_str!("fresh.json")).unwrap();
+        let v = voice_summary(&data, "mic", &none());
+        assert_eq!(v["style"], json!("Natural"));
+        assert_eq!(v["room"], json!("Quiet"));
+        assert_eq!(v["noise"], json!("off"));
+        assert_eq!(v["derived"], json!(false));
+        assert_eq!(v["changed"], json!([]));
+        assert!(tidy(&mut data, &none()).is_empty());
+    }
+
+    #[test]
+    fn what_tune_my_mic_measures_is_not_marked_as_moved() {
+        let mut data: Value = serde_json::from_str(include_str!("fresh.json")).unwrap();
+        let gate = id_of(&data, "noise_gate");
+        edit::set_effect_param(&mut data, "mic", &gate, "threshold_db", -33.0);
+        assert_eq!(
+            voice_summary(&data, "mic", &none())["changed"],
+            json!(["noise_gate"])
+        );
+        rebase(&mut data, "mic", &none(), &["noise_gate".to_string()]);
+        assert_eq!(voice_summary(&data, "mic", &none())["changed"], json!([]));
     }
 }

@@ -173,7 +173,7 @@ FocusScope {
             width: Math.min(560, page.width - x)
             spacing: 14
             Text { text: "Your microphone and headphones"; color: Theme.you; font.family: Theme.lightFamily; font.pixelSize: Theme.px(24) }
-            Text { width: parent.width; wrapMode: Text.WordWrap; text: "Pick them, say something, then let Sluice tune your mic: talk for a few seconds and it sets the noise, tone and level for you."; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
+            Text { width: parent.width; wrapMode: Text.WordWrap; text: "Pick them, say something, then let Sluice tune your mic: talk for a few seconds and it sets the noise, tone and level for you. Noise removal starts off: if your room has a fan, traffic or echo, Tune my mic turns it on."; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
             SettingRow {
                 name: "Microphone"; controlWidth: 280
                 SluiceCombo {

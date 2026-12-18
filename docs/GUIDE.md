@@ -72,7 +72,10 @@ card per app with numbered steps in that app's own words and a checklist that ti
 guess lit. Pick one and it moves there, from now on; ✕ leaves it on Desktop and it is not asked about again; *Ask later*,
 or no answer within 30 seconds, asks again in ten minutes (0.16.0-beta.2: it was marked as asked when the question showed,
 so one you were away for was never asked again). OBS, Sluice and the voice apps are not asked about; they are matched by
-whole words, so an app such as Obsidian is asked about like any other.
+whole words, so an app such as Obsidian is asked about like any other. Nor is your desktop's own sound (0.16.0-beta.3: KDE's
+kded6 and plasmashell, KWin, the desktop portals, the GNOME shell and its helpers, the notification daemons, System
+Settings): it goes to a channel called System, once, if you have one, and otherwise stays on Desktop. A terminal such as
+Konsole is still asked about.
 
 
 - **OBS gets all your channels.** A fresh OBS records *Desktop Audio* and *Mic/Aux*. Desktop is Sluice: Desktop, which only
@@ -338,7 +341,8 @@ changes how Qt draws; PipeWire and WirePlumber; your sound devices and their for
 audio (running, dropouts, its load); the warnings showing now; your settings, with each channel's levels and mutes (and the
 difference Link keeps), its devices and apps by name (a Steam game's number with its name), each effect's values and, for a
 channel with effects, its voice in the mic card's words: the style or your own preset it is on, or the one it started from
-and what moved since, in Advanced's words ("Natural, changed: even out, limit"); your own presets by name; the window's
+and what moved since, in Advanced's words ("Natural, changed: even out, limit"; a voice exactly on a style or preset
+says only its name); your own presets by name; the window's
 settings (text size, reduce motion, first run, the talking-while-muted warning, the new apps answered); the mixes, You and
 Stream, and where they go; every app playing, where Sluice asked it to go and where it really plays; how soon after appearing
 the last apps were moved to their channels; OBS, in words; Sluice's devices and links; **the window** (0.16.0-beta.2): its
@@ -438,18 +442,18 @@ style list; a name already used asks before it replaces that preset. Another cha
 ⋯ menu, in the same panel under that channel's name. The parts, in the order they run:
 
 1. **Gain**: trim the level going in.
-2. **High-pass** (100 Hz): removes rumble, desk thumps and breath noise below the voice, 12 dB per octave, because a gentler
+2. **High-pass** (80 Hz): removes rumble, desk thumps and breath noise below the voice, 12 dB per octave, because a gentler
    filter falls too slowly to touch the 50-100 Hz hum of an air conditioner, a fan or traffic. With the Rust engine (0.11.0 or
    later) it is a Butterworth filter, 3 dB down at the cutoff and flat above it; without, two simpler filters in a row (6 dB down
    at the cutoff).
-3. **Echo Reducer** (room echo time 0.6 s, reduction up to 9 dB): lowers the tail of the room's echo, the part that
+3. **Echo Reducer** (off in a new install; with the Normal room, room echo time 0.6 s, reduction up to 9 dB): lowers the tail of the room's echo, the part that
    keeps going after a word ends, while you talk. It judges how fast your room's echo fades from the setting *Room echo
    time* (about 0.3 s for a carpeted room, 0.6 to 1 s for bare walls); set it to your room. It cannot remove the echo
    that arrives in the first moments of a word. *Tune my mic*'s echo step: clap once, sharply, close
    to the microphone, and stay quiet for 4 seconds; Sluice reads how fast the clap's echo dies away and offers a value.
    On simulated rooms it was within about 15% of the true value in a quiet room (usually within 5%); in a loud room it
    says the clap was not clear instead of guessing (the clap has to stand at least 35 dB above the room's noise).
-4. **Noise Reducer** (up to 12 dB): follows the steady part of the room's noise (fan, air conditioner, road hiss) and turns
+4. **Noise Reducer** (off in a new install; with the Normal room, up to 12 dB): follows the steady part of the room's noise (fan, air conditioner, road hiss) and turns
    it down, also while you talk. It learns the noise from the quietest moments of the last second or two, so it
    needs a few seconds after it starts. It cannot tell a TV or other people talking from you. Its **Kind** can be set to
    **AI** (new in 0.15.0-beta.13): a small neural network (RNNoise) that also follows noise that changes, such as a
@@ -459,21 +463,23 @@ style list; a name already used asks before it replaces that preset. Another cha
    words. It listens to both channels together, opens at the threshold and closes only 4 dB below it (so a voice hovering
    near the threshold does not make it flutter), stays open for the hold time after you stop (so word endings are not
    cut), then turns the room down by the depth.
-6. **3-Band EQ**: a small cut around 250 Hz (the "boom" an echoing room adds), a slight cut below 120 Hz and a
-   little air above 10 kHz.
+6. **3-Band EQ** (Natural's: -1 dB at 120 Hz, -2 dB at 250 Hz, +2 dB at 4 kHz): a small cut around 250 Hz (the "boom"
+   an echoing room adds), a slight cut low down and a little clarity from 4 kHz up.
 7. **De-esser** (*Soften S sounds*; new in 0.15.0-beta.13; up to 6 dB; not in the starting chain, switch it on in Advanced): tames harsh "s" and
    "sh" sounds. When the top of your voice (above 5 kHz) jumps out over the rest, only that top is turned down, for as long
    as the sound lasts; vowels pass untouched.
-8. **Compressor** (3:1, threshold -18 dB, attack 10 ms, release 100 ms, a 6 dB soft knee): takes a few dB off the loud
-   parts so you stay even; 2 dB of makeup gain brings the level back up. Left and right are turned down together, so a
+8. **Compressor** (Natural's: 2.5:1 from -28 dB, attack 15 ms, release 120 ms): takes a few dB off the loud
+   parts so you stay even; 3 dB of makeup gain brings the level back up. Left and right are turned down together, so a
    sound stays where it was between them.
 9. **Limiter** (ceiling -2 dB): catches the occasional shout. Nothing gets past the ceiling, and it adds no gain of its
    own. Each mix's own limiter sits at -1 dB, so a voice that was limited here is not limited a second time.
 
 The gate, the compressor and the limiter run in Sluice's audio engine (Rust), as every effect does.
 
-**These defaults are built for a noisy, echoing room** (an air conditioner or fan, a TV, road noise, bare walls), not a
-studio. They were compared against the older defaults on a simulated room (with a tuning tool of the Python versions): the
+**A new install starts on Natural and the Quiet room** (0.16.0-beta.3): noise removal and room echo are off, so nothing
+is taken from your voice until your room needs it. The mic card says so under the dials (*Noise removal is off*) until
+you turn Noise or run *Tune my mic*, which turns both on when it hears a noisy room or an echo, and says so (with Undo).
+The values for a noisy, echoing room (an air conditioner or fan, a TV, road noise, bare walls) were compared against the older defaults on a simulated room (with a tuning tool of the Python versions): the
 old gate, at -45 dB, never closed in a room that noisy, while the new one quiets the noise between words
 by about 15 dB in a typical room and more with a quiet mic (but hardly at all in a very noisy room or with a hot mic: see *Tune my mic* below). Two honest limits:
 
@@ -491,17 +497,17 @@ by about 15 dB in a typical room and more with a quiet mic (but hardly at all in
 
 Everything else came from common voice-chain and OBS microphone guides; where they differ (for example whether the
 gate comes before or after the compressor), Sluice gates first so the compressor does not lift the room noise before
-the gate sees it. In the simulated rooms a gentler compressor (2:1, no makeup) left the voice about 2 dB closer to the
-noise and a harder one (4:1) made no difference, so the compressor stays as it was; the EQ was set by ear for how a
+the gate sees it. In the simulated rooms a gentle compressor (2:1, no makeup) left the voice about 2 dB closer to the
+noise than one with makeup, and a harder one (4:1) made no difference; the EQ was set by ear for how a
 voice sounds in an echoing room, not measured. Every value can be changed, and every effect can be bypassed or removed.
-A new install puts this chain on the Mic channel. Settings
+A new install puts this chain on the Mic channel (Natural's values above, the reducers off). Settings
 you already have are kept when you update.
 
 **The styles and rooms.** A *style* is about how you want to sound and sets the High-pass, EQ, Compressor and Limiter:
 **Natural** (the starting choice: sounds like you, only tidier), **Broadcast** (warm, full and even), **Game chat** (clear and
 punchy, so teammates hear every word over the game) and **Recording** (close to the raw microphone, with room left to edit
 later). A *room* (the Noise dial) is about the space around you and sets only the two reducers: **Quiet** (Off: both off, no
-extra delay), **Normal** (Low: the values above), **Noisy** (High: echo time 0.8 s, 12 dB and 18 dB); **Very noisy** (1.0 s,
+extra delay), **Normal** (Low: the values in 3 and 4 above), **Noisy** (High: echo time 0.8 s, 12 dB and 18 dB); **Very noisy** (1.0 s,
 15 dB and 22 dB, with some risk of a thin voice) shows as High too. Neither sets the gate threshold or the input level,
 because those depend on your microphone. Once you move a value the style reads *(changed)*. Choosing a style adds any of
 its parts the channel does not have yet, in the usual order. The styles were tuned by ear and by listening tests on real
@@ -522,6 +528,11 @@ speech. You choose whether to use it, and Undo afterwards puts the old value bac
 - **the room is loud**, with noise close to the level of your speech: it sets the highest safe threshold, says that a
   gate can only quiet part of that noise, and suggests moving the microphone closer to your mouth or turning its gain down;
 - **the room is very quiet**: it sets a low threshold and says the gate will hardly need to work.
+
+When the room has noise and noise removal is off, using the result also turns on noise removal and room echo (the Normal
+room, Noise: Low) and says so; in a very quiet room it says noise removal stays off. The echo step does the same for room
+echo when it measures an echo time of 0.4 s or more (0.16.0-beta.3). What it measured and set is the new starting point,
+so it is not marked *(changed)*; Undo puts everything back, the room included.
 
 It only listens to this channel's microphone, only while it measures, and keeps nothing: the recording is thrown
 away as soon as the number is worked out. It measures the signal as it reaches the gate: it passes the recording through the built-in effects ahead of the gate

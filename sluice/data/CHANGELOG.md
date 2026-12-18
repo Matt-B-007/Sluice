@@ -1,5 +1,69 @@
 # Changelog
 
+## 0.16.0-beta.3
+**Fixes from the beta.2 bug report, and a quieter start.**
+
+**A new install**
+- Starts on **Natural** and the **Quiet** room: noise removal and room echo are off, so nothing is taken from a voice until
+  the room needs it. Before, a new install had only four parts (since 0.15.0-beta.29), matched no style, and so started as
+  "Natural (changed)", with a "changed" note in the log at the first start.
+- Says that noise removal is off: under the mic card's dials (*Noise removal is off · turn Noise up for a noisy room*, gone
+  once Noise is turned or Tune my mic runs) and on first run's mic step.
+- **Tune my mic** turns noise removal and room echo on (the Normal room) when it hears a noisy room, and room echo when the
+  clap shows 0.4 s of echo or more, and says so; in a quiet room it says noise removal stays off. Undo puts the room back
+  too. What it measured and set is the new starting point, so it is no longer marked *(changed)*.
+- The guide's chain values are Natural's (high-pass 80 Hz; EQ -1 dB at 120 Hz, -2 dB at 250 Hz, +2 dB at 4 kHz;
+  compressor 2.5:1 from -28 dB, 15 ms, 120 ms, 3 dB makeup); they were the old defaults.
+
+**What did not work**
+- The circles stayed lit when the sound stopped: their fall ran only when the level changed, and silence is 0 again and
+  again. They now fall to empty.
+- **What's new** turned a name in angle brackets into an empty bullet, and every line after it; it also showed the notes
+  for developers (*Tests changed, and why*). Both are fixed.
+- Messages (an error, a warning) were read as Markdown, so a `*` or `_` in a name or path changed the text. They are shown
+  as written.
+- Two messages still sent you to *Help › Report a problem*; it is **System › Report a problem**.
+- The bug report said "started from Natural" for a voice exactly on Natural; it says only the name now. The log's note at
+  the first start uses Advanced's words (*even out*, *limit*), as the report does.
+
+**Your desktop's own sounds**
+- KDE's kded6 (the notification sounds), plasmashell, KWin, ksmserver, kaccess, KDE Connect, System Settings, the desktop
+  portals, the GNOME shell and its gsd- helpers, polkit agents and the notification daemons (dunst, mako, swaync) are no
+  longer asked about: they go to a channel called System, once, if there is one, and otherwise stay on Desktop. A terminal
+  such as Konsole is still asked about.
+
+**Not changed**
+- The report's *Not written down* for settings from before 0.16.0-beta.2 is right: those never recorded which style was
+  chosen. Sluice writes it down the next time a style or room is chosen.
+
+**Tests changed, and why**
+- New Rust tests: *a_new_install_starts_on_natural_and_quiet_with_nothing_moved* (the new start matches Natural and Quiet
+  exactly, and the first start's tidy finds nothing), *what_tune_my_mic_measures_is_not_marked_as_moved* and
+  *whats_new_shows_angle_brackets_and_stops_before_the_notes_for_developers*.
+- The tidy test now expects "changed: even out, limit" instead of "changed: compressor, limiter": the log uses Advanced's
+  words now, as the report and the mic card do. What it checks is the same.
+- The robot makes a ring of its own, gives it sound, then silence, and checks it lights (*a-ring-lights-with-sound*) and
+  falls to empty (*a-silent-ring-empties*): the bug above. Its own ring, so the demo's sound cannot hide the result.
+- The window drawing and the robot have a *whatsnew* view (40 views, 21 robot screens), so What's new is drawn and checked
+  for errors.
+- The check on the computer before pushing ran out of time after the robot, while on GitHub and here the same step takes
+  about 11 minutes, so what stalled could not be seen. The robot and the window drawing now run each window with no way to
+  a desktop (no display, no session bus; GitHub has neither), so the Logs and Settings buttons and the project's page open
+  nothing on a computer that has one, and in a session of its own that is ended with everything it started, so nothing
+  can outlive its screen. The window drawing let a window that drew its picture but never quit through after 30 seconds
+  each (40 of them: 20 minutes, with no error); that is now a failure that names the part. This makes the test stricter,
+  not looser. Each step's heading now shows the time since the check began, so a step that runs out of time shows where.
+- The next run showed the stall more closely: the robot was done at 4 minutes and the next heading never came. Only two
+  things run in between: the robot's clean-up of its files and the look for PySide6. Both now have a time limit and
+  nothing to read. The clean-up uses the rm program itself, not a shell function or alias of that name. The newer Qt's
+  heading comes before the look, so a stall there shows under it.
+- It still ran out of time with the same four lines shown, although the newer Qt's heading now comes straight after the
+  robot. So those lines are StowLock's excerpt, not where the step stopped. The script tests were the one part with no
+  time limit at all, and they show only as dots. Each test now runs with a 5-minute limit (SLUICE_TEST_LIMIT), with no
+  input and no way to a desktop, as on GitHub. It runs in a session of its own that is ended with everything it started.
+  A test that runs too long fails with its name and "stopped: still running after 300 seconds" instead of holding up
+  the check. All 50 take 39 seconds here.
+
 ## 0.16.0-beta.2
 **A bug hunt, fixed.** A robot (it lives in the project now, `tools/test-robot.sh`) pressed every button of beta.1, opened
 every screen, slid every slider, scrolled and typed into every circle and box, in the demo and against a real PipeWire, at
@@ -275,73 +339,5 @@ docs/DEVELOPMENT.md. The guide, testing notes and README describe this version.
 - A script test checks that every font Sluice carries has a name starting with "Sluice " (it caught a name the first
   fix missed: Inter SemiBold's "family for weights and widths" still said "Inter").
 - A window test for an idle sound device's line in the report.
-
-## 0.15.0-beta.27
-**No loud start to a video, a fuller bug report, and Sluice checked on four more distributions** (from a tester's bug
-report on CachyOS and a code review by their AI, Friday).
-
-**Fixes**
-- An app that starts to play is moved to its channel within 50 ms; until now it could be up to half a second. Chrome makes
-  a new stream for each video, which plays into Desktop until it is moved: at Desktop's level (100%) instead of Browser's
-  (60%), a short loud start. Sluice looked at PipeWire every half second; now it acts on the next frame after PipeWire
-  changes, and looking is one number compared, so it costs nothing while nothing changes. Measured with the real-PipeWire
-  test: 22 and 48 ms.
-- (Not a bug: the log's "moved Google Chrome (stream 321)" again and again is a new stream each time, for each video,
-  with a number PipeWire gave out again. Something moving it back would say "keeps being moved back".)
-- A dial reached with Tab shows its focus ring. Nothing ever switched it on (`focusByKeys` stayed false); Qt 6.4 cannot
-  say how an item got the focus, so the dial notes a click itself.
-- The bug report says +0.0 dB for a level a hair under zero, not -0.0 dB.
-- tools/blender/render16.py renders into a new folder of its own in /tmp (or SLUICE_RENDER_OUT), not always
-  /tmp/sluice-render/, which anyone on the computer could have made first.
-
-- openSUSE: the install command asked for `libGL1` and `libEGL1`, which openSUSE does not have, so zypper stopped; they
-  are `Mesa-libGL1` and `Mesa-libEGL1` (bin/sluice-distro, and the README's table). Found by the new openSUSE check.
-  (The openSUSE check also puts the real `gawk` in its container first: Tumbleweed's image has busybox's cut-down one,
-  which clashes with what Qt's development files need. A desktop install has the real one, so this is the container's,
-  not Sluice's.)
-- GitHub's checks: the new distributions' Rust step handed the later steps a PATH of only Rust's folder in some
-  containers (GitHub's `GITHUB_PATH` there), so the next step could not find bash; it now passes the whole PATH. And the
-  Ubuntu check drops the Microsoft package source GitHub's machines come with before refreshing: it answered 403
-  Forbidden, which made `apt-get update` fail though Ubuntu's own sources worked. Neither is in Sluice itself. The
-  release workflow drops it too, before both of its package refreshes (nothing else in it changed: not the signing, not
-  the files a release has).
-
-**The bug report** now also has:
-- which graphics card draws the window and its driver (a computer with an AMD and an NVIDIA card did not say which);
-- the computer's processor and memory;
-- how Sluice was installed and where (install.sh now writes `.installed-by` in Sluice's folder; Sluice's own updates
-  keep it);
-- the most memory the window has used this session, and how long it has run, so a slow leak shows;
-- your real sound devices, each with its format, rate and channels;
-- how soon after it appeared each of the last ten apps was moved to its channel;
-- any setting that changes how Qt draws or which card it uses (QT_QPA_PLATFORM, QSG_RHI_BACKEND, DRI_PRIME, …);
-- whether the session before ended cleanly, and if not its last line.
-As before, your home folder, user name and computer name are taken out.
-
-**Checked on more distributions**
-- GitHub now builds Sluice and runs every check (the Rust tests, drawing every part of the window, the script tests, and
-  Sluice against a real PipeWire) on Debian 13, Fedora 45, Arch and openSUSE Tumbleweed too, besides Ubuntu 24.04. Each
-  installs the packages Sluice's own installer asks for on it (bin/sluice-distro), so a wrong package name fails there.
-  It runs on GitHub, so its first results come with the first push.
-
-**From the code review (Friday): what was not a bug**
-- "A secret in tests/test-cli.sh": a made-up token the test plants to check the report takes it out; now marked
-  `gitleaks:allow`, with a comment.
-- "Command injection through wpctl": wpctl is run without a shell, with its arguments one by one.
-- "Unsafe JSON.parse": the text is made by Sluice's own Rust, and JSON.parse makes `__proto__` a plain key.
-- "Unreachable drawing in the Clean dial": on purpose; the Clean dial has no tick marks.
-- "Path traversal in LookCard": it is only given Sluice's own background picture.
-- "git from PATH in check-version.py": a developer's tool; whoever can change PATH already runs the shell.
-
-**Tests** (none loosened)
-- The real-PipeWire test checks the report's new parts (and keeps a copy with SLUICE_KEEP_REPORT=file).
-- The real-PipeWire test's "the old WirePlumber did not stop" was wrong in GitHub's containers (Debian, Fedora, Arch),
-  not Sluice: WirePlumber, started by a script that exits, is handed to process 1, which in those containers is a
-  placeholder that never collects stopped processes. The stopped WirePlumber stayed a "zombie", and `kill -0` (is this
-  number still taken?) said yes. The test now asks whether the process still runs (there, and not a zombie), for the
-  window's quitting too; and the containers start with `--init`, a real process 1, as on a computer. No check was
-  loosened: a WirePlumber or window that really keeps running still fails it.
-- New window tests: the computer, the drawing settings, the sound devices, how the last session ended, -0.0 dB, the most
-  memory and the running time (the memory test's expected line gained them).
 
 Earlier versions: CHANGELOG.md in Sluice's source, https://github.com/Matt-B-007/Sluice/blob/main/CHANGELOG.md

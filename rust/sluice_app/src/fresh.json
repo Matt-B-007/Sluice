@@ -74,6 +74,25 @@
      "state": ""
     },
     {
+     "id": "f0000005",
+     "kind": "builtin",
+     "name": "3-Band EQ",
+     "type": "eq",
+     "path": "",
+     "plugin_name": "",
+     "bypass": false,
+     "params": {
+      "low_hz": 120.0,
+      "low_db": -1.0,
+      "mid_hz": 250.0,
+      "mid_db": -2.0,
+      "mid_q": 1.0,
+      "high_hz": 4000.0,
+      "high_db": 2.0
+     },
+     "state": ""
+    },
+    {
      "id": "f0000003",
      "kind": "builtin",
      "name": "Compressor",
@@ -81,7 +100,13 @@
      "path": "",
      "plugin_name": "",
      "bypass": false,
-     "params": {},
+     "params": {
+      "threshold_db": -28.0,
+      "ratio": 2.5,
+      "attack_ms": 15.0,
+      "release_ms": 120.0,
+      "makeup_db": 3.0
+     },
      "state": ""
     },
     {
@@ -98,7 +123,58 @@
      },
      "state": ""
     }
-   ]
+   ],
+   "voice_base": {
+    "style": "Natural",
+    "mine": false,
+    "room": "Quiet",
+    "effects": [
+     {
+      "type": "highpass",
+      "bypass": false,
+      "params": {
+       "cutoff_frequency_hz": 80.0
+      }
+     },
+     {
+      "type": "noise_gate",
+      "bypass": false,
+      "params": {}
+     },
+     {
+      "type": "eq",
+      "bypass": false,
+      "params": {
+       "low_hz": 120.0,
+       "low_db": -1.0,
+       "mid_hz": 250.0,
+       "mid_db": -2.0,
+       "mid_q": 1.0,
+       "high_hz": 4000.0,
+       "high_db": 2.0
+      }
+     },
+     {
+      "type": "compressor",
+      "bypass": false,
+      "params": {
+       "threshold_db": -28.0,
+       "ratio": 2.5,
+       "attack_ms": 15.0,
+       "release_ms": 120.0,
+       "makeup_db": 3.0
+      }
+     },
+     {
+      "type": "limiter",
+      "bypass": false,
+      "params": {
+       "threshold_db": -2.0,
+       "release_ms": 60.0
+      }
+     }
+    ]
+   }
   },
   {
    "id": "game",

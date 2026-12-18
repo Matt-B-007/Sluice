@@ -124,10 +124,10 @@ ApplicationWindow {
         notice.show(on ? "Hear my stream: your headphones play what OBS gets. Ctrl+H to go back." : "Your headphones play your own mix again.", "", "", [])
     }
     function toggleFullScreen() { if (win.visibility === Window.FullScreen) win.showNormal(); else win.showFullScreen() }
-    function say(text) { textDialog.title = "Sluice"; textDialog.notes = text; textDialog.open() }
+    function say(text) { textDialog.title = "Sluice"; textDialog.plain = true; textDialog.notes = text; textDialog.open() }
     function showShortcuts() {
         textDialog.title = "Keyboard shortcuts"
-        textDialog.notes = "| Keys | What they do |\n|---|---|\n| Ctrl+M | Mute or unmute your microphone |\n| M · Shift+M | The selected card: mute it in your headphones · take it off the stream |\n" +
+        textDialog.plain = false; textDialog.notes = "| Keys | What they do |\n|---|---|\n| Ctrl+M | Mute or unmute your microphone |\n| M · Shift+M | The selected card: mute it in your headphones · take it off the stream |\n" +
             "| Tab | Move between the cards |\n| Ctrl+H | Hear my stream (your headphones play what OBS gets) |\n| Ctrl+, | The System tab |\n" +
             "| Ctrl+Shift+G | I heard a glitch (a mark in the log) |\n| F11 | Full screen |\n| F1 | These shortcuts |\n| Ctrl+Q | Quit |\n" +
             "| Meta+Shift+M | Mute my microphone, from anywhere (the desktop's shortcut; KDE: System Settings › Shortcuts › Sluice) |\n" +
@@ -137,7 +137,7 @@ ApplicationWindow {
     }
     function showAbout() {
         textDialog.title = "About Sluice"
-        textDialog.notes = "**Sluice " + mixer.version + "**\n\nA virtual audio mixer for PipeWire: channels, what you hear and what your stream gets, voice settings, with OBS built in.\n\n" +
+        textDialog.plain = false; textDialog.notes = "**Sluice " + mixer.version + "**\n\nA virtual audio mixer for PipeWire: channels, what you hear and what your stream gets, voice settings, with OBS built in.\n\n" +
             "Free software under the GNU General Public License, version 3 or later. Third-party parts and their licences: docs/THIRD-PARTY.md.\n\n" +
             "[Project page](https://github.com/Matt-B-007/Sluice)"
         textDialog.open()
@@ -335,9 +335,12 @@ ApplicationWindow {
 
     // Tune my mic (the three measurements), with Undo afterwards
     property var beforeTune: null
+    property string beforeTuneRoom: ""   // (0.16.0-beta.3: Tune my mic can choose a room, so Undo chooses the old one again)
     function tuneMic() {
         if (!micChannel) return
         beforeTune = JSON.parse(JSON.stringify(micChannel.effects || []))
+        beforeTuneRoom = (JSON.parse(mixer.voice(micChannel.id) || "{}")).room || ""
+        mixer.edit("mark_seen", JSON.stringify(["noise-chosen"]))   // (0.16.0-beta.3) Tune my mic decides noise removal
         measure.tune(micChannel)
     }
     function afterTune() {
@@ -352,6 +355,8 @@ ApplicationWindow {
     function undoTune(was) {
         var ch = micChannel
         if (!ch) return
+        var room = (JSON.parse(mixer.voice(ch.id) || "{}")).room || ""
+        if (beforeTuneRoom && room !== beforeTuneRoom) mixer.apply_preset(ch.id, "room", beforeTuneRoom)
         for (var i = 0; i < was.length; i++) edit("restore_effect", [ch.id, was[i]])
         // an effect Tune my mic added (the Gain) goes again
         ;(ch.effects || []).forEach(function(e) { if (!was.some(function(x) { return x.id === e.id })) edit("remove_effect", [ch.id, e.id]) })
@@ -420,6 +425,18 @@ ApplicationWindow {
         if (notice.visible || mixer.snapshot !== "") return
         var seen = win.settings.hints_seen || []
         var now = Date.now()
+        // (0.16.0-beta.3) the desktop's own services (KDE's kded6 plays its notification sounds) are not asked about: they
+        // go to a channel called System, if there is one, once, and otherwise stay on Desktop
+        var service = apps.find(function(a) {
+            var k = (a[0] || "").toLowerCase()
+            return k && win.desktopService(k) && seen.indexOf("desktop-app:" + k) < 0 && !win.onAChannel(a[0], a[1])
+        })
+        if (service) {
+            var sys = win.channels.find(function(c) { return c.id === "system" || (c.label || "").toLowerCase() === "system" })
+            if (sys) win.edit("assign_app", [service[0], sys.id])
+            win.answered(service[0], sys ? sys.id + " (a desktop service, by itself)" : "")
+            return
+        }
         var fresh = apps.find(function(a) {
             var k = (a[0] || "").toLowerCase()
             return k && !win.sluiceOrVoiceApp(k) && seen.indexOf("desktop-app:" + k) < 0 && !win.onAChannel(a[0], a[1])
@@ -438,6 +455,13 @@ ApplicationWindow {
         if (k.indexOf("sluice") === 0) return true
         var words = k.split(/[^a-z0-9]+/)
         return words.some(function(w) { return voiceApps.indexOf(w) >= 0 }) || k === "obs-studio" || k === "com.obsproject.studio"
+    }
+    // the desktop's own services, by the name they play under (whole name, or the start of it for the families)
+    function desktopService(k) {
+        var exact = ["kded6", "kded5", "plasmashell", "kwin_wayland", "kwin_x11", "ksmserver", "kaccess", "kdeconnectd",
+                     "systemsettings", "gnome-shell", "gnome-session-binary", "xdg-desktop-portal", "polkit-kde-authentication-agent-1",
+                     "dunst", "mako", "swaync", "notification-daemon", "pipewire", "wireplumber", "speech-dispatcher"]
+        return exact.indexOf(k) >= 0 || k.indexOf("xdg-desktop-portal") === 0 || k.indexOf("gsd-") === 0 || k.indexOf("polkit") === 0 || k.indexOf("org.kde.") === 0 && k.indexOf("daemon") > 0
     }
     // apps whose question was put off (Ask later, or no answer in 30 seconds): key → when it may be asked again
     property var askLater: ({})
@@ -579,7 +603,7 @@ ApplicationWindow {
         else if (what === "whatsnew") { var w = lazy(whatsNewLoader); w.notes = mixer.whats_new(); w.open() }
         else if (what === "shortcuts") win.showShortcuts()
         else if (what === "check") {
-            textDialog.title = "Setup check"; textDialog.notes = win.setupText(mixer.cli(JSON.stringify(["--diagnose"]))); textDialog.open()
+            textDialog.title = "Setup check"; textDialog.plain = false; textDialog.notes = win.setupText(mixer.cli(JSON.stringify(["--diagnose"]))); textDialog.open()
             lastCheckAt = Date.now(); lastCheckWords = "just now"
         }
         else if (what === "glitch") win.say(mixer.mark_glitch())
@@ -696,7 +720,7 @@ ApplicationWindow {
         }
         buttons: [
             HudButton { text: "Close"; onClicked: demoDialog.close() },
-            HudButton { visible: mixer.problem !== ""; text: "Reset"; checked: true; onClicked: { textDialog.title = "Reset"; textDialog.notes = mixer.reset_settings(); demoDialog.close(); textDialog.open() } }
+            HudButton { visible: mixer.problem !== ""; text: "Reset"; checked: true; onClicked: { textDialog.title = "Reset"; textDialog.plain = true; textDialog.notes = mixer.reset_settings(); demoDialog.close(); textDialog.open() } }
         ]
     }
     Loader { id: uninstallLoader; active: false; sourceComponent: Component { UninstallDialog { parent: shell; mixer: theMixer } } }
@@ -849,9 +873,10 @@ ApplicationWindow {
             else if (v === "appsetup") lazy(appSetupLoader).start()
             else if (v === "measure" && mic) measure.begin("room", mic)
             else if (v === "shortcuts") win.showShortcuts()
+            else if (v === "whatsnew") { var wn = lazy(whatsNewLoader); wn.notes = mixer.whats_new(); wn.open() }
             else if (v === "report") { var r = lazy(reportLoader); r.extra = win.reportExtra(); r.start() }
             else if (v === "muted") win.demoMuted = true
-            else if (v === "setup") { textDialog.title = "Setup check"; textDialog.notes = win.setupText("OK   PipeWire: running\nFAIL WirePlumber: not running or not installed (it connects apps to devices). To install: sudo pacman -S --needed wireplumber; then: systemctl --user enable --now wireplumber\n--   Sound card inputs: none"); textDialog.open() }
+            else if (v === "setup") { textDialog.title = "Setup check"; textDialog.plain = false; textDialog.notes = win.setupText("OK   PipeWire: running\nFAIL WirePlumber: not running or not installed (it connects apps to devices). To install: sudo pacman -S --needed wireplumber; then: systemctl --user enable --now wireplumber\n--   Sound card inputs: none"); textDialog.open() }
         }
     }
     Timer {

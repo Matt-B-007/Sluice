@@ -15,7 +15,9 @@ if [ ! -x "$window" ]; then
     exit 1
 fi
 out="$(mktemp -d)"
-trap 'rm -rf "$out"' EXIT
+# (0.16.0-beta.3) the program, not a shell function or alias of that name, with a time limit and nothing to read, so the
+# clean-up can never wait for an answer
+trap 'timeout 60 rm -rf -- "${out:?}" </dev/null || true' EXIT
 started_all=$SECONDS
 export QT_QPA_PLATFORM=offscreen LC_ALL=C.UTF-8
 if [ -n "${SLUICE_QT_LIBS:-}" ]; then
@@ -39,8 +41,15 @@ one_screen() {
     chmod 700 "$home/run"
     log="$out/$name.log"
     started=$SECONDS
-    env HOME="$home" XDG_RUNTIME_DIR="$home/run" SLUICE_TEST_ROBOT=1 SLUICE_SNAPSHOT_VIEW="$view" SLUICE_ROBOT_DO="$todo" \
-        timeout -s KILL 300 "$window" --demo >"$log" 2>&1 || code=$?
+    # (0.16.0-beta.3) with no way to a desktop (no display, no session bus), so what the robot presses (Logs, Settings, the
+    # project's page) opens nothing on a computer that has one; in a session of its own, and everything in it ended
+    # afterwards, so nothing a window started can outlive its screen and keep the check from finishing
+    setsid env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS BROWSER=true HOME="$home" XDG_RUNTIME_DIR="$home/run" \
+        SLUICE_TEST_ROBOT=1 SLUICE_SNAPSHOT_VIEW="$view" SLUICE_ROBOT_DO="$todo" \
+        timeout -s KILL 300 "$window" --demo >"$log" 2>&1 </dev/null &
+    local pid=$!
+    wait "$pid" || code=$?
+    kill -KILL -- "-$pid" 2>/dev/null || true
     echo "$code $((SECONDS - started))" >"$out/$name.result"
 }
 export -f one_screen
@@ -51,7 +60,7 @@ all="buttons,typing,circles,keys"
 light="buttons,typing"
 runs=(":$all" "advanced:buttons,typing,sliders" "@1000x640:$all" "@600x760:$all" "system:$light" "system@600x760:$light"
     "menu:$light" "add:$light" "apps:$light" "inputs:$light" "rename:$light" "newapp:$light" "onair:$light" "firstrun:$light"
-    "firstrun2:$light" "firstrun3:$light" "firstrun4:$light" "appsetup:$light" "uninstall:$light" "report:$light")
+    "firstrun2:$light" "firstrun3:$light" "firstrun4:$light" "whatsnew:$light" "appsetup:$light" "uninstall:$light" "report:$light")
 # shellcheck disable=SC2016  # ($1 is the inner bash's, so the single quotes are meant)
 printf '%s\n' "${runs[@]}" | xargs -P "$lanes" -I{} bash -c 'one_screen "$1"' _ {}
 failed=0
@@ -79,6 +88,6 @@ for run in "${runs[@]}"; do
     echo "  $name: $n presses, ${took}s"
 done
 if [ "$failed" = 0 ]; then
-    echo "The robot pressed $presses buttons on 20 screens ($lanes at a time, $((SECONDS - started_all))s), slid, scrolled and typed, with no QML error and every check passing${SLUICE_QT_LIBS:+ (with the Qt in $SLUICE_QT_LIBS)}."
+    echo "The robot pressed $presses buttons on ${#runs[@]} screens ($lanes at a time, $((SECONDS - started_all))s), slid, scrolled and typed, with no QML error and every check passing${SLUICE_QT_LIBS:+ (with the Qt in $SLUICE_QT_LIBS)}."
 fi
 exit "$failed"

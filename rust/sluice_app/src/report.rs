@@ -865,22 +865,6 @@ fn app_names(list: &Value, steam: &std::collections::HashMap<String, String>) ->
     }
 }
 
-/// An effect kind in the words Voice › Advanced uses (0.16.0-beta.2).
-fn part_name(kind: &str) -> &str {
-    match kind {
-        "noise_gate" => "gate",
-        "noise_reducer" => "noise removal",
-        "echo_reducer" => "room echo",
-        "eq" => "tone curve",
-        "highpass" => "cut low rumble",
-        "deesser" => "soften S sounds",
-        "compressor" => "even out",
-        "limiter" => "limit",
-        "gain" => "input level",
-        other => other,
-    }
-}
-
 /// The voice line: "voice: Natural, changed: even out, limit; started from Natural and Normal (the nearest: settings
 /// from before 0.16.0-beta.2); noise low, tone +0.0 dB, steady on".
 fn voice_text(v: &Value) -> String {
@@ -891,7 +875,7 @@ fn voice_text(v: &Value) -> String {
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .map(part_name)
+        .map(crate::presets::part_name)
         .collect();
     let mine = |b: bool| if b { " (your own preset)" } else { "" };
     let now = if !style.is_empty() {
@@ -908,18 +892,27 @@ fn voice_text(v: &Value) -> String {
             moved.join(", ")
         )
     };
+    let room = v["base_room"]
+        .as_str()
+        .filter(|r| !r.is_empty())
+        .unwrap_or("?");
+    // (0.16.0-beta.3) on a style or your own preset exactly, that is where it is, with its room; "started from" only
+    // when something moved (a report said "Matt (your own preset); started from Natural and Normal")
+    let start = if !style.is_empty() {
+        format!("room {room}")
+    } else {
+        format!(
+            "started from {} and {room}{}",
+            if base.is_empty() { "?" } else { base },
+            if v["derived"].as_bool().unwrap_or(false) {
+                " (the nearest: not kept yet)"
+            } else {
+                ""
+            }
+        )
+    };
     format!(
-        "\n  voice: {now}; started from {} and {}{}; noise {}, tone {}, steady {}",
-        if base.is_empty() { "?" } else { base },
-        v["base_room"]
-            .as_str()
-            .filter(|r| !r.is_empty())
-            .unwrap_or("?"),
-        if v["derived"].as_bool().unwrap_or(false) {
-            " (the nearest: not kept yet)"
-        } else {
-            ""
-        },
+        "\n  voice: {now}; {start}; noise {}, tone {}, steady {}",
         v["noise"].as_str().unwrap_or("?"),
         if v["tone_custom"].as_bool().unwrap_or(false) {
             "custom".to_string()

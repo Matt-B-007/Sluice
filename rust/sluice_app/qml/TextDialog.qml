@@ -8,6 +8,9 @@ import Sluice
 SluiceDialog {
     id: root
     property string notes: ""
+    // (0.16.0-beta.3) a message (say()) is shown as it is, not read as Markdown: a name or an error with "<" or "*" in it
+    // could vanish or turn bold, as What's new did
+    property bool plain: false
     property int widest: 760
     dialogWidth: Math.min(widest, parent ? parent.width - 80 : widest)
     // (straight in the dialog: it scrolls when the text is long, 0.15.0-beta.19)
@@ -17,7 +20,7 @@ SluiceDialog {
         readOnly: true
         selectionColor: Theme.listen
         text: root.notes
-        textFormat: Text.MarkdownText
+        textFormat: root.plain ? Text.PlainText : Text.MarkdownText
         // (a long command or path breaks anywhere rather than running past the edge: 0.15.0-beta.29)
         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
         selectByMouse: true

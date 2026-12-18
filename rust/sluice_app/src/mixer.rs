@@ -302,7 +302,7 @@ pub(crate) fn friendly_update_error(doing: &str, e: &str) -> String {
     } else if low.contains("space") || low.contains("permission") || low.contains("read-only") {
         "Sluice could not write the update to its folder (no room, or not allowed). Nothing changed."
     } else {
-        "Something went wrong; the log has the details (Help › Report a problem includes it). Nothing changed."
+        "Something went wrong; the log has the details (System › Report a problem includes it). Nothing changed."
     };
     format!("Could not {doing}. {why}")
 }
