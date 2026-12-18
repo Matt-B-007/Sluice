@@ -28,7 +28,8 @@ target/debug/sluice-window --demo                         # the demo mixer: no s
 SLUICE_SNAPSHOT=out.png SLUICE_SNAPSHOT_VIEW=system target/debug/sluice-window --demo   # one picture (a view: system, advanced, menu, add, firstrun, @1000x640…), then quit
 cd ../sluice_cli && cargo build && target/debug/sluice-cli --help                  # the command line
 bash tests/run.sh                                         # the script tests (installer, uninstaller, menu entry, get.sh...)
-bash tools/test-window.sh                                 # every part of the window, at three sizes, no QML error
+bash tools/test-window.sh                                 # every part of the window, at five sizes, no QML error or overlap
+bash tools/test-robot.sh                                  # the robot: presses every button, moves every slider and circle
 bash tools/measure-cpu.sh                                 # processor time and memory, window open and hidden (compare versions;
                                                           # SLUICE_MEASURE_SET="reduce_effects=true" to compare settings)
 bash scripts/check.sh pipewire                            # both programs against a private PipeWire it starts (never your desktop's)
@@ -88,7 +89,18 @@ removes what an older Sluice left behind.
   gain moves the level by its decibels, the high-pass takes out rumble, the compressor and the gates act on loud and quiet
   sound, the limiters hold their ceilings, nothing turns into NaN), the settings check, the window's engine, edits,
   control socket, OBS, report and updater, the command line's menu entry and setup check.
-- `tools/test-window.sh` draws every part of the window (and the window compact and as a strip) and fails on any QML error.
+- `tools/test-window.sh` draws every part of the window (and the window compact, as a strip, at its smallest and short) and
+  fails on any QML error, and on "Sluice layout Error:", which the window writes when the mic card's buttons overlap its dials
+  or first run does not fit.
+- `tools/test-robot.sh` (0.16.0-beta.2) uses the window as a person would: with `SLUICE_TEST_ROBOT=1` the window itself
+  (`app.cpp`, the robot) presses every button it shows and every button that opens, drags the sliders, scrolls, types into
+  and resets each circle, types into each field and presses the shortcuts, on 20 screens of the demo. It fails on any QML
+  error and on its checks (`ROBOT: CHECK … FAIL`): Enter closes the typing box, Escape closes Advanced, the wheel leaves a
+  slider not chosen alone, the strip reaches System and comes back. Each action is printed first (`ROBOT: click …`), so an
+  error can be traced to it. It never presses Quit, Uninstall, an update, Go back or Restart. The screens run side by side
+  (up to 4), each within 300 seconds, and the time of each is printed; `SLUICE_ROBOT_PACE=2` doubles its waits on a slow
+  computer. The window's own view code
+  (`applySnapView` in `Main.qml`) is what opens each screen, for the pictures and for the robot.
 - `tests/run.sh`: the installer, the uninstaller, the menu entry and its start script, the `sluice` command, get.sh with
   no Python on the PATH, the distribution list and the release rules (one *What's new*, the version everywhere, a licence
   line in every file).

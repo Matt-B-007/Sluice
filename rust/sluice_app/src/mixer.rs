@@ -470,9 +470,10 @@ pub mod qobject {
         /// names that ask the window for something ("show", "on-air"), comma-separated.
         #[qinvokable]
         fn poll_control(self: Pin<&mut Mixer>) -> QString;
-        /// The bug report, cleaned, for showing before it is saved.
+        /// The bug report, cleaned, for showing before it is saved; `extra` is what only the window's QML knows (its
+        /// layout, the voice, Solo, the tray), put in before the log (0.16.0-beta.2: it came after the log, at the end).
         #[qinvokable]
-        fn report_text(self: &Mixer) -> QString;
+        fn report_text(self: &Mixer, extra: &QString) -> QString;
         /// Saves the report text in your home folder; returns where (or why not).
         #[qinvokable]
         fn save_report(self: &Mixer, text: &QString) -> QString;
@@ -596,9 +597,22 @@ impl cxx_qt::Initialize for qobject::Mixer {
             }
         };
         // (0.15.0-beta.29) a value that is wrong goes back to its default, and the log says which
+        let mut tidied = false;
         if problem.is_empty() {
             for what in sluice_dsp::service::settings::check(&mut data) {
                 crate::note!("sluice: settings: {what}");
+            }
+            // (0.16.0-beta.2) settings from before: where each voice started (the nearest style and room), kept once
+            if !start.demo {
+                for what in crate::presets::tidy(
+                    &mut data,
+                    &crate::presets::load_mine(&Self::presets_file()),
+                ) {
+                    crate::note!(
+                        "sluice: voice: {what} (kept once, for settings from before 0.16.0-beta.2)"
+                    );
+                    tidied = true;
+                }
             }
         }
         // no settings file yet: a fresh start, saved right away (it was the demo, where nothing is saved)
@@ -660,7 +674,7 @@ impl cxx_qt::Initialize for qobject::Mixer {
         }
         // (a snapshot draws the window and quits: it never writes your settings)
         self.as_mut()
-            .publish(first_run && start.snapshot.is_empty());
+            .publish((first_run || tidied) && start.snapshot.is_empty());
     }
 }
 
@@ -743,6 +757,10 @@ impl qobject::Mixer {
                 return;
             };
             ch["linked"] = Value::from(linked);
+            // (0.16.0-beta.2) the difference Link keeps is taken afresh from the levels at the next move
+            if let Some(o) = ch.as_object_mut() {
+                o.remove("link_gap");
+            }
         }
         self.publish(true);
     }
@@ -832,6 +850,12 @@ impl qobject::Mixer {
         let f = |i: usize| args.get(i).and_then(Value::as_f64).unwrap_or(0.0);
         let op = String::from(op);
         let mut result = String::new();
+        // (your own presets: Tone and the Resets measure from them when the voice started from one)
+        let mine = if matches!(op.as_str(), "set_tone" | "restore_base") {
+            crate::presets::load_mine(&Self::presets_file())
+        } else {
+            serde_json::Map::new()
+        };
         let changed = {
             let mut this = self.as_mut().rust_mut();
             let data = &mut this.data;
@@ -875,7 +899,18 @@ impl qobject::Mixer {
                 "move_effect" => edit::move_effect(data, &s(0), &s(1), f(2) as i64),
                 "apply_voice_chain" => edit::apply_voice_chain(data, &s(0)),
                 // (0.16.0-beta.1) the voice dials on the front: Tone's tilt in dB, Steady on or off
-                "set_tone" => crate::presets::set_tone(data, &s(0), f(1)),
+                "set_tone" => crate::presets::set_tone(data, &s(0), f(1), &mine),
+                // (0.16.0-beta.2) Back to the preset ([ch]) and a section's Reset ([ch, [kinds]]): where the voice started
+                "restore_base" => {
+                    let kinds: Option<Vec<String>> =
+                        args.get(1).and_then(Value::as_array).map(|k| {
+                            k.iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_string)
+                                .collect()
+                        });
+                    crate::presets::restore_base(data, &s(0), &mine, kinds.as_deref())
+                }
                 "set_steady" => crate::presets::set_steady(data, &s(0), f(1) > 0.5),
                 // (0.16.0-beta.1) Undo after Tune my mic: an effect's settings and switch put back as they were
                 "restore_effect" => {
@@ -927,6 +962,8 @@ impl qobject::Mixer {
     }
 
     fn check(&self, download: bool, automatic: bool) {
+        // (0.16.0-beta.2) the demo may look for an update but never downloads one
+        let download = download && !*self.demo();
         let channel = self.rust().data["update_channel"]
             .as_str()
             .unwrap_or("stable")

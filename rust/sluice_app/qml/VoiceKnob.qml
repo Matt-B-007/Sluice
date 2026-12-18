@@ -45,7 +45,11 @@ Item {
         lit: mouse.containsMouse || root.activeFocus
         Component.onCompleted: { liveChanged() }
     }
+    // (0.16.0-beta.2) a small knob (a short window) says its word under it, with its name: inside, "Low" and "on" ran over
+    // the drawing
+    readonly property bool small: r < 20
     Text {
+        visible: !root.small
         anchors.centerIn: ring
         width: 2 * root.r - 10
         horizontalAlignment: Text.AlignHCenter
@@ -59,7 +63,7 @@ Item {
         id: label
         anchors.top: ring.bottom; anchors.topMargin: 2
         anchors.horizontalCenter: parent.horizontalCenter
-        text: root.name
+        text: root.small && root.ringWord ? root.name + " · " + root.ringWord : root.name
         color: Theme.you
         font.family: Theme.textFamily; font.pixelSize: Theme.px(11)
     }

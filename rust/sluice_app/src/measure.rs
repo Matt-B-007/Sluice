@@ -567,7 +567,21 @@ pub fn hear_back(
                 }
                 return Ok(());
             }
-            if let Ok(Some(_)) = child.try_wait() {
+            if let Ok(Some(status)) = child.try_wait() {
+                // (0.16.0-beta.2) a recording ends only when it is stopped: one that ends by itself found no source, and
+                // a player that fails says so (both were taken for done, and nothing was heard, with no word why)
+                if limit.is_some() {
+                    return Err(format!(
+                        "{program} stopped by itself ({status}): is {} there?",
+                        args.get(1).map(String::as_str).unwrap_or("the device")
+                    ));
+                }
+                if !status.success() {
+                    return Err(format!(
+                        "{program} could not play it ({status}): is {} there?",
+                        args.get(1).map(String::as_str).unwrap_or("the device")
+                    ));
+                }
                 return Ok(());
             }
             // (a player that never ends is stopped after the recording's length and a little more)
@@ -597,6 +611,10 @@ pub fn hear_back(
     let played = recorded.and_then(|()| {
         if cancel.load(Ordering::Relaxed) {
             return Ok(());
+        }
+        // (a header and nothing more: nothing came from the source)
+        if std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0) < 1024 {
+            return Err(format!("nothing was recorded from {source}"));
         }
         stage.store(2, Ordering::Relaxed);
         run(

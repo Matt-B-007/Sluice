@@ -98,7 +98,8 @@ Card {
                     HudButton {
                         visible: !parent.parent.isYou
                         width: Math.min(110, parent.parent.width - 64); height: 24
-                        text: root.compact ? "Hear it" : "Hear my stream"
+                        // (0.16.0-beta.2: the short words whenever the long ones do not fit; it showed "Hear my stre…")
+                        text: root.compact || width < 108 ? "Hear it" : "Hear my stream"
                         checked: root.hearing
                         onClicked: root.hearToggled()
                         Accessible.name: "Hear my stream in your headphones"

@@ -13,7 +13,8 @@ SluiceDialog {
     property string extra: ""           // (0.16.0-beta.1) what only the window knows: its size and layout, the voice dials, first run
     title: "Report a problem"
     dialogWidth: Math.min(760, parent ? parent.width - 80 : 760)
-    function start() { saved = ""; text = mixer.report_text() + (extra ? "\n== The window\n" + extra + "\n" : ""); open() }
+    // (0.16.0-beta.2: the window's lines go in before the log; they came after it, at the very end)
+    function start() { saved = ""; text = mixer.report_text(extra); open() }
     Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); text: "This is everything the report holds. Your user name, computer name, home folder and addresses are already taken out. OBS's password is never in it." }
     ScrollView {
         width: parent.width; height: Math.min(area.implicitHeight + 4, Math.max(160, root.height - 260))

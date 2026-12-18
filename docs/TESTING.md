@@ -38,15 +38,19 @@ Tick what worked and note what did not. Exact words on the screen help a lot.
 6. **OBS** (if you use it). Turn on *Tools › WebSocket Server Settings › Enable* in OBS. Does Sluice connect by itself
    (System › Audio health › *Apps* › OBS)? Does the inner (Stream) ring on OBS's channel move OBS's own sounds?
 7. **Sizes.** Make the window small and large: it goes from the full mixer to a compact one and, narrow, to a strip. Is
-   anything cut off or overlapping?
-8. **The tray.** Close the window: does Sluice stay in the tray? Does clicking the tray icon bring it back? Does the
+   anything cut off or overlapping? In the strip, does **System** at the top right take you there, and **‹ Mixer** back?
+   Make it as small as it goes (300 × 480) and short (about 600 high): does the mic card still fit, buttons below the dials?
+8. **Typing and keys.** Double-click a circle's number, type 50 and press Enter: is it 50%, and is the box gone? Open
+   *Advanced* on the mic card and press Escape: does it close? Press Tab until a card's circle is chosen: do its buttons
+   and ⋯ show, and can Tab reach them?
+9. **The tray.** Close the window: does Sluice stay in the tray? Does clicking the tray icon bring it back? Does the
    On Air panel open? Does the tray icon look as big as the others, and does it match your desktop's theme (white on a
    dark one, dark on a light one)?
-9. **Audio health** (the System tab). Does it say *All good*? In *Sound*, try the 21 ms delay: does the number change at
+10. **Audio health** (the System tab). Does it say *All good*? In *Sound*, try the 21 ms delay: does the number change at
    once? If you hear crackles, does the count go up, and does a button offer a larger delay?
-10. **A Stream Deck** (if you have one): give a button the command `~/.local/bin/sluice ctl mic-mute toggle`. Does it
+11. **A Stream Deck** (if you have one): give a button the command `~/.local/bin/sluice ctl mic-mute toggle`. Does it
     mute and unmute your microphone?
-11. **Quit.** Quit Sluice from the tray. Do your own speakers and microphone work normally again?
+12. **Quit.** Quit Sluice from the tray. Do your own speakers and microphone work normally again?
 
 ## 3. Send a report
 

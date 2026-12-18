@@ -53,7 +53,7 @@ game's settings.
 Every app lists every recording device (Linux cannot show one to OBS and hide it from Discord), so the channels' own devices
 end in "for OBS": in Discord, pick Default or **Sluice: Mic**. A channel with a microphone keeps the plain name.
 
-the top bar's **Set up apps** button lists them, with a **Copy name** button each and who records them right now. Record **either**
+*Set up your apps* (System › Audio health › Apps) lists them, with a **Copy name** button each and who records them right now. Record **either**
 Sluice: Stream **or** the channels' own devices in OBS, not both: what Stream carries would be in the recording
 twice.
 
@@ -65,8 +65,15 @@ remembers are the same as in 0.14 (`sluice_stream_mic`, `sluice_solo_game_mic`),
 ## Setting up your apps
 
 **Leave every app's speaker and microphone on *Default*.** Sluice is the default output and microphone while it runs, so
-that is all most apps need. the top bar's **Set up apps** button starts with what needs a look, each with a button that fixes it or shows how, then has a
+that is all most apps need. *Set up your apps* (System › Audio health › Apps) starts with what needs a look, each with a button that fixes it or shows how, then has a
 card per app with numbered steps in that app's own words and a checklist that ticks itself. Two things Sluice sets up by itself (both can be switched off on that page):
+
+**A new app** that starts playing on Desktop gets a question at the bottom of the window: which channel, with Sluice's best
+guess lit. Pick one and it moves there, from now on; ✕ leaves it on Desktop and it is not asked about again; *Ask later*,
+or no answer within 30 seconds, asks again in ten minutes (0.16.0-beta.2: it was marked as asked when the question showed,
+so one you were away for was never asked again). OBS, Sluice and the voice apps are not asked about; they are matched by
+whole words, so an app such as Obsidian is asked about like any other.
+
 
 - **OBS gets all your channels.** A fresh OBS records *Desktop Audio* and *Mic/Aux*. Desktop is Sluice: Desktop, which only
   has the apps on no channel, so on its own the stream would miss your browser, games, chat and music. When OBS records
@@ -91,7 +98,7 @@ Settings* and turn on **Enable WebSocket server**; leave authentication on. Slui
 OBS's own settings and connects by itself whenever OBS is open (it never saves the password). Connected, the **On Air**
 panel lists every sound source inside OBS with its fader (the level on your stream), Mute, its level right now and "I
 hear it" (OBS's Monitor and Output), and says whether OBS is streaming or recording. A media or browser source you add in
-OBS is set to Monitor and Output by itself, once. **Set up apps › OBS** shows the state of the connection
+OBS is set to Monitor and Output by itself, once. **Set up your apps › OBS** shows the state of the connection
 and which Sluice devices OBS records.
 
 **Hearing OBS's music and sounds.** Music or sounds you add as a source in OBS (a start page, alerts, a video) go to your
@@ -142,7 +149,9 @@ Minimizing the window keeps it in the taskbar, as in any app (0.15.0-beta.29: th
 closing the window does that).
 
 **The tray icon:** a click shows or hides the window, a middle-click mutes or unmutes your microphone, and its menu has the
-**On Air panel** and Quit. It closes its ring in green while you talk, turns red while your microphone is muted and grey
+**On Air panel** and Quit. It closes its ring in green while you talk (your microphone after its voice settings, whatever
+its Stream ring does, and it stays green for a moment after each sound so it does not flicker; 0.16.0-beta.2), turns red
+while your microphone is muted and grey
 while the audio is not running; a dot shows crackles (amber, red while it breaks up). It follows your desktop's theme,
 as the other icons on the panel do: white on a dark theme, dark on a light one. (An update shows in the window's top
 bar, not on the icon.) While the window is hidden, the tray also says when you talk with your microphone muted.
@@ -185,7 +194,9 @@ devices belong to its connection to PipeWire, so they go when Sluice stops, even
 
 A careful first run:
 
-1. `sluice --demo` first: it touches no audio at all.
+1. `sluice --demo` first: it touches no audio at all, and changes nothing of your real Sluice: it cannot uninstall it, go
+   back to an older version, download an update, change *Start Sluice when I log in* or save a preset of your own
+   (0.16.0-beta.2: some of those did). A bug report made from the demo says so at the top of its window section.
 2. Turn your system volume down (about 30%) and use headphones, not speakers, so a mistake cannot become
    loud feedback. Note your defaults if you like: `pactl get-default-sink` and `pactl get-default-source`.
 3. Start `sluice` and change nothing. Your audio should sound as before, now through Sluice: Desktop.
@@ -238,7 +249,12 @@ green is a live microphone (the tray), yellow is something on for a moment (Solo
 **The window adapts to its size.** From 1100 pixels wide: the mic card on the left, the channels' cards in the middle
 (192 × 280 each), Output on the right. From 760: the same, smaller (144 × 210). Narrower than that: a strip, one row for
 each channel with a small circle, its two levels, Link and **M** (mute it in both); drag a row sideways to set its level.
-The window can be as small as 300 × 480.
+In the strip the tabs make way for one button at the top right: **System** takes you there and **‹ Mixer** back (Ctrl+,
+opens System from anywhere). The window can be as small as 300 × 480: the settings then put each control under its name,
+and first run shows one step at a time without its list of steps.
+
+A short window draws the mic card smaller so everything on it fits, and a small dial says its word under it ("Noise ·
+Low"). When there are more channel cards than fit, a scroll bar stays beside them and *more below* shows at the bottom.
 
 The skins (Calm, Tile), the layouts (Columns, Rows, the compact list) and the themes of 0.13 were replaced in 0.14.0, and
 those looks by this one in 0.16.0.
@@ -319,11 +335,17 @@ the terminal: use it when something does not connect. Nothing is ever logged fro
 Sluice's version, how much memory (now and at most) and processor time the window uses and how long it has run; whether
 the session before ended cleanly; your system, your processor and memory, how Sluice was installed, and any setting that
 changes how Qt draws; PipeWire and WirePlumber; your sound devices and their formats; Sluice's
-audio (running, dropouts, its load); the warnings showing now; your settings, with each channel's levels and mutes, its
-devices and apps by name and each effect's values; the look's settings that change how much drawing the window does; the
-mixes and where they go; every app playing, where Sluice asked it to go and where it really plays; how soon after appearing the last apps were
-moved to their channels; OBS; Sluice's devices and
-links; how the window draws (the graphics system, which graphics card draws and its driver, the screen's scale, the window's size,
+audio (running, dropouts, its load); the warnings showing now; your settings, with each channel's levels and mutes (and the
+difference Link keeps), its devices and apps by name (a Steam game's number with its name), each effect's values and, for a
+channel with effects, its voice in the mic card's words: the style or your own preset it is on, or the one it started from
+and what moved since, in Advanced's words ("Natural, changed: even out, limit"); your own presets by name; the window's
+settings (text size, reduce motion, first run, the talking-while-muted warning, the new apps answered); the mixes, You and
+Stream, and where they go; every app playing, where Sluice asked it to go and where it really plays; how soon after appearing
+the last apps were moved to their channels; OBS, in words; Sluice's devices and links; **the window** (0.16.0-beta.2): its
+size and layout, how many channel cards show without scrolling, Voice › Advanced and Solo, the setup check, the new apps
+being asked about or put off this session, the tray icon, Hear my stream, how the last *Hear myself* went, and whether
+this is the demo; **the window's problems**, the last 20 errors and warnings its QML wrote (*none* when there were none);
+how the window draws (the graphics system, which graphics card draws and its driver, the screen's scale, the window's size,
 your graphics cards and their drivers); and the end of the log. A part with nothing in it says *none*. Your home folder,
 user name and computer name are taken out, but it contains device names and app names, so look it over before sharing.
 Please also say what you did, what you expected, and what happened (silence, crackling, the wrong output...).
@@ -394,16 +416,26 @@ device now, map its controls to `sluice ctl` commands in a MIDI-to-command progr
 (the room choices Quiet, Normal and Noisy: the two reducers), **Tone** is warmer or brighter (drag it: the EQ's low and high
 bands tilt against each other from where the style left them; double-click puts it back; it says *Custom* when the bands were
 moved some other way in Advanced), and **Steady** switches the Compressor on or off. Under each, in orange, what it is doing
-right now. **Hold to compare** turns the whole chain off while you hold it; **Hear myself** records five seconds of your
-microphone after its effects, then plays them on your headphones.
+right now. **Hold to compare** turns the whole chain off while you hold it, and letting go goes back to what was on before,
+a Solo included. **Hear myself** records five seconds of your microphone after its effects, then plays them on your
+headphones; with the microphone muted it says so instead of playing silence, and if recording or playing fails it says
+why (0.16.0-beta.2).
+
+The style list says where your voice is: a style or your own preset, or *Natural (changed)* once a value has moved since
+it was chosen. Settings from before 0.16.0-beta.2 never recorded which style was chosen: the first start of beta.2 takes
+the nearest style and room for each channel with effects, and the log says so once.
 
 **Voice › Advanced** (the *Advanced ›* link on the mic card) has every value behind the dials, in a fixed order: each part has
 a switch and its values a slider (double-click a value to type it); the ratio is a list; the tone is a curve of three points
-you drag (low, middle, high). An orange dot marks what moved since the style or room was chosen, each section has
-**Reset**, and **Back to the preset** chooses both again. **S** (Solo) lets you hear one part alone; the status line says so
-while it is on, and a click there stops it. The limit (*Never louder than*) can be moved but not switched off.
-**Save as my own preset** keeps everything under a name, in the style list. Another channel's effects, if it has any, open
-from its ⋯ menu. The parts, in the order they run:
+you drag (low, middle, high). An orange dot marks every part that moved since the style (or your own preset) and room were
+chosen, the gate, *Soften S sounds* and the input level included; each section's **Reset** puts its parts back, and **Back
+to Natural** (or the preset's name) puts all of it back, your own presets included (0.16.0-beta.2: it went by the four
+styles only). Even out's list has the styles' own ratios too: 2.5 : 1 is Natural's, 3.5 : 1 Broadcast's. The mouse wheel
+moves a slider once you have clicked it or reached it with Tab; otherwise it scrolls the panel. Escape closes Advanced.
+**S** (Solo) lets you hear one part alone; the status line says so while it is on, and a click there stops it. The limit
+(*Never louder than*) can be moved but not switched off. **Save as my own preset** keeps everything under a name, in the
+style list; a name already used asks before it replaces that preset. Another channel's effects, if it has any, open from its
+⋯ menu, in the same panel under that channel's name. The parts, in the order they run:
 
 1. **Gain**: trim the level going in.
 2. **High-pass** (100 Hz): removes rumble, desk thumps and breath noise below the voice, 12 dB per octave, because a gentler
@@ -497,11 +529,11 @@ that are switched on (normally Gain and High-pass), and it listens before the Ec
 Repeat it whenever the room or your microphone gain changes.
 
 **Typing values and resetting.** In Advanced, double-click a value, type a number and press Enter; **Reset** and **Back to
-the preset** put the style's values back. On the circles, double-click the number to type a level and a ring to put it back
-to 100%.
+the preset** put the values back as they were when the style or preset was chosen. On the circles, double-click the number
+to type a level and press Enter (Escape leaves it as it was), and double-click a ring to put it back to 100%.
 ## Recording one channel on its own
 
-Every channel has its own device for recorders: **Sluice: Mic**, **Sluice: Game for OBS** and so on (**Set up apps**
+Every channel has its own device for recorders: **Sluice: Mic**, **Sluice: Game for OBS** and so on (**Set up your apps**
 lists them). In OBS, set Desktop Audio and Mic/Auxiliary Audio to *Disabled* first. In OBS add one *Audio Input Capture* per channel and pick the matching device, then record them as separate tracks.
 Don't also record Sluice: Stream, or those channels are in the recording twice (Sluice warns).
 
@@ -522,8 +554,9 @@ jitters. 100% (0 dB) sits at four fifths of the ring, and the top goes to +12 dB
 a linked channel's two levels move by the same amount, so a difference you set between them is kept (0.16.0-beta.1; until
 then they took the same level); not linked, the ring you grabbed moves alone (near the outer ring for You, near the inner for
 Stream). The mouse wheel moves 1% a notch (Shift: 5%), as do the arrow keys on the selected card. Double-click the number
-and type a level (`80`, `80%` or `-6 dB`); double-click a ring to put it back to 100%. While you drag or turn, the sound
-follows at once and the change is saved when you let go.
+and type a level (`80`, `80%` or `-6 dB`), then Enter; double-click a ring to put it back to 100%. While you drag or turn,
+the sound follows at once and the change is saved when you let go. Link remembers the difference it keeps, so taking a
+linked channel down to silence and back up keeps it too (0.16.0-beta.2: it was lost at the bottom).
 
 **Link** is the chain under each circle (joined: linked) and the middle button of a card's three; the buttons (mute You,
 Link, mute Stream) and the dB show when you point at a card or select it. A mute always shows, in red.

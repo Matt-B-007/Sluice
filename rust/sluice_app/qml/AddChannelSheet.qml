@@ -20,7 +20,8 @@ FocusScope {
     visible: false
     z: 100
     function open() {
-        nameField.text = ""; chosen = []; query = ""; inputs = false
+        // (0.16.0-beta.2: the search box too; it kept the last search while the list showed everything)
+        nameField.text = ""; chosen = []; query = ""; inputs = false; find.text = ""
         installed = mixer && !mixer.demo ? JSON.parse(mixer.installed_apps(false) || "[]")
                     : [{ key: "teamspeak", name: "TeamSpeak" }, { key: "mumble", name: "Mumble" }, { key: "steam:1086940", name: "Baldur's Gate 3" }, { key: "zoom", name: "Zoom" }, { key: "obs", name: "OBS Studio" }]
         visible = true; nameField.forceActiveFocus()
@@ -46,12 +47,23 @@ FocusScope {
             var k = key.toLowerCase()
             if (seen[k] || (q && name.toLowerCase().indexOf(q) < 0 && k.indexOf(q) < 0)) return
             seen[k] = true
-            out.push({ key: key, name: name, playing: playing, where: root.where(key, name), locked: k.indexOf("obs") >= 0 || k.indexOf("sluice") >= 0,
+            out.push({ key: key, name: name, playing: playing, where: root.where(key, name), locked: root.lockedApp(k),
                        sub: playing ? "playing now" : (key.indexOf("steam:") === 0 ? "Steam" : "") })
         }
         for (var j = 0; j < appList.length; j++) add(appList[j][0], (appList[j][1] || appList[j][0]).replace(/ — .*$/, ""), true)
         for (var m = 0; m < installed.length; m++) add(installed[m].key, installed[m].name, false)
+        // (0.16.0-beta.2) a program typed by its name and Enter is listed too, ticked, so it can be seen and unticked
+        for (var c = 0; c < chosen.length; c++) {
+            if (seen[chosen[c].toLowerCase()]) continue
+            seen[chosen[c].toLowerCase()] = true
+            out.unshift({ key: chosen[c], name: chosen[c], playing: false, where: "", locked: false, sub: "added by the name it runs as" })
+        }
         return out
+    }
+    // OBS and Sluice itself are never put on a channel here; by whole words (0.16.0-beta.2: "obs" inside a name locked
+    // Obsidian too)
+    function lockedApp(k) {
+        return k.indexOf("sluice") === 0 || k === "obs-studio" || k === "com.obsproject.studio" || k.split(/[^a-z0-9]+/).indexOf("obs") >= 0
     }
     function toggle(key) {
         var c = chosen.slice(), i = c.indexOf(key)
@@ -121,7 +133,8 @@ FocusScope {
             }
             SegButtons {
                 y: 44
-                options: [[false, "Apps and games"], [true, "Microphones and inputs"]]
+                // (0.16.0-beta.2: shorter when the sheet is narrow; it ran past the edge of the smallest window)
+                options: sheet.width < 480 ? [[false, "Apps"], [true, "Inputs"]] : [[false, "Apps and games"], [true, "Microphones and inputs"]]
                 current: root.inputs
                 onPicked: function(v) { root.inputs = v; root.chosen = [] }
             }
@@ -148,6 +161,8 @@ FocusScope {
                 delegate: Item {
                     required property var modelData
                     readonly property bool on: root.chosen.indexOf(modelData.key) >= 0
+                    // (0.16.0-beta.2) narrow, one line of words on the right instead of two that ran into each other
+                    readonly property bool narrow: width < 460
                     width: list.width - 12; height: 36
                     opacity: modelData.locked ? 0.45 : 1
                     Rectangle { anchors.fill: parent; color: parent.on ? "#0dd4eef6" : rowMouse.containsMouse ? "#08d4eef6" : "transparent" }
@@ -157,9 +172,11 @@ FocusScope {
                         color: parent.on ? Theme.you : "transparent"; border.color: parent.on ? Theme.you : Theme.dim
                         Text { anchors.centerIn: parent; visible: parent.parent.on; text: "✓"; color: Theme.bg; font.pixelSize: 11 }
                     }
-                    Text { x: 38; anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.42; elide: Text.ElideRight; text: modelData.name; color: Theme.you; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
-                    Text { x: 38 + parent.width * 0.44; anchors.verticalCenter: parent.verticalCenter; text: modelData.sub; color: modelData.playing ? Theme.stream : Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(10.5) }
-                    Text { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; text: modelData.locked ? "never moved" : (modelData.where ? "now on " + modelData.where : ""); color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(10.5) }
+                    Text { x: 38; anchors.verticalCenter: parent.verticalCenter; width: parent.narrow ? parent.width - 38 - 118 : parent.width * 0.42; elide: Text.ElideRight; text: modelData.name; color: Theme.you; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
+                    Text { visible: !parent.narrow; x: 38 + parent.width * 0.44; anchors.verticalCenter: parent.verticalCenter; text: modelData.sub; color: modelData.playing ? Theme.stream : Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(10.5) }
+                    Text { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; width: parent.narrow ? 110 : implicitWidth; elide: Text.ElideRight; horizontalAlignment: Text.AlignRight
+                        text: modelData.locked ? "never moved" : modelData.where ? "now on " + modelData.where : parent.narrow ? modelData.sub : ""
+                        color: parent.narrow && modelData.playing && !modelData.where ? Theme.stream : Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(10.5) }
                     MouseArea { id: rowMouse; anchors.fill: parent; hoverEnabled: true; enabled: !modelData.locked; cursorShape: Qt.PointingHandCursor; onClicked: root.toggle(modelData.key) }
                     Accessible.role: Accessible.CheckBox
                     Accessible.name: modelData.name

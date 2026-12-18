@@ -29,7 +29,11 @@ pub(super) fn pulse(qt: cxx_qt::CxxQtThread<qobject::Mixer>) {
         if started.elapsed() >= std::time::Duration::from_secs(8) {
             if let Some(path) = test_report.take() {
                 let _ = qt.queue(move |m| {
-                    let _ = std::fs::write(&path, String::from(&m.report_text()));
+                    // (0.16.0-beta.2: the window's own lines come from its QML, which a test report does not ask)
+                    let extra = cxx_qt_lib::QString::from(
+                        "(written by the test: the window's own lines were not asked for)",
+                    );
+                    let _ = std::fs::write(&path, String::from(&m.report_text(&extra)));
                 });
             }
         }

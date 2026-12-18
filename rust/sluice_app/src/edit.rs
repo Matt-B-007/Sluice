@@ -467,13 +467,25 @@ pub fn set_level(data: &mut Value, channel_id: &str, mix_id: &str, db: f64) -> b
         c["levels"] = json!({});
     }
     if linked {
+        // (0.16.0-beta.2) the difference between the mixes is kept with the channel ("link_gap", each mix's level less the
+        // first's) from the first move after Link is switched on, so a mix held at silence or at the top on the way does
+        // not lose it: before, both went down to -60 dB and came back up together, and the difference was gone.
         let level = |c: &Value, m: &str| c["levels"][m].as_f64().unwrap_or(0.0);
-        let delta = db - level(c, mix_id);
+        if !c["link_gap"].is_object() {
+            let first = mixes.first().map(|m| level(c, m)).unwrap_or(0.0);
+            let gap: serde_json::Map<String, Value> = mixes
+                .iter()
+                .map(|m| (m.clone(), json!(level(c, m) - first)))
+                .collect();
+            c["link_gap"] = Value::Object(gap);
+        }
+        let gap = |c: &Value, m: &str| c["link_gap"][m].as_f64().unwrap_or(0.0);
+        let reference = db - gap(c, mix_id);
         for m in &mixes {
             let moved = if m == mix_id {
                 db
             } else {
-                (level(c, m) + delta).clamp(-60.0, 12.0)
+                (reference + gap(c, m)).clamp(-60.0, 12.0)
             };
             c["levels"][m.as_str()] = json!(moved);
         }
@@ -662,6 +674,17 @@ mod tests {
         let c = channel_mut(&mut d, "game").unwrap().clone();
         assert_eq!(c["levels"]["stream"], json!(-6.0));
         assert_eq!(c["levels"]["monitor"], json!(-8.0));
+        // (0.16.0-beta.2) down to silence and back: the 2 dB between them is still there
+        set_level(&mut d, "game", "stream", -59.0);
+        assert_eq!(
+            channel_mut(&mut d, "game").unwrap()["levels"]["monitor"],
+            json!(-60.0)
+        );
+        set_level(&mut d, "game", "stream", -6.0);
+        assert_eq!(
+            channel_mut(&mut d, "game").unwrap()["levels"]["monitor"],
+            json!(-8.0)
+        );
         channel_mut(&mut d, "game").unwrap()["linked"] = json!(false);
         set_level(&mut d, "game", "monitor", 99.0);
         let c = channel_mut(&mut d, "game").unwrap().clone();

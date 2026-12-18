@@ -113,9 +113,13 @@ Item {
     }
     // A channel's apps (0.15.0-beta.24): a search, filters (All, Playing now, Games, Installed), then sections (On this
     // channel, Playing now, Games, Apps), each app with its picture letter, where it plays now and one button: Add, or
-    // Move here when it is on another channel. A Steam game Sluice has no name for is "A Steam game", never its number.
+    // Move here when it is on another channel. A Steam game Sluice has no name for is "Steam game <number> (not installed)" (0.16.0-beta.2).
     SluiceDialog {
         id: appsDialog
+        function assign(key, add) {
+            root.edit("assign_app", [key, add ? root.channel.id : ""])
+            if (add) appField.text = ""
+        }
         title: root.channel ? "What plays in " + root.channel.label : "Apps"
         dialogWidth: 560
         property var installed: []
@@ -131,7 +135,8 @@ Item {
         function label(key) {
             var e = installed.find(function(x) { return x.key === key }) || root.apps.map(function(a) { return { key: a[0], name: a[1] } }).find(function(x) { return x.key === key })
             if (e && e.name && e.name.indexOf("steam:") !== 0) return e.name.replace(/\s*[—–-]\s*steam_app_\d+/, "")
-            return key.indexOf("steam:") === 0 ? "A Steam game" : key
+            // (0.16.0-beta.2: with its number, so two of them can be told apart)
+            return key.indexOf("steam:") === 0 ? "Steam game " + key.slice(6) + " (not installed)" : key
         }
         // the channel an app plays on now (another one than this), or ""
         function where(key) {
@@ -242,7 +247,9 @@ Item {
                                     text: appRow.modelData.here ? "Remove" : appRow.elsewhere ? "Move here" : "Add"
                                     tone: appRow.modelData.here ? Theme.red : Theme.text
                                     // (0.15.0-beta.29: the search is cleared, so what was added shows under "On <channel>")
-                                    onClicked: { root.edit("assign_app", [appRow.modelData.key, appRow.modelData.here ? "" : root.channel.id]); if (!appRow.modelData.here) appField.text = "" }
+                                    // (0.16.0-beta.2) done by the dialog: the edit makes the list again, this row goes, and what
+                                    // was left of its handler could not see the search ("appField is not defined")
+                                    onClicked: appsDialog.assign(appRow.modelData.key, !appRow.modelData.here)
                                     Accessible.name: text + " " + appsDialog.label(appRow.modelData.key)
                                 }
                             }

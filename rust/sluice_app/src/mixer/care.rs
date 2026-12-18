@@ -49,11 +49,21 @@ pub(super) fn changelog_section(text: &str) -> String {
     out.join("\n").trim().to_string()
 }
 
+/// What the demo may run of the command line: what only looks (0.16.0-beta.2).
+fn demo_may_run(args: &[String]) -> bool {
+    args.iter().any(|a| a == "--dry-run")
+        || matches!(
+            args.first().map(String::as_str),
+            Some("--diagnose" | "--version" | "--help" | "--autostart-state")
+        )
+}
+
 impl qobject::Mixer {
-    pub fn report_text(&self) -> QString {
+    pub fn report_text(&self, extra: &QString) -> QString {
         extern "C" {
             fn sluice_qt_version() -> *const std::os::raw::c_char;
             fn sluice_graphics_info() -> *const std::os::raw::c_char;
+            fn sluice_window_problems() -> *const std::os::raw::c_char;
         }
         let qt = unsafe { std::ffi::CStr::from_ptr(sluice_qt_version()) }
             .to_string_lossy()
@@ -78,7 +88,34 @@ impl qobject::Mixer {
             crate::report::graphics_cards()
         );
         // (desktop widgets and MIDI controllers went in 0.15.0-beta.29)
-        let window = [("Window and graphics".to_string(), graphics)];
+        // (0.16.0-beta.2) the window's own section, its last problems (QML errors), whether this is the demo and how the
+        // last Hear myself went
+        let hear = super::effects::HEAR_LAST
+            .lock()
+            .map(|l| l.clone())
+            .ok()
+            .filter(|l| !l.is_empty())
+            .unwrap_or_else(|| "not used since Sluice started".into());
+        let mut own = String::from(extra).trim().to_string();
+        own.push_str(&format!(
+            "\n{}\nhear myself: {hear}",
+            if *self.demo() {
+                "THIS IS THE DEMO: the levels, channels and voice above are the demo's, not yours"
+            } else {
+                "not the demo"
+            }
+        ));
+        let problems = unsafe { std::ffi::CStr::from_ptr(sluice_window_problems()) }
+            .to_string_lossy()
+            .into_owned();
+        let window = [
+            ("The window".to_string(), own.trim().to_string()),
+            (
+                "Window problems (the last 20)".to_string(),
+                problems.trim().to_string(),
+            ),
+            ("Window and graphics".to_string(), graphics),
+        ];
         let text = crate::report::build(&settings, &live, &qt, obs.as_ref(), &window);
         QString::from(text.as_str())
     }
@@ -115,6 +152,10 @@ impl qobject::Mixer {
     }
 
     pub fn go_back(&self) -> QString {
+        // (0.16.0-beta.2) the demo changes nothing of your real Sluice
+        if *self.demo() {
+            return QString::from("The demo changes nothing: start Sluice without --demo to go back to the version before.");
+        }
         match crate::update::install_root().and_then(|root| crate::update::rollback(&root)) {
             Ok(v) => QString::from(
                 format!("Went back to Sluice {v}. Start Sluice again to use it.").as_str(),
@@ -250,6 +291,12 @@ impl qobject::Mixer {
 
     pub fn cli(&self, args_json: &QString) -> QString {
         let args: Vec<String> = serde_json::from_str(&args_json.to_string()).unwrap_or_default();
+        // (0.16.0-beta.2) the demo only looks: Start when I log in, uninstalling and the like changed the real Sluice
+        if *self.demo() && !demo_may_run(&args) {
+            return QString::from(
+                "The demo changes nothing: start Sluice without --demo to do that.",
+            );
+        }
         let out = std::process::Command::new(cli_program())
             .args(&args)
             .stdin(std::process::Stdio::null())
@@ -272,6 +319,10 @@ impl qobject::Mixer {
     }
 
     pub fn uninstall_after_quit(&self, keep_settings: bool) {
+        if *self.demo() {
+            crate::note!("sluice: the demo does not uninstall Sluice");
+            return;
+        }
         // a separate program that waits for this one to end (it removes the folder this window runs from)
         let cli = cli_program();
         let keep = if keep_settings {

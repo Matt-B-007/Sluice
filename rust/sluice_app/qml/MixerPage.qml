@@ -19,6 +19,11 @@ Item {
     signal menuAsked(var channel, Item from)
     readonly property real gap: compact ? 12 : 16
     readonly property real cardW: compact ? 144 : 192
+    // (for the bug report, 0.16.0-beta.2) how many channel cards there are, and how many show without scrolling
+    readonly property int cardCount: cardRepeater.count
+    readonly property int cardsShown: Math.min(cardCount, grid.cols * Math.max(1, Math.floor((cards.height + gap) / (cardH + gap))))
+    readonly property real micSize: mic.s
+    readonly property bool micOverlaps: mic.overlaps
     readonly property real cardH: compact ? Math.max(196, Math.min(230, (height - gap) / 2)) : Math.max(260, Math.min(300, (height - gap) / 2))
     readonly property real micW: compact ? 256 : 384
     readonly property real outW: cardW
@@ -34,6 +39,7 @@ Item {
         compact: root.compact
         channel: root.win.micChannel
         mixer: root.win.mixer
+        previewAfter: root.win.solo !== "" && root.win.advancedPanel.forChannel && root.win.micChannel && root.win.advancedPanel.forChannel.id === root.win.micChannel.id ? "solo:" + root.win.solo : ""
         levels: root.micLevels
         micMuted: root.win.micMuted
         activity: root.win.engineLive.activity || ({})
@@ -54,13 +60,16 @@ Item {
         contentHeight: grid.height
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        // (0.16.0-beta.2) shown whenever there are more cards below, with a word at the bottom: in a short window Music and
+        // System were below the edge and nothing said so
+        ScrollBar.vertical: ScrollBar { policy: cards.contentHeight > cards.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded }
         Grid {
             id: grid
             readonly property int cols: Math.max(1, Math.floor((cards.width + root.gap) / (root.cardW + root.gap)))
             columns: cols
             spacing: root.gap
             Repeater {
+                id: cardRepeater
                 model: root.win.channelIds.filter(function(id) { return !root.win.micChannel || id !== root.win.micChannel.id })
                 ChannelCard {
                     required property string modelData
@@ -110,5 +119,19 @@ Item {
         youLive: root.win.mixLive("monitor")
         streamLive: root.win.mixLive("stream")
         onHearToggled: root.win.toggleHear()
+    }
+    // "more below": while cards are hidden under the bottom edge
+    Rectangle {
+        visible: cards.contentHeight > cards.height + 1 && cards.contentY + cards.height < cards.contentHeight - 4
+        x: cards.x; width: cards.width - 12; height: 26
+        y: cards.y + cards.height - height
+        gradient: Gradient {
+            GradientStop { position: 0; color: "transparent" }
+            GradientStop { position: 1; color: Theme.bg }
+        }
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 2
+            text: "more below ⌄"; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(10.5)
+        }
     }
 }

@@ -63,7 +63,12 @@ Item {
             onPositionChanged: function(e) { if (pressed) root.set(at(e.x), true) }
             onReleased: root.release()
             onCanceled: root.release()
-            onWheel: function(w) { w.accepted = true; root.set(root.value + (w.angleDelta.y > 0 ? 1 : -1) * root.stepSize, false) }
+            // (0.16.0-beta.2) the wheel moves a slider only once it is chosen (clicked or Tabbed to); otherwise it scrolls
+            // the panel: scrolling down Voice › Advanced changed whichever slider passed under the pointer
+            onWheel: function(w) {
+                if (!root.activeFocus) { w.accepted = false; return }
+                w.accepted = true; root.set(root.value + (w.angleDelta.y > 0 ? 1 : -1) * root.stepSize, false)
+            }
         }
     }
     Text {

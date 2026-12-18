@@ -11,6 +11,9 @@ Card {
     property var channel: null
     property var levels: ({})
     property var mixer: null
+    // (for the window test, 0.16.0-beta.2) the buttons below the dials' words, not on them
+    readonly property bool overlaps: knobs.y + knobs.height > actions.y + 1
+    property string previewAfter: ""      // what Hold to compare goes back to ("solo:<id>" while a part is soloed)
     property bool micMuted: false
     property var activity: ({})
     property var sourceList: []
@@ -25,7 +28,10 @@ Card {
     index: "00"
     title: "Mic"
     selected: advancedOpen
-    readonly property real s: compact ? 0.75 : 1
+    // (0.16.0-beta.2) the card's size factor also fits its height: in a window 600 pixels high its buttons sat on top of the
+    // Noise, Tone and Steady words. Everything above the buttons is about 396·s + 94 pixels high; the buttons, their gap
+    // and the margin are the rest.
+    readonly property real s: Math.min(compact ? 0.75 : 1, Math.max(0.5, (height - 120 - (compact ? 58 : 26)) / 396))
     pad: Math.round(16 * s)
     readonly property var effects: channel ? (channel.effects || []) : []
     readonly property var voice: { voiceTick; return root.channel && root.mixer ? JSON.parse(root.mixer.voice(root.channel.id) || "{}") : ({}) }
@@ -206,8 +212,10 @@ Card {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
                 onPressed: if (root.mixer && root.channel) root.mixer.set_preview(root.channel.id, "original")
-                onReleased: if (root.mixer && root.channel) root.mixer.set_preview(root.channel.id, "")
-                onCanceled: if (root.mixer && root.channel) root.mixer.set_preview(root.channel.id, "")
+                // (0.16.0-beta.2) letting go goes back to what was on before, a Solo included: it was switched off,
+                // while the status bar still said Solo
+                onReleased: if (root.mixer && root.channel) root.mixer.set_preview(root.channel.id, root.previewAfter)
+                onCanceled: if (root.mixer && root.channel) root.mixer.set_preview(root.channel.id, root.previewAfter)
             }
             Accessible.name: "Hold to hear your microphone without the voice settings"
         }

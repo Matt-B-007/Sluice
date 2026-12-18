@@ -10,6 +10,8 @@ static HEAR: (std::sync::atomic::AtomicU8, std::sync::atomic::AtomicBool) = (
     std::sync::atomic::AtomicBool::new(false),
 );
 static HEAR_ERROR: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+/// How the last Hear myself went, for the bug report (0.16.0-beta.2).
+pub static HEAR_LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 const HEAR_SECONDS: f64 = 5.0;
 
 impl qobject::Mixer {
@@ -76,17 +78,24 @@ impl qobject::Mixer {
         {
             let mut this = self.as_mut().rust_mut();
             crate::presets::apply(&mut this.data, &channel, &entries, personal);
-            // (0.16.0-beta.1) Tone on the front is measured from here
+            // (0.16.0-beta.1) Tone on the front is measured from here; (0.16.0-beta.2) and Advanced's marks and Resets
             if axis == "room" {
-                crate::presets::remember_room(&mut this.data, &channel, &name);
+                let mine = crate::presets::load_mine(&Self::presets_file());
+                crate::presets::remember_room(&mut this.data, &channel, &name, &mine);
             } else {
-                crate::presets::remember_base(&mut this.data, &channel, &name);
+                crate::presets::remember_base(&mut this.data, &channel, &name, personal);
             }
         }
         self.publish(true);
     }
 
     pub fn save_preset(&self, channel: &QString, name: &QString) -> QString {
+        // (0.16.0-beta.2) the demo wrote your real presets file
+        if *self.demo() {
+            return QString::from(
+                "The demo keeps nothing: start Sluice without --demo to save your own presets.",
+            );
+        }
         let name: String = String::from(name).trim().chars().take(40).collect();
         if name.is_empty() {
             return QString::from("Give it a name first.");
@@ -107,6 +116,9 @@ impl qobject::Mixer {
     }
 
     pub fn delete_preset(&self, name: &QString) {
+        if *self.demo() {
+            return;
+        }
         let path = Self::presets_file();
         let mut mine = crate::presets::load_mine(&path);
         if mine.remove(&String::from(name)).is_some() {
@@ -116,9 +128,13 @@ impl qobject::Mixer {
 
     pub fn voice(&self, channel: &QString) -> QString {
         QString::from(
-            crate::presets::voice_summary(&self.rust().data, &String::from(channel))
-                .to_string()
-                .as_str(),
+            crate::presets::voice_summary(
+                &self.rust().data,
+                &String::from(channel),
+                &crate::presets::load_mine(&Self::presets_file()),
+            )
+            .to_string()
+            .as_str(),
         )
     }
 
@@ -149,9 +165,20 @@ impl qobject::Mixer {
         let source = format!("sluice_solo_{channel}_mic");
         crate::note!("sluice: hear myself: {source} for 5 s, then on {sink}");
         std::thread::spawn(move || {
-            if let Err(e) =
-                crate::measure::hear_back(&source, &sink, HEAR_SECONDS, &HEAR.0, &HEAR.1)
-            {
+            let result = crate::measure::hear_back(&source, &sink, HEAR_SECONDS, &HEAR.0, &HEAR.1);
+            let stopped = HEAR.1.load(std::sync::atomic::Ordering::Relaxed);
+            let last = match &result {
+                Ok(()) if stopped => format!("stopped before the end ({})", crate::log::stamp()),
+                Ok(()) => format!(
+                    "recorded {source} and played it on {sink} ({})",
+                    crate::log::stamp()
+                ),
+                Err(e) => format!("did not work: {e} ({})", crate::log::stamp()),
+            };
+            if let Ok(mut l) = HEAR_LAST.lock() {
+                *l = last;
+            }
+            if let Err(e) = result {
                 crate::note!("sluice: hear myself: {e}");
                 if let Ok(mut why) = HEAR_ERROR.lock() {
                     *why = e;

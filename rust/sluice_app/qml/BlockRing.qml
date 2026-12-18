@@ -29,6 +29,9 @@ Canvas {
     // quick up (about 60 ms), slow down (about 600 ms), so it never jitters
     property real shown: 0
     onLiveChanged: {
+        // (0.16.0-beta.2) a ring that cannot be seen (the other tab, a window in the tray) neither counts nor draws; it
+        // starts again from the sound as it is when it shows
+        if (!visible) return
         var t = muted ? 0 : Math.max(0, Math.min(1, live))
         if (immediate) shown = t
         else if (t > shown) shown = shown + (t - shown) * 0.85
@@ -38,6 +41,7 @@ Canvas {
         if (q !== drawnStep) { drawnStep = q; requestPaint() }
     }
     property int drawnStep: -1
+    onVisibleChanged: if (visible) { shown = muted ? 0 : Math.max(0, Math.min(1, live)); drawnStep = -1; requestPaint() }
     onSetPosChanged: requestPaint()
     onMutedChanged: requestPaint()
     onColorChanged: requestPaint()

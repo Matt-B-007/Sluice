@@ -18,6 +18,20 @@ FocusScope {
     property var obs: ({})
     property int appsAttention: 0
     property int step: 0
+    readonly property bool narrow: width < 640
+    // (for the window test) each step's content inside the window
+    readonly property bool fits: page.contentX + 120 <= page.width
+    property var appNames: ({})
+    function appText(apps) {
+        var parts = [], unknown = 0
+        for (var i = 0; i < apps.length; i++) {
+            if (appNames[apps[i]]) parts.push(appNames[apps[i]])
+            else if (apps[i].indexOf("steam:") === 0) unknown++
+            else parts.push(apps[i])
+        }
+        if (unknown) parts.push(unknown === 1 ? "a Steam game" : unknown + " Steam games")
+        return parts.join(" · ")
+    }
     property var checks: []          // [[mark "OK" | "FAIL" | "MISS" | "--", name, words], …]
     property bool checking: false
     property string hearState: "idle"
@@ -54,7 +68,10 @@ FocusScope {
     Rectangle { anchors.fill: parent; color: Theme.bg; MouseArea { anchors.fill: parent } }
     Item {
         id: page
-        anchors.fill: parent; anchors.leftMargin: 32; anchors.rightMargin: 32
+        anchors.fill: parent; anchors.leftMargin: root.narrow ? 20 : 32; anchors.rightMargin: root.narrow ? 20 : 32
+        // (0.16.0-beta.2) narrow, the step list and the radar step aside (the footer says which step), and each step's
+        // content takes the width: in the smallest window the step list took it all and the content was off the edge
+        readonly property real contentX: root.narrow ? 0 : Math.max(260, width * 0.24)
         Text { y: 19; text: "SLUICE"; color: Theme.you; font.family: Theme.textFamily; font.pixelSize: Theme.px(14); font.letterSpacing: 5.9 }
         Text {
             anchors.right: parent.right; y: 21
@@ -67,6 +84,7 @@ FocusScope {
         // the steps
         Column {
             y: 96
+            visible: !root.narrow
             spacing: 26
             Repeater {
                 model: ["Check", "Mic and headphones", "Your apps", "OBS"]
@@ -87,8 +105,8 @@ FocusScope {
         // ------------------------------------------------------------------------------------ 1 the check
         Item {
             id: radar
-            visible: root.step === 0
-            x: Math.max(260, page.width * 0.24); y: 100
+            visible: root.step === 0 && !root.narrow
+            x: page.contentX; y: 100
             width: Math.min(360, page.height - 190); height: width
             Repeater {
                 model: 3
@@ -124,7 +142,7 @@ FocusScope {
         }
         Column {
             visible: root.step === 0
-            x: radar.x + radar.width + 48; y: 96
+            x: root.narrow ? 0 : radar.x + radar.width + 48; y: root.narrow ? 76 : 96
             width: page.width - x
             spacing: 6
             Text { text: root.checking ? "Checking this computer" : root.allGood ? "Everything Sluice needs is here" : "Some things need a look"; color: Theme.you; font.family: Theme.lightFamily; font.pixelSize: Theme.px(24); width: parent.width; wrapMode: Text.WordWrap }
@@ -145,12 +163,13 @@ FocusScope {
                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.line }
                 }
             }
-            Text { visible: !root.checking; width: parent.width; wrapMode: Text.WordWrap; topPadding: 10; text: "If OBS is closed, Sluice connects by itself when it opens. You can go on."; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(11) }
+            // (0.16.0-beta.2: not in a narrow window, where it ran under the Next button; the OBS step says it too)
+            Text { visible: !root.checking && !root.narrow; width: parent.width; wrapMode: Text.WordWrap; topPadding: 10; text: "If OBS is closed, Sluice connects by itself when it opens. You can go on."; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(11) }
         }
         // ------------------------------------------------------------------------- 2 mic and headphones
         Column {
             visible: root.step === 1
-            x: Math.max(260, page.width * 0.24); y: 96
+            x: page.contentX; y: root.narrow ? 76 : 96
             width: Math.min(560, page.width - x)
             spacing: 14
             Text { text: "Your microphone and headphones"; color: Theme.you; font.family: Theme.lightFamily; font.pixelSize: Theme.px(24) }
@@ -193,7 +212,7 @@ FocusScope {
         // ---------------------------------------------------------------------------------- 3 your apps
         Column {
             visible: root.step === 2
-            x: Math.max(260, page.width * 0.24); y: 96
+            x: page.contentX; y: root.narrow ? 76 : 96
             width: Math.min(560, page.width - x)
             spacing: 8
             Text { text: "Your apps"; color: Theme.you; font.family: Theme.lightFamily; font.pixelSize: Theme.px(24) }
@@ -203,7 +222,8 @@ FocusScope {
                 SettingRow {
                     required property var modelData
                     name: modelData.label; controlWidth: 340
-                    Text { anchors.right: parent.right; width: 340; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight; text: (modelData.apps || []).length ? modelData.apps.join(" · ") : (modelData.id === "desktop" ? "everything else" : "nothing yet"); color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(11) }
+                    Text { anchors.right: parent.right; width: 340; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight; // (0.16.0-beta.2: by name; it showed "steam:1240440")
+                    text: (modelData.apps || []).length ? root.appText(modelData.apps) : (modelData.id === "desktop" ? "everything else" : "nothing yet"); color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(11) }
                 }
             }
             Text { visible: root.appsAttention > 0; text: root.appsAttention + " need a look"; color: Theme.yellow; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); topPadding: 6 }
@@ -212,7 +232,7 @@ FocusScope {
         // -------------------------------------------------------------------------------------- 4 OBS
         Column {
             visible: root.step === 3
-            x: Math.max(260, page.width * 0.24); y: 96
+            x: page.contentX; y: root.narrow ? 76 : 96
             width: Math.min(560, page.width - x)
             spacing: 10
             Text { text: "OBS"; color: Theme.you; font.family: Theme.lightFamily; font.pixelSize: Theme.px(24) }

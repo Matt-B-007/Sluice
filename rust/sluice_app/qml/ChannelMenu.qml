@@ -52,7 +52,7 @@ Popup {
                 Rectangle {
                     required property string modelData
                     width: chip.implicitWidth + 30; height: 24; radius: 2; color: Theme.fill
-                    Text { id: chip; x: 8; anchors.verticalCenter: parent.verticalCenter; text: root.appNames[modelData] || (modelData.indexOf("steam:") === 0 ? "A Steam game" : modelData); color: Theme.you; font.family: Theme.textFamily; font.pixelSize: Theme.px(11) }
+                    Text { id: chip; x: 8; anchors.verticalCenter: parent.verticalCenter; text: root.appNames[modelData] || (modelData.indexOf("steam:") === 0 ? "Steam game " + modelData.slice(6) + " (not installed)" : modelData); color: Theme.you; font.family: Theme.textFamily; font.pixelSize: Theme.px(11) }
                     Text {
                         anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter
                         text: "✕"; color: xMouse.containsMouse ? Theme.red : Theme.dim; font.pixelSize: Theme.px(10)

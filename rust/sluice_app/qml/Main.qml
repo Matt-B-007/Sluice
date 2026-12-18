@@ -102,7 +102,9 @@ ApplicationWindow {
     // M mutes the selected card in your headphones, Shift+M takes it off the stream
     Shortcut { sequence: "M"; enabled: win.selected !== "" && win.tab === 0; onActivated: { var c = win.channelById(win.selected); mixer.set_mute(c.id, "monitor", !(c.mutes && c.mutes.monitor)) } }
     Shortcut { sequence: "Shift+M"; enabled: win.selected !== "" && win.tab === 0; onActivated: { var c = win.channelById(win.selected); mixer.set_mute(c.id, "stream", !(c.mutes && c.mutes.stream)) } }
-    Shortcut { sequence: "Escape"; enabled: advanced.visible && !dialogs.visible; onActivated: win.closeAdvanced() }
+    // (0.16.0-beta.2) "!dialogs.visible" was never true (the dialogs' layer is always there), so Escape never closed
+    // Advanced; an open dialog takes Escape itself before a window shortcut sees it
+    Shortcut { sequence: "Escape"; enabled: advanced.visible; onActivated: win.closeAdvanced() }
     function setMicMuted(on) { if (mixer.demo) demoMuted = on; else mixer.set_mic_muted(on) }
 
     property int appsAttention: 0
@@ -178,7 +180,7 @@ ApplicationWindow {
         triggeredOnStart: true
         onTriggered: win.obs = JSON.parse(mixer.obs_state() || "{}")
     }
-    readonly property string onAir: obs.status === "connected" ? (obs.streaming ? "streaming" : obs.recording ? "recording" : "") : ""
+    readonly property string airState: obs.status === "connected" ? (obs.streaming ? "streaming" : obs.recording ? "recording" : "") : ""
 
     Item {   // everything in the window (a snapshot is taken of this)
         id: shell
@@ -191,7 +193,7 @@ ApplicationWindow {
             tabsX: win.layout === "full" ? 384 + 16 : win.layout === "compact" ? 256 + 12 : 0
             small: win.layout === "strip"
             update: win.update
-            onAir: win.onAir
+            airState: win.airState
             obsUp: win.obs.status === "connected"
             demo: mixer.demo
             onTabChosen: function(i) { win.tab = i; if (i !== 0) win.closeAdvanced() }
@@ -297,6 +299,7 @@ ApplicationWindow {
             width: Math.min(580, shell.width - x - 8)
             height: shell.height - y - statusBar.height - 8
             channel: forChannel ? win.channelById(forChannel.id) : null
+            forMic: !forChannel || !win.micChannel || forChannel.id === win.micChannel.id
             mixer: theMixer
             voice: { win.settingsTick; return forChannel ? JSON.parse(mixer.voice(forChannel.id) || "{}") : ({}) }
             settings: win.settings
@@ -305,8 +308,8 @@ ApplicationWindow {
             onSoloRequested: function(id) { win.setSolo(id) }
             onSavedPreset: win.settingsTick++
         }
-        Rectangle {   // the little pointer from the drawer to the mic card
-            visible: advanced.visible && win.layout !== "strip"
+        Rectangle {   // the little pointer from the drawer to the mic card (only when it is the mic's)
+            visible: advanced.visible && win.layout !== "strip" && advanced.forMic
             z: 41
             x: advanced.x - 6; y: area.y + 300
             width: 12; height: 12; rotation: 45
@@ -357,6 +360,8 @@ ApplicationWindow {
     property string hearState: "idle"
     function hearMyself() {
         if (!micChannel) return
+        // (0.16.0-beta.2: a muted mic recorded five seconds of silence, with no word why)
+        if (win.micMuted && hearState === "idle") { say("Your microphone is muted, so there is nothing to hear. Unmute it (Ctrl+M), then try again."); return }
         var why = mixer.hear_myself(micChannel.id)
         if (why) { say(why); return }
         hearState = "recording"; hearPoll.start()
@@ -414,18 +419,52 @@ ApplicationWindow {
     function askAboutDesktop(apps) {
         if (notice.visible || mixer.snapshot !== "") return
         var seen = win.settings.hints_seen || []
-        var skip = ["obs", "sluice", "discord", "zoom", "teams", "skype", "mumble", "teamspeak", "slack", "webcord", "vesktop"]
+        var now = Date.now()
         var fresh = apps.find(function(a) {
             var k = (a[0] || "").toLowerCase()
-            return k && skip.every(function(w) { return k.indexOf(w) < 0 }) && seen.indexOf("desktop-app:" + k) < 0 && !win.onAChannel(a[0], a[1])
+            return k && !win.sluiceOrVoiceApp(k) && seen.indexOf("desktop-app:" + k) < 0 && !win.onAChannel(a[0], a[1])
+                && !(win.askLater[k] && now < win.askLater[k])
         })
         if (!fresh) return
-        mixer.edit("mark_seen", JSON.stringify(["desktop-app:" + fresh[0].toLowerCase()]))
+        // (0.16.0-beta.2) marked as asked only once answered: it was marked when it showed, so one that went unanswered
+        // (the question goes after 30 seconds) was never asked again
         newApp(fresh[0], fresh[1])
+    }
+    // (0.16.0-beta.2) Sluice itself, OBS and voice apps (they are set up on their own) by whole words: "obs" inside a name
+    // matched Obsidian too, which was then never asked about and could not be added to a channel
+    readonly property var voiceApps: ["obs", "discord", "zoom", "teams", "skype", "mumble", "teamspeak", "slack", "webcord", "vesktop"]
+    function sluiceOrVoiceApp(key) {
+        var k = (key || "").toLowerCase()
+        if (k.indexOf("sluice") === 0) return true
+        var words = k.split(/[^a-z0-9]+/)
+        return words.some(function(w) { return voiceApps.indexOf(w) >= 0 }) || k === "obs-studio" || k === "com.obsproject.studio"
+    }
+    // apps whose question was put off (Ask later, or no answer in 30 seconds): key → when it may be asked again
+    property var askLater: ({})
+    property var appsAnswered: []      // (for the bug report: this session's answers)
+    function putOff(key) {
+        var later = Object.assign({}, askLater)
+        later[(key || "").toLowerCase()] = Date.now() + 10 * 60 * 1000
+        askLater = later
+    }
+    function answered(key, channel) {
+        mixer.edit("mark_seen", JSON.stringify(["desktop-app:" + (key || "").toLowerCase()]))
+        appsAnswered = appsAnswered.concat([(key || "") + " → " + (channel || "left on Desktop")])
     }
     function newApp(key, name) {
         var choices = channels.filter(function(c) { return (c.devices || []).length === 0 && c.id !== "desktop" }).map(function(c) { return [c.id, c.label] })
         notice.show((name || key).replace(/ — .*$/, "") + " started playing sound. Which channel?", "", key, choices, guessChannel(key, name))
+    }
+    // (0.16.0-beta.2) talking, for the tray: the mic after its voice settings, whatever its Stream ring does (it went by the
+    // Stream mix, so with the mic off the stream it never went green), and held 0.6 s after the last sound, so it does
+    // not flip with every syllable
+    property bool talkingNow: false
+    property real talkingUntil: 0
+    function watchTalking(outDb) {
+        var now = Date.now()
+        if (outDb !== undefined && outDb > -40) talkingUntil = now + 600
+        var t = now < talkingUntil
+        if (t !== talkingNow) talkingNow = t
     }
     // talking while your microphone is muted: said once each time it is muted, after 1.5 s of voice
     property real talkingSince: 0
@@ -488,7 +527,7 @@ ApplicationWindow {
                     required property var modelData
                     height: 26; text: modelData[1]
                     checked: modelData[0] === notice.guess
-                    onClicked: { win.edit("assign_app", [notice.app, modelData[0]]); notice.visible = false }
+                    onClicked: { win.edit("assign_app", [notice.app, modelData[0]]); win.answered(notice.app, modelData[0]); notice.visible = false }
                 }
             }
         }
@@ -500,7 +539,7 @@ ApplicationWindow {
             height: 26
             text: notice.choices.length ? "Ask later" : notice.action
             onClicked: {
-                if (notice.choices.length) { notice.visible = false; return }
+                if (notice.choices.length) { win.putOff(notice.app); notice.visible = false; return }
                 if (notice.action === "Undo" && notice.app) {
                     var skip = (win.settings.mic_auto_skip || []).slice()
                     var key = notice.app.toLowerCase()
@@ -517,7 +556,8 @@ ApplicationWindow {
             anchors.right: parent.right; anchors.rightMargin: 16; y: 12
             text: "✕"; color: closeMouse.containsMouse ? Theme.you : Theme.dim
             font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
-            MouseArea { id: closeMouse; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: notice.visible = false }
+            // (✕ on a new app's question: it stays on Desktop, and is not asked again)
+            MouseArea { id: closeMouse; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { if (notice.choices.length) win.answered(notice.app, ""); notice.visible = false } }
             Accessible.role: Accessible.Button; Accessible.name: "Close the notice"
         }
         Text {
@@ -525,7 +565,8 @@ ApplicationWindow {
             anchors.right: noticeClose.left; anchors.rightMargin: 12; y: 13
             text: "plays on Desktop until you pick"; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(10.5)
         }
-        Timer { id: noticeTimer; interval: 30000; onTriggered: notice.visible = false }
+        // (a new app's question not answered in time is asked again in ten minutes: 0.16.0-beta.2)
+        Timer { id: noticeTimer; interval: 30000; onTriggered: { if (notice.choices.length) win.putOff(notice.app); notice.visible = false } }
     }
     // what System › Help and the health column ask for
     property string lastCheckWords: ""
@@ -552,16 +593,24 @@ ApplicationWindow {
     }
     // (0.16.0-beta.1) what only the window knows, for the bug report: its size and layout, the tab, the voice dials,
     // Solo, first run and the last setup check
+    // What only the window knows, for the bug report's "The window" section (before the log). (0.16.0-beta.2: the voice,
+    // first run and the warning are in Settings already and are not said twice; Solo, Advanced, new apps, the tray and
+    // whether the mixer fits are added)
     function reportExtra() {
-        var v = micChannel ? JSON.parse(mixer.voice(micChannel.id) || "{}") : {}
-        var lines = ["window " + win.width + "×" + win.height + ", layout " + win.layout + ", tab " + ["Mixer", "System"][win.tab]
-                     + (advanced.visible ? ", Advanced open" : "") + (win.solo ? ", Solo on (" + win.soloName + ")" : ""),
-                     "first run " + ((win.settings.hints_seen || []).indexOf("firstrun") >= 0 ? "done or skipped" : "not done"),
-                     "setup check " + (lastCheckAt ? "run " + agoWords(lastCheckAt) : "not run in this session"),
-                     "voice: style " + (v.style || (v.base_style ? v.base_style + " (changed)" : "your own")) + ", noise " + (v.noise || "?")
-                     + ", tone " + (v.tone_custom ? "custom" : (v.tone || 0) + " dB") + ", steady " + (v.steady ? "on" : "off")
-                     + ((v.changed || []).length ? ", moved since the style: " + v.changed.join(" ") : ""),
-                     "hear my stream " + (win.hearing ? "on" : "off") + ", talking-while-muted warning " + (win.settings.warn_talking_muted === false ? "off" : "on")]
+        var lines = ["window " + win.width + "×" + win.height + ", layout " + win.layout + " (full, compact or strip), tab " + ["Mixer", "System"][win.tab]]
+        if (win.layout !== "strip")
+            lines.push("mixer: " + mixerPage.cardsShown + " of " + mixerPage.cardCount + " channel cards show without scrolling; the mic card drawn at "
+                       + Math.round(mixerPage.micSize * 100) + "% (smaller when the window is short)")
+        var ac = advanced.forChannel
+        lines.push("Voice › Advanced: " + (advanced.visible && ac ? "open, for " + ac.label : "closed")
+                   + "; Solo: " + (win.solo ? win.soloName : "off"))
+        lines.push("setup check " + (lastCheckAt ? "run " + agoWords(lastCheckAt) : "not run in this session"))
+        var later = Object.keys(win.askLater).filter(function(k) { return Date.now() < win.askLater[k] })
+        lines.push("new apps: " + (notice.visible && notice.choices.length ? "asking about " + notice.app + " now" : "nothing being asked")
+                   + "; put off this session: " + (later.length ? later.join(", ") : "none")
+                   + "; answered this session: " + (win.appsAnswered.length ? win.appsAnswered.join(", ") : "none"))
+        lines.push("tray: " + (tray.up ? tray.item.state + (tray.item.dot ? " with a " + tray.item.dot + " dot" : "") + ", " + tray.item.style + " icons" : "not shown (no tray on this desktop, or not started yet)"))
+        lines.push("hear my stream " + (win.hearing ? "on" : "off"))
         return lines.join("\n")
     }
     // The setup check (sluice --diagnose), to read in the window: a mark and the line for each check, what needs doing first
@@ -589,6 +638,7 @@ ApplicationWindow {
     }
     function toggleOnAir() { if (shown(onAirLoader)) onAirLoader.item.close(); else lazy(onAirLoader).open() }
     property alias dialogs: dialogsItem
+    property alias advancedPanel: advanced
     property alias addSheet: addSheetItem
     ChannelDialogs { id: dialogsItem; parent: shell; anchors.fill: parent; mixer: theMixer; live: win.engineLive; sources: win.sourceList; apps: win.appList; channels: win.channels }
     AddChannelSheet { id: addSheetItem; parent: shell; mixer: theMixer; channels: win.channels; appList: win.appList; sourceList: win.sourceList }
@@ -620,6 +670,7 @@ ApplicationWindow {
         micChannel: win.micChannel
         channels: win.channels
         mixes: win.mixes
+        appNames: win.appNames
         sourceList: win.sourceList
         sinkList: win.sinkList
         levels: win.levels
@@ -672,8 +723,7 @@ ApplicationWindow {
             item.state = Qt.binding(function() {
                 if (!mixer.demo && !win.engineLive.running) return "disconnected"
                 if (win.micMuted) return "muted"
-                var mic = win.micChannel
-                return mic && win.levels[mic.id] && win.levels[mic.id].stream > 0.25 ? "talking" : "idle"
+                return win.talkingNow ? "talking" : "idle"
             })
             item.dot = Qt.binding(function() {
                 var h = win.engineLive.health || {}
@@ -753,15 +803,29 @@ ApplicationWindow {
                 out.__out = l.channels[win.micChannel.id][0]
             }
             win.watchMutedTalk(out.__in)
+            win.watchTalking(out.__out)
             out.__mixes = l.mixes || {}
             win.levels = out
         }
     }
 
     // SLUICE_SNAPSHOT: draw once into a picture and quit (the screenshots and the tests). SLUICE_SNAPSHOT_VIEW picks a part.
+    // (0.16.0-beta.2: a function, so the test robot can open the view again after each button it presses)
     Timer {
         interval: 100; running: mixer.snapshot !== "" && win.snapView !== ""; repeat: false
+        onTriggered: win.applySnapView()
+    }
+    // (0.16.0-beta.2) what must not overlap, said where tools/test-window.sh sees it ("Error:"), just before the picture
+    Timer {
+        id: layoutCheck; interval: 900; running: mixer.snapshot !== ""
         onTriggered: {
+            if (mixerPage.visible && mixerPage.micOverlaps) console.warn("Sluice layout Error: the mic card's buttons overlap its Noise, Tone and Steady (" + win.width + "×" + win.height + ")")
+            if (firstRun.visible && !firstRun.fits) console.warn("Sluice layout Error: first run's steps do not fit (" + win.width + "×" + win.height + ")")
+        }
+    }
+    function applySnapView() {
+        if (win.snapView === "") return
+        {
             var v = win.snapView, mic = win.micChannel
             if (v === "system") win.tab = 1
             else if (v === "system-search") { win.tab = 1 }

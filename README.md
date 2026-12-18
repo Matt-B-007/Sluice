@@ -60,7 +60,24 @@ Voice › Advanced, and the System tab (Audio health and every setting):
 ![Voice › Advanced beside the mic card: every part with a switch, a slider and Solo](docs/advanced.png)
 ![The System tab: Audio health on the left, six cards of settings on the right](docs/system.png)
 
-## What's new in 0.16.0-beta.1
+A narrow window becomes a strip, one row for each channel, with **System** at the top right:
+
+![The strip: a row for each channel with a small circle, its two levels, Link and M](docs/strip.png)
+
+## What's new in 0.16.0-beta.2
+A bug hunt on beta.1 (a robot pressed every button, slid every slider and typed into every box, on every screen) found 33
+bugs; all are fixed, and the robot now runs with every check.
+- **Typing a level** closes the box on Enter, **Escape** closes Voice › Advanced, and the mouse wheel scrolls Advanced
+  instead of moving the slider under it. **Hold to compare** keeps a Solo, and **Tab** reaches a card's buttons and ⋯.
+- **Your own presets** are recognised, marked and put back like the styles; **Back to …** and each section's **Reset** cover
+  every part (the gate, Soften S sounds, the input level). Even out shows Natural's 2.5 : 1 and Broadcast's 3.5 : 1.
+- **Small windows work**: the strip has a way to System and back, and at 300 × 480 or a short window everything fits.
+- **A new app's question** is asked again if it went unanswered; **Hear myself** says when the mic is muted or something
+  failed; the tray goes green whenever you talk; **the demo** changes nothing real (it could uninstall Sluice).
+- **The bug report** says your voice in the mic card's words, the window's last errors, Solo, the new apps, the tray, and
+  whether it came from the demo.
+
+### In beta.1
 - **A new window.** One dark look (Console, Clean and Glass went), two tabs (Mixer and System), and a circle on each card
   with You outside and Stream inside, filled by chunky blocks that move smoothly with the sound. Listen and Broadcast are
   now called **You** and **Stream**.

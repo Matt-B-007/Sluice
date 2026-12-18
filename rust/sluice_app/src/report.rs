@@ -153,6 +153,14 @@ pub fn build(
             live.notices.join("\n")
         },
     ));
+    // (0.16.0-beta.2) your own presets (the voice line names the one a channel started from) and the Steam games' names
+    let mine =
+        crate::presets::load_mine(&crate::paths::config_path().with_file_name("presets.json"));
+    let steam: std::collections::HashMap<String, String> =
+        crate::catalog::steam_games(&crate::catalog::steam_roots())
+            .into_iter()
+            .map(|e| (e.key, e.name))
+            .collect();
     let mut channels = String::new();
     for c in settings
         .get("channels")
@@ -168,48 +176,23 @@ pub fn build(
             .collect();
         // (0.15.0-beta.23: the devices and apps by name, and each effect's values: a report said "6 app(s)", and the
         // gate's threshold could not be seen)
-        // (0.16.0-beta.1) the front's three voice dials, as the window shows them
-        let v = crate::presets::voice_summary(settings, c["id"].as_str().unwrap_or(""));
+        // (0.16.0-beta.1) the front's three voice dials, as the window shows them; (0.16.0-beta.2) where the voice started
+        // (the style, your own preset or, for settings from before, the nearest style) and what moved since, in Advanced's
+        // words: the report of 2026-12-17 said "style your own" for Natural with two values moved
+        let v = crate::presets::voice_summary(settings, c["id"].as_str().unwrap_or(""), &mine);
         let voice = if c["effects"].as_array().is_some_and(|e| !e.is_empty()) {
-            format!(
-                "\n  voice: style {}, noise {}, tone {}, steady {}{}",
-                match (v["style"].as_str(), v["base_style"].as_str()) {
-                    (Some(s), _) if !s.is_empty() => s.to_string(),
-                    (_, Some(b)) if !b.is_empty() => format!("{b} (changed)"),
-                    _ => "your own".to_string(),
-                },
-                v["noise"].as_str().unwrap_or("?"),
-                if v["tone_custom"].as_bool().unwrap_or(false) {
-                    "custom".to_string()
-                } else {
-                    format!("{:+.1} dB", v["tone"].as_f64().unwrap_or(0.0))
-                },
-                if v["steady"].as_bool().unwrap_or(false) {
-                    "on"
-                } else {
-                    "off"
-                },
-                match v["changed"].as_array() {
-                    Some(c) if !c.is_empty() => format!(
-                        ", moved since the style: {}",
-                        c.iter()
-                            .filter_map(Value::as_str)
-                            .collect::<Vec<_>>()
-                            .join(" ")
-                    ),
-                    _ => String::new(),
-                }
-            )
+            voice_text(&v)
         } else {
             String::new()
         };
         channels.push_str(&format!(
-            "{}: {}; own device {}{voice}\n  devices: {}\n  apps: {}\n  effects: {}\n",
+            "{}: {}{}; own device {}{voice}\n  devices: {}\n  apps: {}\n  effects: {}\n",
             c["id"].as_str().unwrap_or("?"),
             levels_and_mutes(c),
+            link_gap_text(c),
             c["separate_output"].as_bool().unwrap_or(false),
             names(&c["devices"], "the default microphone"),
-            names(&c["apps"], "none"),
+            app_names(&c["apps"], &steam),
             if effects.is_empty() {
                 "none".into()
             } else {
@@ -220,11 +203,12 @@ pub fn build(
     out.push_str(&section(
         "Settings",
         &format!(
-            "buffer {} frames, update channel {}\n{}\nplugins taken off: {}\n{}",
+            "buffer {} frames, update channel {}\n{}\nplugins taken off: {}\nyour own presets: {}\n{}",
             settings["buffer_frames"],
             settings["update_channel"].as_str().unwrap_or("?"),
             window_text(settings),
             retired_plugins(settings),
+            if mine.is_empty() { "none".to_string() } else { mine.keys().cloned().collect::<Vec<_>>().join(", ") },
             channels
         ),
     ));
@@ -235,9 +219,10 @@ pub fn build(
         .flatten()
         .map(|m| {
             let id = m["id"].as_str().unwrap_or("?");
+            // (0.16.0-beta.2: the mixes by the names the window gives them, You and Stream, not "monitor" and "stream")
             format!(
                 "{} to {}{}",
-                id,
+                mix_name(id),
                 mix_destination(id, m["device"].as_str(), settings),
                 if m["muted"].as_bool().unwrap_or(false) {
                     " (muted)"
@@ -826,6 +811,129 @@ fn pipewire_version(info: &str) -> String {
     }
 }
 
+/// A mix by the name the window gives it (0.16.0-beta.2).
+fn mix_name(id: &str) -> &str {
+    match id {
+        "monitor" => "You",
+        "stream" => "Stream",
+        other => other,
+    }
+}
+
+/// How far apart Link keeps a linked channel's two levels, when they differ (0.16.0-beta.2).
+fn link_gap_text(c: &Value) -> String {
+    if !c["linked"].as_bool().unwrap_or(false) {
+        return String::new();
+    }
+    let gap = c["link_gap"]["stream"]
+        .as_f64()
+        .zip(c["link_gap"]["monitor"].as_f64())
+        .map(|(s, m)| s - m)
+        .unwrap_or_else(|| {
+            c["levels"]["stream"].as_f64().unwrap_or(0.0)
+                - c["levels"]["monitor"].as_f64().unwrap_or(0.0)
+        });
+    let gap = (gap * 10.0).round() / 10.0 + 0.0;
+    if gap.abs() < 0.05 {
+        String::new()
+    } else {
+        format!(
+            " (Link keeps Stream {:.1} dB {} You)",
+            gap.abs(),
+            if gap < 0.0 { "below" } else { "above" }
+        )
+    }
+}
+
+/// Apps by name: a Steam game's number with its name where this computer's Steam knows it (0.16.0-beta.2: a report listed
+/// eight "steam:1240440"s).
+fn app_names(list: &Value, steam: &std::collections::HashMap<String, String>) -> String {
+    let v: Vec<String> = list
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|k| match steam.get(k) {
+            Some(n) => format!("{k} ({n})"),
+            None => k.to_string(),
+        })
+        .collect();
+    if v.is_empty() {
+        "none".into()
+    } else {
+        v.join(", ")
+    }
+}
+
+/// An effect kind in the words Voice › Advanced uses (0.16.0-beta.2).
+fn part_name(kind: &str) -> &str {
+    match kind {
+        "noise_gate" => "gate",
+        "noise_reducer" => "noise removal",
+        "echo_reducer" => "room echo",
+        "eq" => "tone curve",
+        "highpass" => "cut low rumble",
+        "deesser" => "soften S sounds",
+        "compressor" => "even out",
+        "limiter" => "limit",
+        "gain" => "input level",
+        other => other,
+    }
+}
+
+/// The voice line: "voice: Natural, changed: even out, limit; started from Natural and Normal (the nearest: settings
+/// from before 0.16.0-beta.2); noise low, tone +0.0 dB, steady on".
+fn voice_text(v: &Value) -> String {
+    let style = v["style"].as_str().unwrap_or("");
+    let base = v["base_style"].as_str().unwrap_or("");
+    let moved: Vec<&str> = v["changed"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(part_name)
+        .collect();
+    let mine = |b: bool| if b { " (your own preset)" } else { "" };
+    let now = if !style.is_empty() {
+        format!(
+            "{style}{}",
+            mine(v["style_mine"].as_bool().unwrap_or(false))
+        )
+    } else if moved.is_empty() {
+        format!("{base}{}", mine(v["base_mine"].as_bool().unwrap_or(false)))
+    } else {
+        format!(
+            "{base}{}, changed: {}",
+            mine(v["base_mine"].as_bool().unwrap_or(false)),
+            moved.join(", ")
+        )
+    };
+    format!(
+        "\n  voice: {now}; started from {} and {}{}; noise {}, tone {}, steady {}",
+        if base.is_empty() { "?" } else { base },
+        v["base_room"]
+            .as_str()
+            .filter(|r| !r.is_empty())
+            .unwrap_or("?"),
+        if v["derived"].as_bool().unwrap_or(false) {
+            " (the nearest: not kept yet)"
+        } else {
+            ""
+        },
+        v["noise"].as_str().unwrap_or("?"),
+        if v["tone_custom"].as_bool().unwrap_or(false) {
+            "custom".to_string()
+        } else {
+            format!("{:+.1} dB", v["tone"].as_f64().unwrap_or(0.0) + 0.0)
+        },
+        if v["steady"].as_bool().unwrap_or(false) {
+            "on"
+        } else {
+            "off"
+        },
+    )
+}
+
 /// Where a mix really plays. Stream always goes to Sluice: Stream (OBS records it); a person hears it only with
 /// "Hear my stream", through the You mix's output. (0.15.0-beta.22: the report said "the default output")
 fn mix_destination(id: &str, device: Option<&str>, settings: &Value) -> String {
@@ -876,9 +984,21 @@ fn obs_text(o: &Value) -> String {
         .filter(|d| !d.is_empty() && status != "connected");
     // (0.15.0-beta.23: no space at the end when OBS gives no version, as when it is closed)
     let version = o["version"].as_str().filter(|v| !v.is_empty());
+    // (0.16.0-beta.2: in words; a report said "not-running: OBS is not open")
+    let status_words = match status {
+        "connected" => "connected",
+        "not-running" => "not running",
+        "connecting" => "connecting",
+        "disabled" => "turned off",
+        "failed" => "could not connect",
+        "no-obs" => "not installed",
+        "wrong-password" => "the password did not work",
+        "off" => "off (Sluice does not connect to OBS)",
+        other => other,
+    };
     format!(
         "{}{}{}{}{}\nsources: {}",
-        status,
+        status_words,
         why.map(|d| format!(": {d}")).unwrap_or_default(),
         version.map(|v| format!(" {v}")).unwrap_or_default(),
         if o["streaming"].as_bool().unwrap_or(false) {
@@ -968,7 +1088,8 @@ mod tests {
     fn obs_says_why_it_is_not_connected() {
         let o = serde_json::json!({"status": "not-running", "detail": "OBS is not open (Sluice connects when it opens)"});
         assert!(
-            obs_text(&o).starts_with("not-running: OBS is not open"),
+            // (0.16.0-beta.2: in words; it said "not-running:")
+            obs_text(&o).starts_with("not running: OBS is not open"),
             "{}",
             obs_text(&o)
         );

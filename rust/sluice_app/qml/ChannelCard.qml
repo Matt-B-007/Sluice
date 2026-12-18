@@ -20,7 +20,13 @@ Card {
     signal renameRequested()
     signal chosen()
     readonly property real s: width / 192
-    readonly property bool detailed: alwaysDetail || selected || hover.hovered
+    // (0.16.0-beta.2) open too while the keyboard is anywhere in the card: Tab reached the circle, but its buttons and ⋯
+    // showed only to the pointer, so Tab could never reach them
+    readonly property bool focusInside: {
+        for (var i = Window.activeFocusItem; i; i = i.parent) if (i === root) return true
+        return false
+    }
+    readonly property bool detailed: alwaysDetail || selected || hover.hovered || focusInside
     readonly property bool youMuted: !!(channel.mutes && channel.mutes.monitor)
     readonly property bool streamMuted: !!(channel.mutes && channel.mutes.stream)
     readonly property real youDb: channel.levels && channel.levels.monitor !== undefined ? channel.levels.monitor : 0
@@ -35,7 +41,14 @@ Card {
             var named = root.sourceList.find(function(x) { return x[0] === devices[i] })
             parts.push(devices[i] === "" ? "Default mic" : named ? named[1] : devices[i])
         }
-        for (var j = 0; j < apps.length; j++) parts.push(root.appNames[apps[j]] || (apps[j].indexOf("steam:") === 0 ? "A Steam game" : apps[j]))
+        // (0.16.0-beta.2) Steam games this computer's Steam does not know are counted once, not "A Steam game" each
+        var unknown = 0
+        for (var j = 0; j < apps.length; j++) {
+            if (root.appNames[apps[j]]) parts.push(root.appNames[apps[j]])
+            else if (apps[j].indexOf("steam:") === 0) unknown++
+            else parts.push(apps[j])
+        }
+        if (unknown) parts.push(unknown === 1 ? "a Steam game not installed" : unknown + " Steam games not installed")
         return parts.join(" · ")
     }
     HoverHandler { id: hover }

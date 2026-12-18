@@ -1,5 +1,89 @@
 # Changelog
 
+## 0.16.0-beta.2
+**A bug hunt, fixed.** A robot (it lives in the project now, `tools/test-robot.sh`) pressed every button of beta.1, opened
+every screen, slid every slider, scrolled and typed into every circle and box, in the demo and against a real PipeWire, at
+every size; with a reading of the new code it found 33 bugs. All are fixed here.
+
+**What did not work**
+- Typing a level into a circle and pressing Enter set it and opened the typing box again at once: the same Enter reached the
+  circle, where Enter starts typing. The box takes Enter now.
+- Escape never closed Voice › Advanced: its shortcut waited for the dialogs' layer to hide, which is always there.
+- Letting go of **Hold to compare** switched a Solo off, while the status bar still said Solo. It goes back to the Solo.
+- **Back to the preset** did nothing for a preset of your own, and your own preset showed as "<name> (changed)" at once,
+  without the orange marks. Where a voice started is now kept whole when a style or preset is chosen ("voice_base"), and
+  the marks, each section's **Reset** and **Back to …** all go by it: your own presets, and every part (the gate, Soften S
+  sounds and the input level were never marked or reset). Settings from before get the nearest style and room once, at the
+  first start (the log says so), so your mic shows "Natural (changed)", not "your own".
+- Even out's list had no 2.5 : 1 or 3.5 : 1, so Natural showed as 2 : 1 and Broadcast as 3 : 1. Both are in the list.
+- The settings search threw an error on every key (a QML list has no `.some()`), and *Nothing called that* never showed.
+- In the apps dialog, **Add** and **Move here** did their work, then failed to clear the search ("appField is not
+  defined": the list was made again under the button). The dialog does it now.
+- A narrow window (the strip) had no tabs and no way to System but Ctrl+, and no way back. It has **System** and **‹ Mixer**
+  at the top right, and the update button.
+- The demo could change your real Sluice: Uninstall uninstalled it, and *Start Sluice when I log in*, *Save as my own
+  preset*, *Go back* and updates were real. The demo now only looks.
+
+**What did not fit**
+- In a window about 600 pixels high, the mic card's buttons sat on Noise, Tone and Steady; it is drawn smaller to fit, and a
+  small dial says its word under it ("Noise · Low").
+- In the smallest window (300 × 480): the Delay buttons covered their name (a setting's control goes under its name when
+  narrow, and the buttons share the width), first run's content was off the edge (its list of steps steps aside), and Add
+  a channel ran past the edge with its words on top of each other.
+- With more channel cards than fit, nothing said so: the scroll bar stays, and *more below* shows.
+- "Hear my stre…" and "Never louder than · alwa…" were cut off; the typing box covered a strip row's name.
+
+**What did the wrong thing**
+- A new app's question was marked as asked when it showed, so one unanswered in 30 seconds was never asked again. Now it is
+  marked when you answer (✕ leaves it on Desktop for good); *Ask later* and no answer ask again in ten minutes.
+- "obs" anywhere in a name (Obsidian) kept an app from being asked about and locked it in Add a channel: names are matched
+  by whole words.
+- The tray went green only when the mic's Stream ring had sound (never with the mic off the stream), and flipped with every
+  syllable. It follows your voice after its settings and holds 0.6 s.
+- Hear myself played five seconds of silence with the mic muted, and an error from pw-record or pw-play went unsaid. It
+  says both.
+- **Its effects…** on another channel opened "Voice · Advanced" pointing at the mic card: it is titled with the channel.
+- Steam games Sluice has no name for read "A Steam game" each: a card counts them ("3 Steam games not installed"), menus
+  give the number, and first run's apps step names apps (it showed "steam:1240440").
+- Add a channel kept its last search when opened again, and a program typed by name did not show in the list.
+- Link lost the difference between You and Stream when one went down to silence and back: it is kept with the channel.
+- "Reset all…" stayed armed: "sure?" lasts five seconds. Saving a preset under a name already used asks first.
+- The Delay choices have their unit on each ("11 ms"), not only the first.
+- A ring on a page that cannot be seen no longer works out its meter.
+- The top bar's property `onAir` (a name QML can read as a signal handler) is `airState`.
+
+**Keyboard:** Tab reaches a card's buttons and ⋯ (they showed only to the pointer).
+
+**The bug report** (System › Report a problem):
+- Your voice in the mic card's words: the style or your own preset, or where it started and what moved, in Advanced's
+  words ("Natural, changed: even out, limit"); your own presets by name.
+- The mixes as You and Stream; OBS in words ("not running", not "not-running:"); Steam games with their names; the
+  difference Link keeps.
+- The window's section before the log, not after it, and without the three lines it repeated: its size, layout and how many
+  cards show, Advanced and Solo, the new apps (asking, put off, answered), the tray icon, Hear my stream, how the last
+  Hear myself went, and whether it is the demo.
+- **Window problems**: the last 20 errors and warnings the window's QML wrote. The search's error would have been there.
+- How the copy was installed is written down at the next update (it said "not written down" after a dozen updates).
+- "No sound passes … making its links again" in the log says the computer's load, to tell a busy computer from links gone
+  wrong.
+
+**Tests changed, and why**
+- New: `tools/test-robot.sh`, the robot, run by `scripts/check.sh` after the window test. The window itself does it when
+  `SLUICE_TEST_ROBOT=1` (`app.cpp`); it never presses Quit, Uninstall, an update, Go back or Restart. Its first version
+  took about 25 minutes and ran out of time on GitHub: it now waits for each popup to open rather than a fixed 300 ms after
+  every press (`SLUICE_ROBOT_PACE` stretches its waits on a slow computer), runs the screens side by side (as many as there
+  are cores, up to 4), gives each screen 300 seconds and says how long each took. The same buttons are pressed and the same
+  checks made; on two cores it takes under 5 minutes.
+- `tools/test-window.sh` draws nine more views: the smallest window and short ones. The window writes "Sluice layout Error:"
+  when the mic card's buttons overlap its dials or first run does not fit, and the test fails on it.
+- `presets.rs`: the voice code takes your own presets, so the existing tests pass none (their expectations are the same);
+  four new tests: settings from before start from the nearest style and say what moved; your own preset is recognised,
+  marked and put back; a part added since is marked and switched off by Back to …; choosing a room keeps what else moved.
+- `edit.rs`: the linked test also goes down to silence and back and expects the 2 dB between You and Stream to be kept.
+- `report.rs`: the OBS test expects "not running:" (in words now); the report's window lines come from the window.
+- `mixer/control.rs`: the report a test asks for (SLUICE_TEST_REPORT) says its window lines were not asked for, as its
+  QML is not asked.
+
 ## 0.16.0-beta.1
 **A new window** (designed from scratch: one dark look, two tabs, a circle for each channel with both mixes on it, and your
 voice on the mic card).

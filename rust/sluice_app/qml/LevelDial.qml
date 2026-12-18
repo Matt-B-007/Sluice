@@ -236,15 +236,19 @@ Item {
     Rectangle {
         visible: root.editing
         anchors.centerIn: parent
-        width: Math.max(64, root.numberSize * 3.2); height: root.numberSize * 1.3
+        // (0.16.0-beta.2: no wider than a small circle; in the strip it covered the channel's name)
+        width: Math.min(Math.max(64, root.numberSize * 3.2), Math.max(40, root.width)); height: Math.min(root.numberSize * 1.3, Math.max(22, root.height * 0.6))
         color: Theme.bg
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: Theme.you }
         TextInput {
             id: typing
             anchors.fill: parent
             horizontalAlignment: TextInput.AlignHCenter; verticalAlignment: TextInput.AlignVCenter
-            color: Theme.you; selectionColor: Theme.stream; font.family: Theme.monoFamily; font.pixelSize: Theme.px(Math.max(12, root.numberSize * 0.7))
-            onAccepted: root.typed(text)
+            color: Theme.you; selectionColor: Theme.stream; font.family: Theme.monoFamily; font.pixelSize: Math.min(Theme.px(Math.max(12, root.numberSize * 0.7)), parent.height * 0.75)
+            // (0.16.0-beta.2) Enter is taken here, so it does not also reach the circle, where Enter starts typing: the box
+            // opened again at once after a level was typed
+            Keys.onReturnPressed: function(e) { e.accepted = true; root.typed(text) }
+            Keys.onEnterPressed: function(e) { e.accepted = true; root.typed(text) }
             onActiveFocusChanged: if (!activeFocus) root.editing = false
             Keys.onEscapePressed: { root.editing = false; root.forceActiveFocus() }
             Accessible.name: root.caption + " level: type a percentage, or dB"

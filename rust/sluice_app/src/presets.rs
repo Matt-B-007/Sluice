@@ -266,56 +266,311 @@ fn eq_values(eq: &Value) -> Vec<f64> {
     EQ_KEYS.iter().map(|k| crate::chain::param(eq, k)).collect()
 }
 
-/// Remembers the EQ as it is now as the start of Tone, with the style's name (after a voice style or a preset of your
-/// own is chosen).
-pub fn remember_base(data: &mut Value, channel_id: &str, style: &str) {
-    let base = eq_of(data, channel_id).map(|e| eq_values(&e));
-    if let Some(c) = edit::channel_mut(data, channel_id) {
-        let room = c["voice_base"]["room"].clone();
-        c["voice_base"] = json!({"style": style, "eq": base.unwrap_or_default(), "room": room});
-    }
-}
+// (0.16.0-beta.2) The voice as it was when its style (or your own preset) and its room were chosen is kept whole with
+// the channel, in "voice_base": {style, mine (true for your own preset), room, effects: [the effects then, as preset
+// entries]}. Advanced's marks, its Resets and Back to the preset all go by it, so they cover your own presets and every
+// part (the gate, Soften S sounds, the input level), not only what the four styles set. Settings from before have no copy:
+// the style and room nearest to the voice stand in for the ones chosen (`base`), and Sluice keeps that copy the first time
+// it starts (`tidy`).
 
-/// Remembers the Room choice last made, so Advanced can mark what moved since (0.16.0-beta.1).
-pub fn remember_room(data: &mut Value, channel_id: &str, room: &str) {
-    if let Some(c) = edit::channel_mut(data, channel_id) {
-        if !c["voice_base"].is_object() {
-            c["voice_base"] = json!({});
-        }
-        c["voice_base"]["room"] = json!(room);
-    }
-}
-
-/// The kinds of effect whose values differ from the style and room last chosen (each entry within 0.001, on or off the
-/// same), for Advanced's marks.
-fn changed_kinds(data: &Value, channel_id: &str) -> Vec<String> {
-    let base = channel_of(data, channel_id)
-        .map(|c| c["voice_base"].clone())
-        .unwrap_or(Value::Null);
-    let mut entries: Vec<Value> = vec![];
-    for (axis_name, key) in [("style", "style"), ("room", "room")] {
-        if let Some(name) = base[key].as_str() {
-            if let Some((_, _, e)) = axis(axis_name).into_iter().find(|(n, _, _)| *n == name) {
-                entries.extend(e);
-            }
-        }
-    }
+/// How many of the entries the channel's effects are not as (a choice's distance from the voice now).
+fn mismatches(data: &Value, channel_id: &str, entries: &[Value]) -> usize {
     entries
         .iter()
-        .filter(|want| !matches(data, channel_id, std::slice::from_ref(want)))
-        .filter_map(|want| want["type"].as_str().map(str::to_string))
+        .filter(|e| !matches(data, channel_id, std::slice::from_ref(e)))
+        .count()
+}
+
+/// The style or room nearest to the channel's voice (the fewest entries that differ; the first on a tie).
+pub fn nearest(data: &Value, channel_id: &str, axis_name: &str) -> &'static str {
+    axis(axis_name)
+        .into_iter()
+        .min_by_key(|(_, _, entries)| mismatches(data, channel_id, entries))
+        .map(|(n, _, _)| n)
+        .unwrap_or("")
+}
+
+/// Where the channel's voice started: the style or preset chosen, the room, and the effects as they were then.
+pub struct Base {
+    pub style: String,
+    pub mine: bool,
+    pub room: String,
+    pub effects: Vec<Value>,
+    /// (not kept with the channel yet: worked out from the nearest style and room)
+    pub derived: bool,
+}
+
+/// The effects a style (or your own preset) and a room give the channel now, without changing it.
+fn effects_after(
+    data: &Value,
+    channel_id: &str,
+    style: &[Value],
+    personal: bool,
+    room: &[Value],
+) -> Vec<Value> {
+    let mut copy = data.clone();
+    apply(&mut copy, channel_id, style, personal);
+    apply(&mut copy, channel_id, room, false);
+    snapshot(&copy, channel_id)
+}
+
+pub fn base(data: &Value, channel_id: &str, mine: &serde_json::Map<String, Value>) -> Base {
+    let kept = channel_of(data, channel_id)
+        .map(|c| c["voice_base"].clone())
+        .unwrap_or(Value::Null);
+    let named = |n: &str, a: &str| {
+        axis(a)
+            .into_iter()
+            .find(|(x, _, _)| *x == n)
+            .map(|(_, _, e)| e)
+    };
+    let mut style = kept["style"].as_str().unwrap_or("").to_string();
+    let mut is_mine = kept["mine"].as_bool().unwrap_or(false)
+        || (named(&style, "style").is_none() && mine.contains_key(&style));
+    let style_entries: Option<Vec<Value>> = if is_mine {
+        mine.get(&style).and_then(Value::as_array).cloned()
+    } else {
+        named(&style, "style")
+    };
+    let style_entries = match style_entries {
+        Some(e) => e,
+        None => {
+            // (no style kept, or your preset was deleted since: the nearest style)
+            style = nearest(data, channel_id, "style").to_string();
+            is_mine = false;
+            named(&style, "style").unwrap_or_default()
+        }
+    };
+    let mut room = kept["room"].as_str().unwrap_or("").to_string();
+    let room_entries = match named(&room, "room") {
+        Some(e) => e,
+        None => {
+            room = nearest(data, channel_id, "room").to_string();
+            named(&room, "room").unwrap_or_default()
+        }
+    };
+    match kept["effects"].as_array() {
+        Some(e) => Base {
+            style,
+            mine: is_mine,
+            room,
+            effects: e.clone(),
+            derived: false,
+        },
+        None => Base {
+            effects: effects_after(data, channel_id, &style_entries, is_mine, &room_entries),
+            style,
+            mine: is_mine,
+            room,
+            derived: true,
+        },
+    }
+}
+
+fn keep_base(data: &mut Value, channel_id: &str, b: &Base) {
+    if let Some(c) = edit::channel_mut(data, channel_id) {
+        c["voice_base"] =
+            json!({"style": b.style, "mine": b.mine, "room": b.room, "effects": b.effects});
+    }
+}
+
+/// Keeps the channel's voice as it is now as where it started, with the style (or your own preset, `mine`) just chosen.
+pub fn remember_base(data: &mut Value, channel_id: &str, style: &str, mine: bool) {
+    let room = channel_of(data, channel_id)
+        .and_then(|c| c["voice_base"]["room"].as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| nearest(data, channel_id, "room").to_string());
+    let b = Base {
+        style: style.to_string(),
+        mine,
+        room,
+        effects: snapshot(data, channel_id),
+        derived: false,
+    };
+    keep_base(data, channel_id, &b);
+}
+
+/// Keeps the room just chosen: its two reducers as they are now, the rest as it was.
+pub fn remember_room(
+    data: &mut Value,
+    channel_id: &str,
+    room: &str,
+    mine: &serde_json::Map<String, Value>,
+) {
+    let mut b = base(data, channel_id, mine);
+    let now = snapshot(data, channel_id);
+    let kinds = ["echo_reducer", "noise_reducer"];
+    b.effects
+        .retain(|e| !kinds.contains(&e["type"].as_str().unwrap_or("")));
+    b.effects.extend(
+        now.into_iter()
+            .filter(|e| kinds.contains(&e["type"].as_str().unwrap_or(""))),
+    );
+    b.room = room.to_string();
+    keep_base(data, channel_id, &b);
+}
+
+/// Settings from before 0.16.0-beta.2: each channel with effects gets the copy of where its voice started (the nearest
+/// style and room), once. What was done, for the log.
+pub fn tidy(data: &mut Value, mine: &serde_json::Map<String, Value>) -> Vec<String> {
+    let ids: Vec<String> = data["channels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| {
+            c["effects"].as_array().is_some_and(|e| !e.is_empty())
+                && !c["voice_base"]["effects"].is_array()
+        })
+        .filter_map(|c| c["id"].as_str().map(str::to_string))
+        .collect();
+    ids.into_iter()
+        .map(|id| {
+            let b = base(data, &id, mine);
+            keep_base(data, &id, &b);
+            let moved = changed_kinds(data, &id, mine);
+            format!(
+                "{id}'s voice starts from {} and {}{}",
+                b.style,
+                b.room,
+                if moved.is_empty() {
+                    String::new()
+                } else {
+                    format!(", changed: {}", moved.join(", "))
+                }
+            )
+        })
         .collect()
 }
 
-fn base_of(data: &Value, channel_id: &str) -> Option<Vec<f64>> {
-    let b = channel_of(data, channel_id)?["voice_base"]["eq"].as_array()?;
-    let v: Vec<f64> = b.iter().filter_map(Value::as_f64).collect();
-    (v.len() == EQ_KEYS.len()).then_some(v)
+/// The same switch and values, a value either side leaves out being its default (a part added with its starting
+/// values keeps none of them).
+fn same_values(e: &Value, want: &Value) -> bool {
+    let keys: std::collections::BTreeSet<&String> = [e, want]
+        .iter()
+        .flat_map(|x| {
+            x["params"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(k, _)| k)
+        })
+        .collect();
+    e["bypass"].as_bool().unwrap_or(false) == want["bypass"].as_bool().unwrap_or(false)
+        && keys
+            .iter()
+            .all(|k| (crate::chain::param(e, k) - crate::chain::param(want, k)).abs() < 1e-3)
 }
 
-/// The three dials as the window shows them, as JSON: {style, base_style, room, noise: "off"|"low"|"high", tone (dB,
-/// minus is warmer), tone_custom, has_eq, steady, effects: count}.
-pub fn voice_summary(data: &Value, channel_id: &str) -> Value {
+/// The kinds of effect that differ from where the voice started: a value moved, switched on or off, or added since.
+pub fn changed_kinds(
+    data: &Value,
+    channel_id: &str,
+    mine: &serde_json::Map<String, Value>,
+) -> Vec<String> {
+    let b = base(data, channel_id, mine);
+    let now = effects_of(data, channel_id);
+    let mut out: Vec<String> = vec![];
+    let mut add = |k: &str| {
+        if !k.is_empty() && !out.iter().any(|o| o == k) {
+            out.push(k.to_string());
+        }
+    };
+    for want in &b.effects {
+        let kind = want["type"].as_str().unwrap_or("");
+        match now.iter().find(|e| e["type"].as_str() == Some(kind)) {
+            Some(e) if same_values(e, want) => {}
+            None if want["bypass"].as_bool().unwrap_or(false) => {}
+            _ => add(kind),
+        }
+    }
+    for e in &now {
+        let kind = e["type"].as_str().unwrap_or("");
+        let builtin = e["kind"].as_str().unwrap_or("builtin") == "builtin";
+        if builtin
+            && !e["bypass"].as_bool().unwrap_or(false)
+            && !b.effects.iter().any(|w| w["type"].as_str() == Some(kind))
+        {
+            add(kind);
+        }
+    }
+    out
+}
+
+/// Puts the voice back where it started (all of it, or only these kinds): the values then, and a part added since
+/// switched off. Whether anything changed.
+pub fn restore_base(
+    data: &mut Value,
+    channel_id: &str,
+    mine: &serde_json::Map<String, Value>,
+    kinds: Option<&[String]>,
+) -> bool {
+    let wanted = |k: &str| kinds.is_none_or(|ks| ks.iter().any(|x| x == k));
+    let b = base(data, channel_id, mine);
+    let before = data.clone();
+    // (each value the part has now is set: one the copy leaves out goes back to its default)
+    let now = effects_of(data, channel_id)
+        .into_iter()
+        .cloned()
+        .collect::<Vec<_>>();
+    let entries: Vec<Value> = b
+        .effects
+        .iter()
+        .filter(|e| wanted(e["type"].as_str().unwrap_or("")))
+        .map(|want| {
+            let mut w = want.clone();
+            let kind = want["type"].as_str().unwrap_or("");
+            if let Some(e) = now.iter().find(|e| e["type"].as_str() == Some(kind)) {
+                for (k, _) in e["params"].as_object().into_iter().flatten() {
+                    if w["params"].get(k).is_none() {
+                        w["params"][k.as_str()] = json!(crate::chain::param(want, k));
+                    }
+                }
+            }
+            w
+        })
+        .collect();
+    apply(data, channel_id, &entries, true);
+    let extra: Vec<String> = effects_of(data, channel_id)
+        .iter()
+        .filter(|e| {
+            let kind = e["type"].as_str().unwrap_or("");
+            e["kind"].as_str().unwrap_or("builtin") == "builtin"
+                && wanted(kind)
+                && kind != "limiter"
+                && !b.effects.iter().any(|w| w["type"].as_str() == Some(kind))
+        })
+        .filter_map(|e| e["id"].as_str().map(str::to_string))
+        .collect();
+    for id in extra {
+        set_bypass(data, channel_id, &id, true);
+    }
+    if b.derived {
+        keep_base(data, channel_id, &b);
+    }
+    *data != before
+}
+
+/// The EQ's bands where the voice started, for Tone: [low_db, mid_db, high_db, low_hz, mid_hz, high_hz].
+fn base_of(
+    data: &Value,
+    channel_id: &str,
+    mine: &serde_json::Map<String, Value>,
+) -> Option<Vec<f64>> {
+    base(data, channel_id, mine)
+        .effects
+        .iter()
+        .find(|e| e["type"].as_str() == Some("eq"))
+        .map(eq_values)
+}
+
+/// The three dials as the window shows them, as JSON: {style (the style or your own preset the voice is exactly on, or
+/// ""), style_mine, base_style (where it started), base_mine, base_room, derived, room, noise: "off"|"low"|"high", tone
+/// (dB, minus is warmer), tone_custom, has_eq, steady, effects: count, changed: [kinds]}.
+pub fn voice_summary(
+    data: &Value,
+    channel_id: &str,
+    mine: &serde_json::Map<String, Value>,
+) -> Value {
     let effects = effects_of(data, channel_id);
     let on = |kind: &str| {
         effects
@@ -338,7 +593,7 @@ pub fn voice_summary(data: &Value, channel_id: &str) -> Value {
         None => (0.0, false),
         Some(e) => {
             let now = eq_values(e);
-            let base = base_of(data, channel_id).unwrap_or_else(|| now.clone());
+            let base = base_of(data, channel_id, mine).unwrap_or_else(|| now.clone());
             let (dl, dm, dh) = (now[0] - base[0], now[1] - base[1], now[2] - base[2]);
             let tilt = (dh - dl) / 2.0;
             // (the bands moved some other way than Tone moves them: the mid, a frequency, or low and high together)
@@ -348,17 +603,44 @@ pub fn voice_summary(data: &Value, channel_id: &str) -> Value {
             (tilt, custom)
         }
     };
-    let base_style = channel_of(data, channel_id)
-        .and_then(|c| c["voice_base"]["style"].as_str())
-        .unwrap_or("")
-        .to_string();
-    let base_room = channel_of(data, channel_id)
-        .and_then(|c| c["voice_base"]["room"].as_str())
-        .unwrap_or("")
-        .to_string();
+    let b = base(data, channel_id, mine);
+    // (your own preset the voice started from comes first: one saved from Broadcast with a gate of its own is also
+    // Broadcast to the styles, which only look at what they set)
+    let started_mine = b.mine
+        && mine
+            .get(&b.style)
+            .and_then(Value::as_array)
+            .is_some_and(|e| !e.is_empty() && matches(data, channel_id, e));
+    // (and from your own preset, moved since, it is that preset changed, not a style it happens to match)
+    let mut style = if started_mine {
+        b.style.clone()
+    } else if b.mine {
+        String::new()
+    } else {
+        current(data, channel_id, "style")
+    };
+    let mut style_mine = started_mine;
+    if style.is_empty() && !b.mine {
+        // (your own preset, exactly as saved)
+        if let Some(name) = mine
+            .iter()
+            .find(|(_, e)| {
+                e.as_array()
+                    .is_some_and(|e| !e.is_empty() && matches(data, channel_id, e))
+            })
+            .map(|(n, _)| n.clone())
+        {
+            style = name;
+            style_mine = true;
+        }
+    }
     json!({
-        "style": current(data, channel_id, "style"),
-        "base_style": base_style,
+        "style": style,
+        "style_mine": style_mine,
+        "base_style": b.style,
+        "base_mine": b.mine,
+        "base_room": b.room,
+        "derived": b.derived,
         "room": current(data, channel_id, "room"),
         "noise": noise,
         "tone": (tone * 10.0).round() / 10.0,
@@ -366,14 +648,18 @@ pub fn voice_summary(data: &Value, channel_id: &str) -> Value {
         "has_eq": eq.is_some(),
         "steady": on("compressor"),
         "effects": effects.len(),
-        "changed": changed_kinds(data, channel_id),
-        "base_room": base_room,
+        "changed": changed_kinds(data, channel_id, mine),
     })
 }
 
 /// Tone: tilts the EQ from where the voice style left it, `tilt` dB brighter (minus: warmer): the high band up by that
 /// much and the low band down by it. An EQ is added (or switched on) if the channel has none on.
-pub fn set_tone(data: &mut Value, channel_id: &str, tilt: f64) -> bool {
+pub fn set_tone(
+    data: &mut Value,
+    channel_id: &str,
+    tilt: f64,
+    mine: &serde_json::Map<String, Value>,
+) -> bool {
     if !tilt.is_finite() {
         return false;
     }
@@ -381,14 +667,17 @@ pub fn set_tone(data: &mut Value, channel_id: &str, tilt: f64) -> bool {
     if eq_of(data, channel_id).is_none() && edit::add_effect(data, channel_id, "eq").is_none() {
         return false;
     }
-    if base_of(data, channel_id).is_none() {
-        let style = channel_of(data, channel_id)
-            .and_then(|c| c["voice_base"]["style"].as_str())
-            .unwrap_or("")
-            .to_string();
-        remember_base(data, channel_id, &style);
+    if base_of(data, channel_id, mine).is_none() {
+        // (where the voice started had no EQ: the EQ as it is now is where Tone starts)
+        let mut b = base(data, channel_id, mine);
+        b.effects.extend(
+            snapshot(data, channel_id)
+                .into_iter()
+                .filter(|e| e["type"].as_str() == Some("eq")),
+        );
+        keep_base(data, channel_id, &b);
     }
-    let (Some(base), Some(eq)) = (base_of(data, channel_id), eq_of(data, channel_id)) else {
+    let (Some(base), Some(eq)) = (base_of(data, channel_id, mine), eq_of(data, channel_id)) else {
         return false;
     };
     let id = eq["id"].as_str().unwrap_or("").to_string();
@@ -438,6 +727,32 @@ mod tests {
 
     fn demo() -> Value {
         serde_json::from_str(include_str!("demo.json")).unwrap()
+    }
+
+    fn none() -> serde_json::Map<String, Value> {
+        serde_json::Map::new()
+    }
+
+    fn id_of(data: &Value, kind: &str) -> String {
+        effects_of(data, "mic")
+            .iter()
+            .find(|e| e["type"] == kind)
+            .and_then(|e| e["id"].as_str())
+            .unwrap()
+            .to_string()
+    }
+
+    /// (0.16.0-beta.2) Natural with Even out at 4 : 1 and the limit at -5 dB, and no record of the style chosen (settings
+    /// from before 0.16): the bug report of 2026-12-17 said "your own"
+    fn natural_moved() -> Value {
+        let mut data = demo();
+        apply(&mut data, "mic", &styles()[0].2, false);
+        apply(&mut data, "mic", &rooms()[1].2, false);
+        let (c, l) = (id_of(&data, "compressor"), id_of(&data, "limiter"));
+        edit::set_effect_param(&mut data, "mic", &c, "ratio", 4.0);
+        edit::set_effect_param(&mut data, "mic", &l, "threshold_db", -5.0);
+        edit::channel_mut(&mut data, "mic").unwrap()["voice_base"] = Value::Null;
+        data
     }
 
     #[test]
@@ -502,12 +817,12 @@ mod tests {
     fn tone_tilts_the_eq_from_the_style_and_moving_the_mid_is_custom() {
         let mut data = demo();
         apply(&mut data, "mic", &styles()[1].2, false);
-        remember_base(&mut data, "mic", "Broadcast");
-        let v = voice_summary(&data, "mic");
+        remember_base(&mut data, "mic", "Broadcast", false);
+        let v = voice_summary(&data, "mic", &none());
         assert_eq!(v["tone"], json!(0.0));
         assert_eq!(v["tone_custom"], json!(false));
-        assert!(set_tone(&mut data, "mic", -3.0));
-        let v = voice_summary(&data, "mic");
+        assert!(set_tone(&mut data, "mic", -3.0, &none()));
+        let v = voice_summary(&data, "mic", &none());
         assert_eq!(v["tone"], json!(-3.0)); // warmer
         assert_eq!(v["tone_custom"], json!(false));
         assert_eq!(v["base_style"], json!("Broadcast"));
@@ -519,21 +834,130 @@ mod tests {
             .unwrap()
             .to_string();
         edit::set_effect_param(&mut data, "mic", &eq, "mid_db", 3.0);
-        assert_eq!(voice_summary(&data, "mic")["tone_custom"], json!(true));
+        assert_eq!(
+            voice_summary(&data, "mic", &none())["tone_custom"],
+            json!(true)
+        );
     }
 
     #[test]
     fn noise_follows_the_room_and_steady_is_the_compressor() {
         let mut data = demo();
         apply(&mut data, "mic", &rooms()[0].2, false);
-        assert_eq!(voice_summary(&data, "mic")["noise"], json!("off"));
+        assert_eq!(voice_summary(&data, "mic", &none())["noise"], json!("off"));
         apply(&mut data, "mic", &rooms()[1].2, false);
-        assert_eq!(voice_summary(&data, "mic")["noise"], json!("low"));
+        assert_eq!(voice_summary(&data, "mic", &none())["noise"], json!("low"));
         apply(&mut data, "mic", &rooms()[2].2, false);
-        assert_eq!(voice_summary(&data, "mic")["noise"], json!("high"));
+        assert_eq!(voice_summary(&data, "mic", &none())["noise"], json!("high"));
         assert!(set_steady(&mut data, "mic", false));
-        assert_eq!(voice_summary(&data, "mic")["steady"], json!(false));
+        assert_eq!(voice_summary(&data, "mic", &none())["steady"], json!(false));
         assert!(set_steady(&mut data, "mic", true));
-        assert_eq!(voice_summary(&data, "mic")["steady"], json!(true));
+        assert_eq!(voice_summary(&data, "mic", &none())["steady"], json!(true));
+    }
+
+    #[test]
+    fn settings_from_before_start_from_the_nearest_style_and_say_what_moved() {
+        let mut data = natural_moved();
+        let v = voice_summary(&data, "mic", &none());
+        assert_eq!(v["style"], json!(""));
+        assert_eq!(v["base_style"], json!("Natural"));
+        assert_eq!(v["base_room"], json!("Normal"));
+        assert_eq!(v["derived"], json!(true));
+        assert_eq!(v["changed"], json!(["compressor", "limiter"]));
+        // the first start keeps that, once
+        let said = tidy(&mut data, &none());
+        assert!(
+            said.iter().any(|s| s.contains(
+                "mic's voice starts from Natural and Normal, changed: compressor, limiter"
+            )),
+            "{said:?}"
+        );
+        assert_eq!(
+            voice_summary(&data, "mic", &none())["derived"],
+            json!(false)
+        );
+        assert!(tidy(&mut data, &none()).is_empty(), "only once");
+        // Back to the preset: Natural again, and nothing marked
+        assert!(restore_base(&mut data, "mic", &none(), None));
+        let v = voice_summary(&data, "mic", &none());
+        assert_eq!(v["style"], json!("Natural"));
+        assert_eq!(v["changed"], json!([]));
+    }
+
+    #[test]
+    fn your_own_preset_is_recognised_marked_and_put_back() {
+        let mut data = demo();
+        edit::add_effect(&mut data, "mic", "deesser").unwrap();
+        apply(&mut data, "mic", &styles()[1].2, false);
+        let gate = id_of(&data, "noise_gate");
+        edit::set_effect_param(&mut data, "mic", &gate, "threshold_db", -37.0);
+        let mut mine = none();
+        mine.insert("Late night".into(), Value::from(snapshot(&data, "mic")));
+        remember_base(&mut data, "mic", "Late night", true);
+        let v = voice_summary(&data, "mic", &mine);
+        assert_eq!(
+            v["style"],
+            json!("Late night"),
+            "not \"Late night (changed)\""
+        );
+        assert_eq!(v["style_mine"], json!(true));
+        assert_eq!(v["changed"], json!([]));
+        // a part no style sets is marked too, and Reset of just that part puts it back
+        edit::set_effect_param(&mut data, "mic", &gate, "threshold_db", -50.0);
+        let ds = id_of(&data, "deesser");
+        edit::set_effect_param(&mut data, "mic", &ds, "reduction_db", 4.0);
+        let v = voice_summary(&data, "mic", &mine);
+        assert_eq!(v["style"], json!(""));
+        assert_eq!(v["base_style"], json!("Late night"));
+        assert_eq!(v["base_mine"], json!(true));
+        assert_eq!(v["changed"], json!(["noise_gate", "deesser"]));
+        assert!(restore_base(
+            &mut data,
+            "mic",
+            &mine,
+            Some(&["noise_gate".to_string()])
+        ));
+        assert_eq!(
+            voice_summary(&data, "mic", &mine)["changed"],
+            json!(["deesser"])
+        );
+        assert!(restore_base(&mut data, "mic", &mine, None));
+        assert_eq!(
+            voice_summary(&data, "mic", &mine)["style"],
+            json!("Late night")
+        );
+    }
+
+    #[test]
+    fn a_part_added_since_is_marked_and_switched_off_by_back_to_the_preset() {
+        // (the demo's mic has no Soften S sounds)
+        let mut data = demo();
+        apply(&mut data, "mic", &styles()[0].2, false);
+        remember_base(&mut data, "mic", "Natural", false);
+        assert_eq!(voice_summary(&data, "mic", &none())["changed"], json!([]));
+        edit::add_effect(&mut data, "mic", "deesser").unwrap();
+        assert_eq!(
+            voice_summary(&data, "mic", &none())["changed"],
+            json!(["deesser"])
+        );
+        assert!(restore_base(&mut data, "mic", &none(), None));
+        assert_eq!(voice_summary(&data, "mic", &none())["changed"], json!([]));
+        let d = effects_of(&data, "mic")
+            .into_iter()
+            .find(|e| e["type"] == "deesser")
+            .unwrap()
+            .clone();
+        assert_eq!(d["bypass"], json!(true));
+    }
+
+    #[test]
+    fn choosing_a_room_keeps_what_else_moved() {
+        let mut data = natural_moved();
+        tidy(&mut data, &none());
+        apply(&mut data, "mic", &rooms()[2].2, false);
+        remember_room(&mut data, "mic", "Noisy", &none());
+        let v = voice_summary(&data, "mic", &none());
+        assert_eq!(v["base_room"], json!("Noisy"));
+        assert_eq!(v["changed"], json!(["compressor", "limiter"]));
     }
 }

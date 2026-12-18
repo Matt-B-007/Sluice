@@ -10,6 +10,7 @@ import Sluice
 Rectangle {
     id: root
     property var channel: null
+    property bool forMic: true               // (0.16.0-beta.2) the mic's channel (else a channel's "Its effects…")
     property var mixer: null
     property var voice: ({})
     property var settings: ({})
@@ -63,7 +64,7 @@ Rectangle {
         readonly property bool isOn: part.panel.on(type)
         width: parent ? parent.width : 0; height: 36
         SluiceSwitch {
-            visible: part.hasSwitch
+            visible: part.hasSwitch && !part.locked
             x: 0; anchors.verticalCenter: parent.verticalCenter
             checked: part.locked || part.isOn
             enabled: !part.locked
@@ -74,9 +75,17 @@ Rectangle {
             x: 46; anchors.verticalCenter: parent.verticalCenter
             width: 150; elide: Text.ElideRight
             textFormat: Text.PlainText
-            text: part.label + (part.locked ? "  · always on" : "")
+            // (0.16.0-beta.2: "always on" is said where the switch would be; it cut the label to "Never louder than · alwa…")
+            text: part.label
             color: Theme.you; opacity: part.isOn || !part.hasSwitch || part.locked ? 1 : 0.45
             font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
+        }
+        Text {
+            visible: part.locked
+            x: 0; width: 40; anchors.verticalCenter: parent.verticalCenter
+            text: "ALWAYS\nON"; lineHeight: 0.9; horizontalAlignment: Text.AlignHCenter
+            color: Theme.dim; font.family: Theme.monoFamily; font.pixelSize: Theme.px(8)
+            Accessible.name: part.label + " is always on"
         }
         ValueSlider {
             visible: !part.choices
@@ -120,31 +129,30 @@ Rectangle {
         id: sec
         required property var panel
         property string text: ""
-        property string reset: ""            // "style" or "room": what Reset chooses again
+        property bool reset: true            // (0.16.0-beta.2) Reset puts these parts back where the voice started
         property var types: []
         width: parent ? parent.width : 0; height: 30
         Text { y: 12; text: sec.text; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(10); font.letterSpacing: 2.4 }
         Text {
-            visible: sec.reset !== "" && sec.panel.changed(sec.types) && (sec.reset === "room" ? sec.panel.voice.base_room : sec.panel.voice.base_style)
+            visible: sec.reset && sec.types.length > 0 && sec.panel.changed(sec.types)
             anchors.right: parent.right; y: 11
             text: "Reset"; color: Theme.stream; font.family: Theme.textFamily; font.pixelSize: Theme.px(11)
-            MouseArea { anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor; onClicked: sec.panel.mixer.apply_preset(sec.panel.channel.id, sec.reset, sec.reset === "room" ? sec.panel.voice.base_room : sec.panel.voice.base_style) }
+            MouseArea { anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor; onClicked: sec.panel.mixer.edit("restore_base", JSON.stringify([sec.panel.channel.id, sec.types])) }
             Accessible.role: Accessible.Button
             Accessible.name: "Reset " + sec.text.toLowerCase()
         }
     }
 
     // the head
-    Text { x: 24; y: 20; text: "VOICE · ADVANCED"; color: Theme.you; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); font.letterSpacing: 3.2 }
+    // (0.16.0-beta.2: a channel's own name when it is not the mic's: "Its effects…" opened "Voice · Advanced" for Music)
+    Text { x: 24; y: 20; text: (root.forMic ? "VOICE" : (root.channel ? root.channel.name.toUpperCase() : "")) + " · ADVANCED"; color: Theme.you; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); font.letterSpacing: 3.2 }
     HudButton {
         anchors.right: closeX.left; anchors.rightMargin: 12; y: 14
         height: 24
-        visible: !!root.voice.base_style
-        text: "Back to the preset"
-        onClicked: {
-            root.mixer.apply_preset(root.channel.id, "style", root.voice.base_style)
-            if (root.voice.base_room) root.mixer.apply_preset(root.channel.id, "room", root.voice.base_room)
-        }
+        // (0.16.0-beta.2) everything back where the voice started, your own presets included (it did nothing for those)
+        visible: !!root.voice.base_style && (root.voice.changed || []).length > 0
+        text: "Back to " + (root.voice.base_style || "the preset")
+        onClicked: root.mixer.edit("restore_base", JSON.stringify([root.channel.id]))
     }
     Text {
         id: closeX
@@ -160,7 +168,7 @@ Rectangle {
         x: 24; y: 46; width: root.width - 48
         wrapMode: Text.WordWrap
         textFormat: Text.StyledText
-        text: "Switch any part off, change any value, double-click a number to type it. <font color='" + Theme.stream + "'>●</font> moved since the style was chosen. S hears only that part."
+        text: "Switch any part off, change any value, double-click a number to type it. <font color='" + Theme.stream + "'>●</font> moved since " + (root.voice.base_style ? root.voice.base_style + " was chosen" : "the style was chosen") + ". S hears only that part."
         color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(11)
     }
     Rectangle { x: 0; y: intro.y + intro.height + 12; width: root.width; height: 1; color: Theme.line }
@@ -175,11 +183,11 @@ Rectangle {
         Column {
             id: list
             width: scroller.width - 16
-            Section { panel: root; text: "BACKGROUND NOISE"; reset: "room"; types: ["noise_reducer", "echo_reducer"] }
+            Section { panel: root; text: "BACKGROUND NOISE"; types: ["noise_gate", "noise_reducer", "echo_reducer"] }
             Part { panel: root; type: "noise_gate"; key: "threshold_db"; label: "Gate opens above" }
             Part { panel: root; type: "noise_reducer"; key: "reduction_db"; label: "Noise removal" }
             Part { panel: root; type: "echo_reducer"; key: "reduction_db"; label: "Room echo" }
-            Section { panel: root; text: "TONE"; reset: "style"; types: ["eq", "highpass"] }
+            Section { panel: root; text: "TONE"; types: ["eq", "highpass", "deesser"] }
             Item {   // the tone curve: three points, low, middle and high, dragged up or down
                 id: curve
                 width: list.width; height: 132
@@ -253,11 +261,11 @@ Rectangle {
             }
             Part { panel: root; type: "highpass"; key: "cutoff_frequency_hz"; label: "Cut low rumble"; unit: "Hz"; step: 5 }
             Part { panel: root; type: "deesser"; key: "reduction_db"; label: "Soften S sounds"; step: 0.5; decimals: 1 }
-            Section { panel: root; text: "STEADY LEVEL"; reset: "style"; types: ["compressor", "limiter"] }
-            Part { panel: root; type: "compressor"; key: "ratio"; label: "Even out"; choices: [[1.5, "1.5 : 1 gentle"], [2, "2 : 1"], [3, "3 : 1"], [4, "4 : 1"], [6, "6 : 1"], [8, "8 : 1 firm"]] }
+            Section { panel: root; text: "STEADY LEVEL"; types: ["compressor", "limiter"] }
+            Part { panel: root; type: "compressor"; key: "ratio"; label: "Even out"; choices: [[1.5, "1.5 : 1 gentle"], [2, "2 : 1"], [2.5, "2.5 : 1"], [3, "3 : 1"], [3.5, "3.5 : 1"], [4, "4 : 1"], [6, "6 : 1"], [8, "8 : 1 firm"]] }
             Part { panel: root; type: "compressor"; key: "threshold_db"; label: "Starts at"; hasSwitch: false; canSolo: false }
             Part { panel: root; type: "limiter"; key: "threshold_db"; label: "Never louder than"; step: 0.5; decimals: 1; locked: true }
-            Section { panel: root; text: "MIC" }
+            Section { panel: root; text: "MIC"; types: ["gain"] }
             Part { panel: root; type: "gain"; key: "gain_db"; label: "Input level"; step: 0.5; decimals: 1; centred: true }
             Item {
                 width: list.width; height: 36
@@ -285,6 +293,7 @@ Rectangle {
                             color: Theme.you; selectionColor: Theme.stream
                             font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
                             onAccepted: saveButton.activate()
+                            onTextChanged: saveButton.replaceAsk = false
                             Accessible.name: "Name for your preset"
                             Text { visible: !parent.text && !parent.activeFocus; anchors.verticalCenter: parent.verticalCenter; text: "A name for it"; color: Theme.faint; font: parent.font }
                         }
@@ -292,9 +301,22 @@ Rectangle {
                     HudButton {
                         id: saveButton
                         height: 26
-                        text: "Save as my own preset"
+                        // (0.16.0-beta.2) a name already used asks first: it was replaced without a word
+                        readonly property bool taken: {
+                            var n = presetName.text.trim()
+                            if (!n || !root.mixer || !root.channel) return false
+                            var mine = (JSON.parse(root.mixer.presets(root.channel.id) || "{}").mine) || []
+                            return mine.indexOf(n) >= 0
+                        }
+                        property bool replaceAsk: false
+                        text: replaceAsk ? "Replace “" + presetName.text.trim() + "”?" : "Save as my own preset"
+                        tone: replaceAsk ? Theme.stream : Theme.text
                         enabled: presetName.text.trim() !== ""
-                        onClicked: { savedNote.text = root.mixer.save_preset(root.channel.id, presetName.text); presetName.text = ""; root.savedPreset() }
+                        onClicked: {
+                            if (taken && !replaceAsk) { replaceAsk = true; return }
+                            replaceAsk = false
+                            savedNote.text = root.mixer.save_preset(root.channel.id, presetName.text); presetName.text = ""; root.savedPreset()
+                        }
                     }
                 }
             }

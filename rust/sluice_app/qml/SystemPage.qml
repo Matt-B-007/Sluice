@@ -161,11 +161,16 @@ Item {
             SettingsCard {
                 title: "Sound"; index: "01"; query: root.query
                 SettingRow {
-                    name: "Delay"; words: "buffer latency crackle crackling automatic"; query: root.query; controlWidth: 226
-                    note: "Larger stops crackles, with a little more delay."
+                    name: "Delay"; words: "buffer latency crackle crackling automatic"; query: root.query; controlWidth: 270
+                    note: "Larger stops crackles, with a little more delay." + (delayButtons.tight ? " In milliseconds." : "")
                     SegButtons {
                         anchors.right: parent.right
-                        options: [[0, "Auto"], [256, "5 ms"], [512, "11"], [1024, "21"], [2048, "43"]]
+                        // (0.16.0-beta.2: each with its unit; only the first said "ms")
+                        id: delayButtons
+                        readonly property bool tight: parent.width < 300
+                        options: tight ? [[0, "Auto"], [256, "5"], [512, "11"], [1024, "21"], [2048, "43"]]
+                                       : [[0, "Auto"], [256, "5 ms"], [512, "11 ms"], [1024, "21 ms"], [2048, "43 ms"]]
+                        fitWidth: parent.width
                         current: root.settings.buffer_frames || 0
                         onPicked: function(v) { root.set("buffer_frames", v) }
                         Accessible.name: "Delay"
@@ -263,7 +268,9 @@ Item {
                         anchors.right: parent.right; height: 24
                         text: resetAsk ? "Reset — sure?" : "Reset all…"; tone: Theme.red; checked: resetAsk
                         property bool resetAsk: false
-                        onClicked: { if (!resetAsk) { resetAsk = true; return } resetAsk = false; fileNote.text = root.mixer.reset_settings(); backupList.refresh() }
+                        // (0.16.0-beta.2) "sure?" lasts five seconds: it stayed armed, so a stray click later reset everything
+                        Timer { id: resetDisarm; interval: 5000; onTriggered: parent.resetAsk = false }
+                        onClicked: { if (!resetAsk) { resetAsk = true; resetDisarm.restart(); return } resetAsk = false; resetDisarm.stop(); fileNote.text = root.mixer.reset_settings(); backupList.refresh() }
                     }
                 }
                 SettingRow {
@@ -382,7 +389,10 @@ Item {
             }
         }
         Text {
-            visible: root.query.trim() !== "" && !leftCol.children.some(function(c) { return c.visible && c.height > 0 }) && !rightCol.children.some(function(c) { return c.visible && c.height > 0 })
+            // (0.16.0-beta.2) a QML list of children has no .some(): every key typed into the search threw an error, and this
+            // never showed
+            function anyShown(list) { for (var i = 0; i < list.length; i++) if (list[i].visible && list[i].height > 0) return true; return false }
+            visible: root.query.trim() !== "" && !anyShown(leftCol.children) && !anyShown(rightCol.children)
             text: "Nothing called that. Try another word."
             color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
         }

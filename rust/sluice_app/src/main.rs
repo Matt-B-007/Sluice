@@ -29,6 +29,7 @@ extern "C" {
     fn sluice_app_new(icon_path: *const std::os::raw::c_char) -> *mut std::ffi::c_void;
     fn sluice_app_exec(app: *mut std::ffi::c_void) -> i32;
     fn sluice_test_drag(app: *mut std::ffi::c_void, name: *const std::os::raw::c_char);
+    fn sluice_test_robot(app: *mut std::ffi::c_void);
     fn sluice_app_quit_on_last_window(app: *mut std::ffi::c_void, quit: bool);
     fn sluice_windows_light();
 }
@@ -125,6 +126,18 @@ fn main() {
             match staged {
                 Ok(Some(v)) => {
                     crate::note!("sluice: installed the update to {v}; starting it");
+                    // (0.16.0-beta.2) a copy put in before install.sh wrote down how (0.15.0-beta.27): the bug report said
+                    // "not written down" after a dozen updates. Only install.sh and get.sh put a copy here.
+                    let by = root.join(".installed-by");
+                    if !by.exists() {
+                        let _ = std::fs::write(
+                            &by,
+                            format!(
+                                "install.sh or the one-line installer (before 0.15.0-beta.27), then Sluice's own updates, {}\n",
+                                &crate::log::stamp()[..10]
+                            ),
+                        );
+                    }
                     let exe = root.join("bin").join("sluice-window");
                     use std::os::unix::process::CommandExt;
                     let err = std::process::Command::new(exe).args(&args[1..]).exec();
@@ -197,6 +210,10 @@ fn main() {
     if let Ok(name) = std::env::var("SLUICE_TEST_DRAG") {
         let name = std::ffi::CString::new(name).unwrap_or_default();
         unsafe { sluice_test_drag(app, name.as_ptr()) };
+    }
+    // (0.16.0-beta.2, tools/test-robot.sh) the robot that presses every button
+    if std::env::var_os("SLUICE_TEST_ROBOT").is_some() {
+        unsafe { sluice_test_robot(app) };
     }
     let code = unsafe { sluice_app_exec(app) };
     mixer::LEFT_LOOP.store(true, std::sync::atomic::Ordering::Relaxed);

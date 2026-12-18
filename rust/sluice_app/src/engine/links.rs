@@ -313,7 +313,17 @@ impl Engine {
                 continue; // (a port nothing is linked to has no buffer: nothing is wrong)
             }
             healed = true;
-            crate::note!("sluice: no sound passes Sluice's {key} port; making its links again");
+            // (0.16.0-beta.2: with the computer's load, so a report can tell a busy computer from links gone wrong)
+            let busy = std::fs::read_to_string("/proc/loadavg")
+                .ok()
+                .and_then(|l| l.split_whitespace().next().map(str::to_string))
+                .unwrap_or_else(|| "?".into());
+            let cores = std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(0);
+            crate::note!(
+                "sluice: no sound passes Sluice's {key} port; making its links again (computer load {busy} over the last minute, {cores} threads)"
+            );
             for link in stale {
                 let _ = self.control.unlink(link.0, link.1);
                 self.links.remove(&link);

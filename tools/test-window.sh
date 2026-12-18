@@ -21,12 +21,16 @@ if [ -n "${SLUICE_QT_LIBS:-}" ]; then
 fi
 failed=0
 count=0
+# (0.16.0-beta.2: and the smallest window, 300 × 480, and short ones, where the window says "Sluice layout Error:" if the mic
+# card's buttons overlap its dials or first run does not fit; a bug hunt found both)
 # (0.16.0-beta.1: one look, so each part once; the parts are the new window's: the mixer, a selected card, System, Voice ›
 # Advanced and Solo, the ⋯ menu, Add a channel, the new-app question, first run's four steps, and the window compact and
 # as a strip)
 for view in "" selected muted system advanced solo menu add newapp notice tuned inputs apps rename onair firstrun firstrun2 \
     firstrun3 firstrun4 uninstall setup measure appsetup shortcuts report "@1000x640" "@600x760" "system@1000x640" \
-    "advanced@1000x640" "system@600x760"; do
+    "advanced@1000x640" "system@600x760" \
+    "@300x480" "system@300x480" "firstrun@300x480" "firstrun2@300x480" "add@300x480" "@1100x600" "system@1100x600" \
+    "@760x480" "advanced@760x480"; do
     name="${view:-main}"
     name="${name//@/-}"
     log="$out/$name.log"

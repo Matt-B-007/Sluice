@@ -38,7 +38,9 @@ SluiceDialog {
             wrapMode: Text.WordWrap
             color: Theme.text
             font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
-            text: "Sluice closes, then removes what is listed below and checks that nothing is left. System packages such as PipeWire and Qt stay."
+            // (0.16.0-beta.2) the demo shows what would go but never uninstalls
+            text: root.mixer && root.mixer.demo ? "This is the demo: it shows what would be removed, but uninstalls nothing. Start Sluice without --demo to uninstall it."
+                : "Sluice closes, then removes what is listed below and checks that nothing is left. System packages such as PipeWire and Qt stay."
         }
         SluiceCheck {
             id: keep
@@ -59,7 +61,7 @@ SluiceDialog {
     }
     buttons: [
         HudButton { text: "Cancel"; onClicked: root.close() },
-        HudButton { text: "Close Sluice and uninstall"; tone: Theme.mute
+        HudButton { text: "Close Sluice and uninstall"; tone: Theme.mute; enabled: !(root.mixer && root.mixer.demo)
                     onClicked: { root.close(); root.mixer.uninstall_after_quit(keep.checked) } }
     ]
 }
