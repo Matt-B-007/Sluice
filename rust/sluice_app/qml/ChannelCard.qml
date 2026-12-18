@@ -51,6 +51,12 @@ Card {
         if (unknown) parts.push(unknown === 1 ? "a Steam game not installed" : unknown + " Steam games not installed")
         return parts.join(" · ")
     }
+    // (0.16.0-beta.4) the same at rest, short: the first and how many more ("Chrome +2"), so a card says what it holds
+    // without pointing at it
+    readonly property string whatShort: {
+        var all = what ? what.split(" · ") : []
+        return all.length === 0 ? "" : all[0] + (all.length > 1 ? " +" + (all.length - 1) : "")
+    }
     HoverHandler { id: hover }
     TapHandler { onTapped: root.chosen() }
     TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: function(p) { if (p.position.y < 40 * root.s) root.renameRequested() } }
@@ -101,19 +107,19 @@ Card {
         y: dial.y + dial.height / 2 + 78 * root.s
         textFormat: Text.StyledText
         text: root.streamMuted ? "<font color='" + Theme.red + "'>Stream muted</font>"
-             : "<font color='" + Theme.stream + "'>" + Theme.pctNumber(dial.shownStream) + "%</font>"
+             : "<font color='" + Theme.stream + "'>Stream " + Theme.pctNumber(dial.shownStream) + "%</font>"   // (0.16.0-beta.4: named, as on the mic card)
                + (root.detailed && root.s > 0.9 ? "<font color='" + Theme.dim + "'> · " + Theme.dbText(dial.shownStream) + "</font>" : "")
         font.family: Theme.monoFamily
         font.pixelSize: Theme.px(Math.max(9, 10 * root.s))
     }
-    Text {   // what plays here (click: change it)
-        visible: root.detailed && root.s > 0.9
+    Text {   // what plays here (click: change it); (0.16.0-beta.4) at rest too, short
+        visible: !root.alwaysDetail || root.s > 0.9   // (not in a compact window's small cards, which show their buttons)
         anchors.horizontalCenter: parent.horizontalCenter
         y: streamLine.y + 18
         width: root.width - 24
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
-        text: root.what || (root.channel.id === "desktop" ? "every app on no other channel" : "nothing yet · add apps")
+        text: (root.detailed ? root.what : root.whatShort) || (root.channel.id === "desktop" ? (root.detailed ? "every app on no other channel" : "every other app") : (root.detailed ? "nothing yet · add apps" : "no apps yet"))
         color: whatMouse.containsMouse ? Theme.you : Theme.dim
         font.family: Theme.textFamily; font.pixelSize: Theme.px(10)
         MouseArea { id: whatMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.whatRequested() }

@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.16.0-beta.4
+**Smaller things that make the mixer easier to read and to live with, from the beta.3 bug report.**
+
+**The cards**
+- The orange number under each circle is named: **Stream 89%** (it was a bare "89%", explained only by the small key in the
+  corner), on the channels and Output, as the mic card already did.
+- Each card says what it holds at rest, short (*Discord*, *Chrome +2*; pointed at, all of it, as before). Click it to
+  change it. Not in a compact window's small cards, which show their buttons instead.
+- **Every card fits at 1280 × 720.** A full window too short for every card made you scroll for the seventh. The cards and
+  Output now shrink, down to a compact card's size, until another column fits. The mic card narrows to 336 pixels with
+  them, so it stays a little bigger than the rest without being three times their width; its four buttons go in two rows
+  there (in one row they were cut off). The tabs, System's first column and Voice › Advanced move with it. In a window
+  under about 670 pixels tall the mic keeps its width (its buttons would not fit in two rows), and only the cards shrink.
+
+**Apps**
+- **Steam games go to a channel called Game** without a question (Proton's too). A game you were asked about before keeps
+  your answer. Eleven games had been put on Game one by one.
+- **Desktop services you were asked about before** (KDE's kded6, asked about in 0.16.0-beta.1) now also go to System
+  once, while they are still on Desktop. One you put on a channel yourself stays where you put it.
+
+**The microphone**
+- **A microphone that sends nothing at all** for 10 seconds while it is on (below -120 dB: a real one always hisses a
+  little) is mentioned at the bottom of the window, or from the tray: unplugged, muted on the device itself, or the wrong
+  input. Once, and again only after sound came back. Not in the demo.
+- **Tune my mic's Undo** put the effects back but kept the start Tune my mic had written down, so the voice showed as
+  *(changed)* when it was exactly as before (0.16.0-beta.3). Undo now puts that back too.
+
+**System**
+- **Audio health** said "All good" over "not checked yet". It says *Looks good · run Check my setup* until a check has run,
+  then *All good*.
+- Its crackle strip had no words and looked like a dashed line left over; it is named (*Crackles, the last 10 minutes*,
+  with *none*, *some* or how many in the last minute). Its buttons sit under it instead of at the foot of the card past an
+  empty gap.
+- System says *more below* when settings are under the bottom edge, as the mixer does (Backup and Help were cut off).
+- The *Apps* line in Audio health has a little more room ("1 need a look" was cut off in the narrower column).
+
+**Tests changed, and why**
+- New Rust test: *undo_after_tune_my_mic_leaves_nothing_marked_as_moved*. It first checks the bug (put back without the
+  start, the gate shows as changed), then that putting the start back leaves nothing changed.
+- No test was changed. The window drawing's layout check found the mic card's buttons over its dials at 1100 × 600 with
+  the narrower mic card: the code was fixed (the mic keeps its width in a short window), not the test. The robot presses
+  more (about 2330 instead of 1930) because each card's apps line can now be clicked at rest.
+
 ## 0.16.0-beta.3
 **Fixes from the beta.2 bug report, and a quieter start.**
 

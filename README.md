@@ -64,7 +64,21 @@ A narrow window becomes a strip, one row for each channel, with **System** at th
 
 ![The strip: a row for each channel with a small circle, its two levels, Link and M](docs/strip.png)
 
-## What's new in 0.16.0-beta.3
+## What's new in 0.16.0-beta.4
+Smaller things that make the mixer easier to read and to live with.
+- **Every card says what it holds and names its Stream level**: *Stream 89%* in orange (it was a bare number) and, under
+  it, the channel's apps (*Discord*, *Chrome +2*).
+- **Seven channels fit at 1280 × 720**: in a full window too short for every card, the cards shrink a little and the mic
+  card narrows, until another column fits.
+- **Steam games go to Game by themselves**, and your desktop's own sounds (KDE's kded6) to System, even if you were asked
+  about them before.
+- **A microphone that sends nothing at all** (unplugged, muted on the device, the wrong input) is mentioned after 10
+  seconds.
+- **Audio health** says *Looks good · run Check my setup* until a check has run, names its crackle strip and keeps its
+  buttons under it; System says *more below* when there is.
+- Tune my mic's **Undo** no longer leaves your voice marked *(changed)*.
+
+### In beta.3
 Fixes from the beta.2 bug report, and a quieter start.
 - **A new install starts on Natural and the Quiet room**, with noise removal and room echo off, and nothing marked
   *(changed)*. The mic card and first run say noise removal is off; **Tune my mic** turns it on when your room is noisy
@@ -76,19 +90,6 @@ Fixes from the beta.2 bug report, and a quieter start.
   if you have one, without asking.
 - Messages are shown as written (no stray Markdown), point to **System › Report a problem**, and the log and the bug
   report use Advanced's words for each part.
-
-### In beta.2
-A bug hunt on beta.1 (a robot pressed every button, slid every slider and typed into every box, on every screen) found 33
-bugs; all are fixed, and the robot now runs with every check.
-- **Typing a level** closes the box on Enter, **Escape** closes Voice › Advanced, and the mouse wheel scrolls Advanced
-  instead of moving the slider under it. **Hold to compare** keeps a Solo, and **Tab** reaches a card's buttons and ⋯.
-- **Your own presets** are recognised, marked and put back like the styles; **Back to …** and each section's **Reset** cover
-  every part (the gate, Soften S sounds, the input level). Even out shows Natural's 2.5 : 1 and Broadcast's 3.5 : 1.
-- **Small windows work**: the strip has a way to System and back, and at 300 × 480 or a short window everything fits.
-- **A new app's question** is asked again if it went unanswered; **Hear myself** says when the mic is muted or something
-  failed; the tray goes green whenever you talk; **the demo** changes nothing real (it could uninstall Sluice).
-- **The bug report** says your voice in the mic card's words, the window's last errors, Solo, the new apps, the tray, and
-  whether it came from the demo.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 

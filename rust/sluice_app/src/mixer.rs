@@ -912,6 +912,13 @@ impl qobject::Mixer {
                     crate::presets::restore_base(data, &s(0), &mine, kinds.as_deref())
                 }
                 "set_steady" => crate::presets::set_steady(data, &s(0), f(1) > 0.5),
+                // (0.16.0-beta.4) Undo after Tune my mic: where the voice started from, put back as it was (Tune my mic
+                // makes what it measured the new start, so after Undo everything showed as changed)
+                "set_voice_base" => crate::presets::set_base(
+                    data,
+                    &s(0),
+                    args.get(1).cloned().unwrap_or(Value::Null),
+                ),
                 // (0.16.0-beta.1) Undo after Tune my mic: an effect's settings and switch put back as they were
                 "restore_effect" => {
                     let e = args.get(1).cloned().unwrap_or(Value::Null);

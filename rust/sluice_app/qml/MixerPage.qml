@@ -18,14 +18,39 @@ Item {
     signal chooseChannel(string id)
     signal menuAsked(var channel, Item from)
     readonly property real gap: compact ? 12 : 16
-    readonly property real cardW: compact ? 144 : 192
+    // (0.16.0-beta.4) in a full window too short for every card, the cards (and Output, which is as wide) shrink, down to
+    // a compact card's size, until another column fits and every card shows: at 1280 × 720 one of seven was out of sight
+    readonly property int tileCount: cardRepeater.count + 1   // (the cards and "+ Channel")
+    readonly property var fit: {
+        if (compact || height <= 0) return { k: 1, rows: 2 }
+        for (var k = 1.0; k >= 0.715; k -= 0.005) {
+            var w = 192 * k, room = width - micW - w - 2 * gap
+            var cols = Math.max(1, Math.floor((room + gap) / (w + gap)))
+            var rows = Math.ceil(tileCount / cols)
+            if ((height - (rows - 1) * gap) / rows >= 260 * Math.max(k, 0.85)) return { k: k, rows: rows }
+        }
+        return { k: 1, rows: 2 }   // (more than fit even so: full size, and they scroll)
+    }
+    readonly property real fitK: fit.k
+    readonly property real cardW: compact ? 144 : Math.floor(192 * fitK)
     // (for the bug report, 0.16.0-beta.2) how many channel cards there are, and how many show without scrolling
     readonly property int cardCount: cardRepeater.count
     readonly property int cardsShown: Math.min(cardCount, grid.cols * Math.max(1, Math.floor((cards.height + gap) / (cardH + gap))))
     readonly property real micSize: mic.s
     readonly property bool micOverlaps: mic.overlaps
-    readonly property real cardH: compact ? Math.max(196, Math.min(230, (height - gap) / 2)) : Math.max(260, Math.min(300, (height - gap) / 2))
-    readonly property real micW: compact ? 256 : 384
+    readonly property real cardH: compact ? Math.max(196, Math.min(230, (height - gap) / 2))
+        : fitK < 1 ? Math.min(300, (height - (fit.rows - 1) * gap) / fit.rows) : Math.max(260, Math.min(300, (height - gap) / 2))
+    // (0.16.0-beta.4) narrower when the cards must shrink to fit, so the mic stays a little bigger than they are, not
+    // three times their width; Main lines the tabs, System's first column and the panels up with it
+    readonly property real micW: compact ? 256 : squeezed ? 336 : 384
+    readonly property bool squeezed: {
+        // (not in a short window: there the mic card has no room for its buttons in two rows)
+        if (compact || height < 540) return false
+        var w = 192, room = width - 384 - w - 2 * gap
+        var cols = Math.max(1, Math.floor((room + gap) / (w + gap)))
+        var rows = Math.ceil(tileCount / cols)
+        return (height - (rows - 1) * gap) / rows < 260
+    }
     readonly property real outW: cardW
     readonly property alias micCard: mic
     readonly property var micLevels: {

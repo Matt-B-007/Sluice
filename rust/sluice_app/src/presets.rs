@@ -599,6 +599,22 @@ fn base_of(
         .map(eq_values)
 }
 
+/// (0.16.0-beta.4) where a channel's voice started from, put back as it was before (null: none was written down)
+pub fn set_base(data: &mut Value, channel_id: &str, base: Value) -> bool {
+    let Some(c) = crate::edit::channel_mut(data, channel_id) else {
+        return false;
+    };
+    let Some(map) = c.as_object_mut() else {
+        return false;
+    };
+    if base.is_object() {
+        map.insert("voice_base".into(), base);
+    } else {
+        map.remove("voice_base");
+    }
+    true
+}
+
 /// The three dials as the window shows them, as JSON: {style (the style or your own preset the voice is exactly on, or
 /// ""), style_mine, base_style (where it started), base_mine, base_room, derived, room, noise: "off"|"low"|"high", tone
 /// (dB, minus is warmer), tone_custom, has_eq, steady, effects: count, changed: [kinds]}.
@@ -1022,5 +1038,41 @@ mod tests {
         );
         rebase(&mut data, "mic", &none(), &["noise_gate".to_string()]);
         assert_eq!(voice_summary(&data, "mic", &none())["changed"], json!([]));
+    }
+
+    /// (0.16.0-beta.4) Undo after Tune my mic put the gate back but kept the start Tune my mic wrote, so the voice showed as
+    /// changed when it was exactly as before
+    #[test]
+    fn undo_after_tune_my_mic_leaves_nothing_marked_as_moved() {
+        let mut data: Value = serde_json::from_str(include_str!("fresh.json")).unwrap();
+        let before = data["channels"][0]["voice_base"].clone();
+        assert_eq!(data["channels"][0]["id"], "mic");
+        let gate = id_of(&data, "noise_gate");
+        // Tune my mic: a measured gate, written down as the new start
+        edit::set_effect_param(&mut data, "mic", &gate, "threshold_db", -33.0);
+        rebase(&mut data, "mic", &none(), &["noise_gate".to_string()]);
+        // Undo: the gate as it was, and the start as it was
+        let fresh: Value = serde_json::from_str(include_str!("fresh.json")).unwrap();
+        let old = fresh["channels"][0]["effects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["type"] == "noise_gate")
+            .unwrap()
+            .clone();
+        let c = edit::channel_mut(&mut data, "mic").unwrap();
+        for e in c["effects"].as_array_mut().unwrap() {
+            if e["type"] == "noise_gate" {
+                *e = old.clone();
+            }
+        }
+        assert_eq!(
+            voice_summary(&data, "mic", &none())["changed"],
+            json!(["noise_gate"]),
+            "without the start put back"
+        );
+        assert!(set_base(&mut data, "mic", before));
+        assert_eq!(voice_summary(&data, "mic", &none())["changed"], json!([]));
+        assert_eq!(voice_summary(&data, "mic", &none())["style"], "Natural");
     }
 }

@@ -55,8 +55,9 @@ Item {
         }
         Column {
             anchors.centerIn: ring
-            Text { anchors.horizontalCenter: parent.horizontalCenter; text: (healthCard.h.title && healthCard.state_ !== "ok" ? healthCard.h.title : "All good").toUpperCase(); color: healthCard.stateColor; font.family: Theme.textFamily; font.pixelSize: Theme.px(ring.width > 160 ? 16 : 12); font.letterSpacing: 3; width: ring.width - 50; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap }
-            Text { visible: ring.width > 160; anchors.horizontalCenter: parent.horizontalCenter; text: root.lastCheck ? "checked " + root.lastCheck : "not checked yet"; color: Theme.dim; font.family: Theme.monoFamily; font.pixelSize: Theme.px(10) }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; text: (healthCard.h.title && healthCard.state_ !== "ok" ? healthCard.h.title : root.lastCheck ? "All good" : "Looks good").toUpperCase(); color: healthCard.stateColor; font.family: Theme.textFamily; font.pixelSize: Theme.px(ring.width > 160 ? 16 : 12); font.letterSpacing: 3; width: ring.width - 50; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap }
+            // (0.16.0-beta.4: "All good" over "not checked yet" said two things)
+            Text { visible: ring.width > 160; anchors.horizontalCenter: parent.horizontalCenter; text: root.lastCheck ? "checked " + root.lastCheck : "run Check my setup"; color: Theme.dim; width: ring.width - 40; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; font.family: Theme.monoFamily; font.pixelSize: Theme.px(10) }
         }
         Column {
             id: facts
@@ -77,7 +78,7 @@ Item {
                     Text { anchors.verticalCenter: parent.verticalCenter; text: modelData[0]; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(11) }
                     Text {
                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 100; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
+                        width: parent.width - 80; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
                         text: modelData[1]
                         color: modelData[2] === "warn" ? Theme.yellow : modelData[2] === "dim" ? Theme.dim : Theme.you
                         font.family: Theme.monoFamily; font.pixelSize: Theme.px(11)
@@ -87,12 +88,27 @@ Item {
                 }
             }
         }
+        // (0.16.0-beta.4) named: without words it looked like a dashed line left over
+        Text {
+            id: stripLabel
+            visible: strip.visible
+            x: 16; y: facts.y + facts.height + 12
+            text: "Crackles, the last 10 minutes"
+            color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(10.5)
+        }
+        Text {
+            visible: strip.visible
+            anchors.right: strip.right; y: stripLabel.y
+            text: (healthCard.h.minute || 0) > 0 ? healthCard.h.minute + " in the last minute" : (healthCard.h.bars || []).some(function(n) { return n > 0 }) ? "some" : "none"
+            color: (healthCard.h.bars || []).some(function(n) { return n > 0 }) ? Theme.yellow : Theme.dim
+            font.family: Theme.monoFamily; font.pixelSize: Theme.px(10.5)
+        }
         Row {   // the last ten minutes, one bar for each ten seconds
             id: strip
-            x: 16; y: facts.y + facts.height + 12
+            x: 16; y: stripLabel.y + 20
             width: parent.width - 32; height: 10
             spacing: 1
-            visible: healthCard.y + y + 60 < root.height
+            visible: healthCard.y + y + 100 < root.height
             Repeater {
                 model: 60
                 Rectangle {
@@ -107,6 +123,7 @@ Item {
             Accessible.name: "The last ten minutes: " + (healthCard.h.minute || 0) + " crackles in the last minute"
         }
         HudButton {
+            id: offerButton
             visible: !!healthCard.h.offer && healthCard.h.offer > (healthCard.h.frames || 0)
             x: 16; y: strip.y + 18; height: 24
             tone: Theme.yellow
@@ -114,8 +131,11 @@ Item {
             onClicked: root.mixer.choose_setting("buffer_frames", JSON.stringify(healthCard.h.offer))
         }
         Flow {
+            // (0.16.0-beta.4) under what it acts on, not at the foot of the card past an empty gap; at the foot only when
+            // the card is short
             x: 16; width: parent.width - 32
-            y: parent.height - 16 - height
+            y: Math.min(parent.height - 16 - height,
+                        (offerButton.visible ? offerButton.y + offerButton.height : strip.visible ? strip.y + strip.height : facts.y + facts.height) + 24)
             spacing: 8
             HudButton { height: 26; text: "Check my setup"; onClicked: root.action("check") }
             HudButton { height: 26; text: "I heard a glitch"; onClicked: root.action("glitch") }
@@ -150,7 +170,8 @@ Item {
         contentHeight: Math.max(leftCol.height, rightCol.height) + 8
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        // (0.16.0-beta.4) shown whenever there is more below, as on the mixer
+        ScrollBar.vertical: ScrollBar { policy: pageScroll.contentHeight > pageScroll.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded }
         readonly property bool two: width >= 640
         readonly property real cw: two ? (width - root.gap) / 2 : width
         Column {
@@ -413,5 +434,20 @@ Item {
         nameFilters: ["Settings (*.json)"]
         folder: "file://" + root.home
         onAccepted: { fileNote.text = root.mixer.import_settings(file.toString()); backupList.refresh() }
+    }
+    // "more below": while settings are hidden under the bottom edge (0.16.0-beta.4: Backup and Help were cut off with
+    // nothing to say so)
+    Rectangle {
+        visible: pageScroll.contentHeight > pageScroll.height + 1 && pageScroll.contentY + pageScroll.height < pageScroll.contentHeight - 4
+        x: pageScroll.x; width: pageScroll.width - 12; height: 26
+        y: pageScroll.y + pageScroll.height - height
+        gradient: Gradient {
+            GradientStop { position: 0; color: "transparent" }
+            GradientStop { position: 1; color: Theme.bg }
+        }
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 2
+            text: "more below ⌄"; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(10.5)
+        }
     }
 }

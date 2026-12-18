@@ -75,7 +75,9 @@ so one you were away for was never asked again). OBS, Sluice and the voice apps 
 whole words, so an app such as Obsidian is asked about like any other. Nor is your desktop's own sound (0.16.0-beta.3: KDE's
 kded6 and plasmashell, KWin, the desktop portals, the GNOME shell and its helpers, the notification daemons, System
 Settings): it goes to a channel called System, once, if you have one, and otherwise stays on Desktop. A terminal such as
-Konsole is still asked about.
+Konsole is still asked about. (0.16.0-beta.4: also a desktop service you were asked about before, while it is still on
+Desktop; one you put on a channel yourself stays where you put it.) **A Steam game** (Proton's too) goes to a channel called
+Game without a question (0.16.0-beta.4); a game you were asked about before keeps your answer.
 
 
 - **OBS gets all your channels.** A fresh OBS records *Desktop Audio* and *Mic/Aux*. Desktop is Sluice: Desktop, which only
@@ -159,6 +161,11 @@ while the audio is not running; a dot shows crackles (amber, red while it breaks
 as the other icons on the panel do: white on a dark theme, dark on a light one. (An update shows in the window's top
 bar, not on the icon.) While the window is hidden, the tray also says when you talk with your microphone muted.
 
+**A microphone that sends nothing at all** (0.16.0-beta.4): when your mic is on but sends pure silence for 10 seconds
+(below -120 dB; a real microphone always hisses a little, even in a quiet room), Sluice says so at the bottom of the
+window, or from the tray while it is hidden: it is unplugged, muted on the device itself (the Elgato Wave's own mute
+does this), or the wrong input is chosen. It says it once, and again only after sound came back.
+
 The **On Air panel** (your microphone, Stream, and what OBS records) also opens from the **On Air** button in the top bar
 and Ctrl+Shift+O. From anywhere, even inside a game, give a key to the commands `sluice --on-air` and `sluice --mute-mic`
 (on KDE: *System Settings › Keyboard › Shortcuts*).
@@ -228,7 +235,7 @@ you only read. Everything works from the keyboard (Tab to move, Enter or Space t
 
 | Where | What is in it |
 |---|---|
-| **System › Audio health** (left) | Whether the sound is healthy, the delay, the quality, the crackles, OBS, your microphone and your apps (click *Apps* for *Set up your apps*), a strip of the last ten minutes, and **Check my setup**, **I heard a glitch** and **Report a problem** |
+| **System › Audio health** (left) | Whether the sound is healthy, the delay, the quality, the crackles, OBS, your microphone and your apps (click *Apps* for *Set up your apps*), the crackles of the last ten minutes (one bar for each ten seconds, yellow or red where there were some), and **Check my setup**, **I heard a glitch** and **Report a problem** |
 | **System › settings** (right) | A search box, then six cards: *Sound* (the delay, lowering music while you talk, voice apps, OBS), *Devices* (your microphone, your headphones, where Stream goes, looking again), *App* (starting at log-in, closing the window, text size, reduce motion), *Updates* (check now, one choice for how, the channel, skipping a version, going back), *Backup* (export, import, earlier settings, the folders, start over, uninstall) and *Help* (keyboard shortcuts, setting Sluice up again, what's new, the Discord, about) |
 | **On Air** (top bar, Ctrl+Shift+O) | What is live (and whether OBS records Stream), Hear my stream (Ctrl+H), Mute mic, and OBS's sound sources |
 
@@ -257,16 +264,22 @@ opens System from anywhere). The window can be as small as 300 × 480: the setti
 and first run shows one step at a time without its list of steps.
 
 A short window draws the mic card smaller so everything on it fits, and a small dial says its word under it ("Noise ·
-Low"). When there are more channel cards than fit, a scroll bar stays beside them and *more below* shows at the bottom.
+Low"). A full window too short for every channel card (0.16.0-beta.4; at 1280 × 720, seven channels) makes the cards and
+Output a little smaller, down to a compact card's size, until another column fits and every card shows; the mic card
+narrows to 336 pixels with them, its buttons in two rows, so it stays a little bigger than the rest without being three
+times their width (in a window under about 670 pixels tall it keeps its width). When even that is not enough, a scroll
+bar stays beside the cards and *more below* shows at the bottom. *System* says *more below* the same way.
 
 The skins (Calm, Tile), the layouts (Columns, Rows, the compact list) and the themes of 0.13 were replaced in 0.14.0, and
 those looks by this one in 0.16.0.
 
 ## Crackles (Audio health)
 
-**Audio health**, at the top right of the window, says whether the sound is healthy, **crackling** or **breaking up**,
+**Audio health**, on the left of *System*, says whether the sound is healthy, **crackling** or **breaking up**,
 with the **Delay**, the **Quality** (the sample rate) and how many **crackles** Sluice has counted, and a strip of the last
-ten minutes with a mark where it crackled. A crackle (a dropout, an "xrun") is a moment the audio was late once, which
+ten minutes with a mark where it crackled (named *Crackles, the last 10 minutes*, 0.16.0-beta.4). Until *Check my setup*
+has run it says *Looks good · run Check my setup*, and *All good* after (0.16.0-beta.4: it said "All good" over "not
+checked yet"). A crackle (a dropout, an "xrun") is a moment the audio was late once, which
 sounds like a click or a gap; any program can cause one, not only Sluice, and the line under the strip says how many came
 while Sluice itself ran late.
 
@@ -532,7 +545,8 @@ speech. You choose whether to use it, and Undo afterwards puts the old value bac
 When the room has noise and noise removal is off, using the result also turns on noise removal and room echo (the Normal
 room, Noise: Low) and says so; in a very quiet room it says noise removal stays off. The echo step does the same for room
 echo when it measures an echo time of 0.4 s or more (0.16.0-beta.3). What it measured and set is the new starting point,
-so it is not marked *(changed)*; Undo puts everything back, the room included.
+so it is not marked *(changed)*; Undo puts everything back, the room included, and where your voice started from
+(0.16.0-beta.4: after Undo it showed as *(changed)*).
 
 It only listens to this channel's microphone, only while it measures, and keeps nothing: the recording is thrown
 away as soon as the number is worked out. It measures the signal as it reaches the gate: it passes the recording through the built-in effects ahead of the gate
@@ -557,7 +571,8 @@ running.
 
 Each card has one circle (0.16.0-beta.1; until 0.15 a card had two dials): the **outer ring is You** (what you hear) and the
 **inner ring is Stream** (what OBS gets), filling the other way. The big number is your level, its dB under it; Stream's
-level is under the circle in orange. The rings are made of blocks that the sound fills one by one, each fading in and out on
+level is under the circle in orange, named (*Stream 89%*, 0.16.0-beta.4; it was a bare number), and under that what the
+channel holds, short (*Discord*, *Chrome +2*; pointed at, all of it). Click it to change what plays there. The rings are made of blocks that the sound fills one by one, each fading in and out on
 its own; a white bracket marks where the level is set. The sound rises at once and falls over about 0.6 s, so it never
 jitters. 100% (0 dB) sits at four fifths of the ring, and the top goes to +12 dB.
 

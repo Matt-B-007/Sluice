@@ -52,6 +52,6 @@ test_it_works_through_a_link_in_another_folder() {
 
 test_the_real_command_line_answers_through_it() {
     fake_tree "$HOME/s"
-    assert_contains "$("$HOME/s/bin/sluice" --version)" "sluice 0.16.0-beta.3"
+    assert_contains "$("$HOME/s/bin/sluice" --version)" "sluice 0.16.0-beta.4"
     assert_contains "$("$HOME/s/bin/sluice" --help)" "--uninstall"
 }

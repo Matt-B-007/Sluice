@@ -44,7 +44,7 @@ Card {
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
         y: dial.y + dial.height / 2 + 78 * root.s + 12
-        text: dial.streamMuted ? "Stream muted" : Theme.pctNumber(dial.shownStream) + "%"
+        text: dial.streamMuted ? "Stream muted" : "Stream " + Theme.pctNumber(dial.shownStream) + "%"   // (0.16.0-beta.4: named)
         color: dial.streamMuted ? Theme.red : Theme.stream
         font.family: Theme.monoFamily; font.pixelSize: Theme.px(10)
     }

@@ -209,21 +209,23 @@ Card {
         x: root.pad
         y: root.height - root.pad - height
         spacing: 6
-        columns: root.compact ? 2 : 4
-        readonly property real w: root.compact ? 2 * (root.width - 2 * root.pad - 6) : root.width - 2 * root.pad - 18
+        // (0.16.0-beta.4: two rows also in a narrowed card, where four were cut off: "Tune my …")
+        readonly property bool twoRows: root.compact || root.width < 370
+        columns: actions.twoRows ? 2 : 4
+        readonly property real w: actions.twoRows ? 2 * (root.width - 2 * root.pad - 6) : root.width - 2 * root.pad - 18
         HudButton {
-            width: root.compact ? actions.w / 4 : actions.w * 0.16; height: 26; fontSize: 11
+            width: actions.twoRows ? actions.w / 4 : actions.w * 0.16; height: 26; fontSize: 11
             text: root.micMuted ? "Muted" : "Mute"; tone: root.micMuted ? Theme.red : Theme.text; checked: root.micMuted
             onClicked: if (root.mixer) root.mixer.set_mic_muted(!root.micMuted)
             Accessible.name: root.micMuted ? "Unmute the microphone" : "Mute the microphone"
         }
         HudButton {
-            width: root.compact ? actions.w / 4 : actions.w * 0.24; height: 26; fontSize: 11
+            width: actions.twoRows ? actions.w / 4 : actions.w * 0.24; height: 26; fontSize: 11
             text: "Tune my mic"; checked: true
             onClicked: root.tuneRequested()
         }
         HudButton {
-            width: root.compact ? actions.w / 4 : actions.w * 0.32; height: 26; fontSize: 11
+            width: actions.twoRows ? actions.w / 4 : actions.w * 0.32; height: 26; fontSize: 11
             text: compareMouse.pressed ? "Hearing it off…" : "Hold to compare"
             MouseArea {
                 id: compareMouse
@@ -238,7 +240,7 @@ Card {
             Accessible.name: "Hold to hear your microphone without the voice settings"
         }
         HudButton {
-            width: root.compact ? actions.w / 4 : actions.w * 0.28; height: 26; fontSize: 11
+            width: actions.twoRows ? actions.w / 4 : actions.w * 0.28; height: 26; fontSize: 11
             text: root.hearState === "recording" ? "● Talk now…" : root.hearState === "playing" ? "▶ Playing…" : "▶ Hear myself"
             tone: root.hearState === "recording" ? Theme.stream : Theme.text
             onClicked: root.hearRequested()

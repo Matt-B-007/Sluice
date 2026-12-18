@@ -86,6 +86,8 @@ ApplicationWindow {
 
     // the layout: full, compact or the strip; and the tab
     readonly property string layout: width >= 1100 ? "full" : width >= 760 ? "compact" : "strip"
+    // the first column's width in a full window (0.16.0-beta.4: the mic card's, narrower when the cards must shrink)
+    readonly property real leftCol: mixerPage ? mixerPage.micW : 384
     property int tab: 0
     property string selected: ""
     readonly property real margin: layout === "full" ? 32 : 24
@@ -190,7 +192,7 @@ ApplicationWindow {
             id: top
             x: win.margin; width: parent.width - 2 * win.margin
             tab: win.tab
-            tabsX: win.layout === "full" ? 384 + 16 : win.layout === "compact" ? 256 + 12 : 0
+            tabsX: win.layout === "full" ? win.leftCol + 16 : win.layout === "compact" ? 256 + 12 : 0
             small: win.layout === "strip"
             update: win.update
             airState: win.airState
@@ -234,7 +236,7 @@ ApplicationWindow {
             SystemPage {
                 anchors.fill: parent
                 visible: win.tab === 1
-                colWidth: win.layout === "full" ? 384 : win.layout === "compact" ? 256 : 0
+                colWidth: win.layout === "full" ? win.leftCol : win.layout === "compact" ? 256 : 0
                 gap: win.layout === "full" ? 16 : 12
                 mixer: theMixer
                 settings: win.settings
@@ -294,7 +296,7 @@ ApplicationWindow {
             visible: false
             z: 40
             property var forChannel: null
-            x: win.layout === "strip" ? 8 : area.x + (win.layout === "full" ? 384 : 256) + 8
+            x: win.layout === "strip" ? 8 : area.x + (win.layout === "full" ? win.leftCol : 256) + 8
             y: top.height + 8
             width: Math.min(580, shell.width - x - 8)
             height: shell.height - y - statusBar.height - 8
@@ -335,11 +337,13 @@ ApplicationWindow {
 
     // Tune my mic (the three measurements), with Undo afterwards
     property var beforeTune: null
+    property var beforeTuneBase: null   // (0.16.0-beta.4: where the voice started from, which Undo puts back too)
     property string beforeTuneRoom: ""   // (0.16.0-beta.3: Tune my mic can choose a room, so Undo chooses the old one again)
     function tuneMic() {
         if (!micChannel) return
         beforeTune = JSON.parse(JSON.stringify(micChannel.effects || []))
         beforeTuneRoom = (JSON.parse(mixer.voice(micChannel.id) || "{}")).room || ""
+        beforeTuneBase = micChannel.voice_base ? JSON.parse(JSON.stringify(micChannel.voice_base)) : null
         mixer.edit("mark_seen", JSON.stringify(["noise-chosen"]))   // (0.16.0-beta.3) Tune my mic decides noise removal
         measure.tune(micChannel)
     }
@@ -360,6 +364,8 @@ ApplicationWindow {
         for (var i = 0; i < was.length; i++) edit("restore_effect", [ch.id, was[i]])
         // an effect Tune my mic added (the Gain) goes again
         ;(ch.effects || []).forEach(function(e) { if (!was.some(function(x) { return x.id === e.id })) edit("remove_effect", [ch.id, e.id]) })
+        // and where the voice started from, last: choosing the room again above wrote it down anew
+        edit("set_voice_base", [ch.id, beforeTuneBase])
     }
     // Hear myself: five seconds recorded, then played back
     property string hearState: "idle"
@@ -426,15 +432,32 @@ ApplicationWindow {
         var seen = win.settings.hints_seen || []
         var now = Date.now()
         // (0.16.0-beta.3) the desktop's own services (KDE's kded6 plays its notification sounds) are not asked about: they
-        // go to a channel called System, if there is one, once, and otherwise stay on Desktop
+        // go to a channel called System, if there is one, once, and otherwise stay on Desktop. (0.16.0-beta.4: also one
+        // asked about before, while it is still on Desktop: kded6 was asked about in 0.16.0-beta.1 and stayed there. One
+        // you put on a channel stays where you put it.)
         var service = apps.find(function(a) {
             var k = (a[0] || "").toLowerCase()
-            return k && win.desktopService(k) && seen.indexOf("desktop-app:" + k) < 0 && !win.onAChannel(a[0], a[1])
+            return k && win.desktopService(k) && seen.indexOf("desktop-service:" + k) < 0 && !win.onAChannel(a[0], a[1])
         })
         if (service) {
+            var key = service[0].toLowerCase()
             var sys = win.channels.find(function(c) { return c.id === "system" || (c.label || "").toLowerCase() === "system" })
             if (sys) win.edit("assign_app", [service[0], sys.id])
-            win.answered(service[0], sys ? sys.id + " (a desktop service, by itself)" : "")
+            mixer.edit("mark_seen", JSON.stringify(["desktop-service:" + key]))
+            if (seen.indexOf("desktop-app:" + key) < 0) win.answered(service[0], sys ? sys.id + " (a desktop service, by itself)" : "")
+            else win.appsAnswered = win.appsAnswered.concat([service[0] + " → " + (sys ? sys.id + " (a desktop service, by itself)" : "left on Desktop")])
+            return
+        }
+        // (0.16.0-beta.4) a Steam game (Proton's too) goes to the Game channel without asking, if there is one: games were
+        // asked about one by one. A game asked about before keeps your answer.
+        var game = apps.find(function(a) {
+            var k = (a[0] || "").toLowerCase()
+            return win.steamGame(k) && seen.indexOf("desktop-app:" + k) < 0 && !win.onAChannel(a[0], a[1])
+        })
+        var gameChannel = win.channels.find(function(c) { return c.id === "game" || (c.label || "").toLowerCase() === "game" })
+        if (game && gameChannel) {
+            win.edit("assign_app", [game[0], gameChannel.id])
+            win.answered(game[0], gameChannel.id + " (a Steam game, by itself)")
             return
         }
         var fresh = apps.find(function(a) {
@@ -456,6 +479,8 @@ ApplicationWindow {
         var words = k.split(/[^a-z0-9]+/)
         return words.some(function(w) { return voiceApps.indexOf(w) >= 0 }) || k === "obs-studio" || k === "com.obsproject.studio"
     }
+    // a Steam game, by the name Sluice gives it ("steam:1091500") or Proton's ("steam_app_1091500")
+    function steamGame(k) { return /^steam:\d+$/.test(k) || /^steam_app_\d+$/.test(k) }
     // the desktop's own services, by the name they play under (whole name, or the start of it for the families)
     function desktopService(k) {
         var exact = ["kded6", "kded5", "plasmashell", "kwin_wayland", "kwin_x11", "ksmserver", "kaccess", "kdeconnectd",
@@ -490,6 +515,21 @@ ApplicationWindow {
         var t = now < talkingUntil
         if (t !== talkingNow) talkingNow = t
     }
+    // (0.16.0-beta.4) a microphone that sends nothing at all (below -120 dB: a real one hisses at least a little) for 10
+    // seconds while Sluice has it on: unplugged, muted on the device itself, or the wrong input. Said once, and again only
+    // after sound came back.
+    property real silentSince: 0
+    property bool toldSilent: false
+    function watchSilentMic(inDb) {
+        if (win.micMuted || inDb === undefined || mixer.demo || mixer.snapshot !== "") { silentSince = 0; return }
+        if (inDb > -89.5) { silentSince = 0; toldSilent = false; return }
+        if (!silentSince) { silentSince = Date.now(); return }
+        if (toldSilent || Date.now() - silentSince < 10000) return
+        toldSilent = true
+        var words = "Your microphone sends no sound at all. Is it plugged in, or muted on the device? Mic › its name chooses another input."
+        if (win.visible && win.visibility !== Window.Minimized) notice.show(words, "", "", [])
+        else if (tray.up) tray.item.tell("Sluice", words)
+    }
     // talking while your microphone is muted: said once each time it is muted, after 1.5 s of voice
     property real talkingSince: 0
     property bool toldMuted: false
@@ -523,8 +563,8 @@ ApplicationWindow {
             visible = true; noticeTimer.restart()
         }
         visible: false
-        x: win.layout === "strip" ? 8 : area.x + (win.layout === "full" ? 384 : 256) + 16
-        width: (win.layout === "strip" ? shell.width - 16 : area.width - (win.layout === "full" ? 384 : 256) - 32)
+        x: win.layout === "strip" ? 8 : area.x + (win.layout === "full" ? win.leftCol : 256) + 16
+        width: (win.layout === "strip" ? shell.width - 16 : area.width - (win.layout === "full" ? win.leftCol : 256) - 32)
         y: shell.height - statusBar.height - height - 16
         height: choicesRow.visible ? 84 : Math.max(48, noticeText.implicitHeight + 24)
         color: Theme.sheet
@@ -827,6 +867,7 @@ ApplicationWindow {
                 out.__out = l.channels[win.micChannel.id][0]
             }
             win.watchMutedTalk(out.__in)
+            win.watchSilentMic(out.__in)
             win.watchTalking(out.__out)
             out.__mixes = l.mixes || {}
             win.levels = out
