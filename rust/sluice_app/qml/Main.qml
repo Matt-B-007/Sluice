@@ -411,7 +411,9 @@ ApplicationWindow {
         var newNotices = (l.notices || []).filter(function(n) { return noticesSeen.indexOf(n) < 0 })
         if (newNotices.length) notice.show(newNotices[0], "Set up your apps", "", [])
         noticesSeen = l.notices || []
-        if (!newNotices.length) askAboutDesktop(l.apps || [])
+        sameGame(l.same_game)
+        var recent = rememberApps(l.apps || [])
+        if (!newNotices.length) askAboutDesktop(recent)
     }
     function onAChannel(key, name) {
         var k = key.toLowerCase(), n = (name || "").toLowerCase()
@@ -440,24 +442,22 @@ ApplicationWindow {
             return k && win.desktopService(k) && seen.indexOf("desktop-service:" + k) < 0 && !win.onAChannel(a[0], a[1])
         })
         if (service) {
-            var key = service[0].toLowerCase()
             var sys = win.channels.find(function(c) { return c.id === "system" || (c.label || "").toLowerCase() === "system" })
             if (sys) win.edit("assign_app", [service[0], sys.id])
-            mixer.edit("mark_seen", JSON.stringify(["desktop-service:" + key]))
-            if (seen.indexOf("desktop-app:" + key) < 0) win.answered(service[0], sys ? sys.id + " (a desktop service, by itself)" : "")
-            else win.appsAnswered = win.appsAnswered.concat([service[0] + " → " + (sys ? sys.id + " (a desktop service, by itself)" : "left on Desktop")])
+            win.placed(service[0], sys ? sys.id : "", "a desktop service", "desktop-service:")
             return
         }
         // (0.16.0-beta.4) a Steam game (Proton's too) goes to the Game channel without asking, if there is one: games were
-        // asked about one by one. A game asked about before keeps your answer.
+        // asked about one by one. A game asked about before keeps your answer, and one placed before is not placed again.
         var game = apps.find(function(a) {
             var k = (a[0] || "").toLowerCase()
-            return win.steamGame(k) && seen.indexOf("desktop-app:" + k) < 0 && !win.onAChannel(a[0], a[1])
+            return win.steamGame(k) && seen.indexOf("desktop-app:" + k) < 0 && seen.indexOf("placed-app:" + k) < 0
+                && !win.onAChannel(a[0], a[1])
         })
         var gameChannel = win.channels.find(function(c) { return c.id === "game" || (c.label || "").toLowerCase() === "game" })
         if (game && gameChannel) {
             win.edit("assign_app", [game[0], gameChannel.id])
-            win.answered(game[0], gameChannel.id + " (a Steam game, by itself)")
+            win.placed(game[0], gameChannel.id, "a Steam game", "")
             return
         }
         var fresh = apps.find(function(a) {
@@ -469,6 +469,44 @@ ApplicationWindow {
         // (0.16.0-beta.2) marked as asked only once answered: it was marked when it showed, so one that went unanswered
         // (the question goes after 30 seconds) was never asked again
         newApp(fresh[0], fresh[1])
+    }
+    // (0.16.0-beta.5) an app Sluice put on a channel by itself, written down as that, not as asked about: the bug report
+    // listed plasmashell under "asked about", though it never was
+    property var appsPlaced: []   // (for the bug report: this session's)
+    function placed(key, channel, why, alsoMark) {
+        var k = (key || "").toLowerCase()
+        var marks = ["placed-app:" + k]
+        if (alsoMark) marks.push(alsoMark + k)
+        mixer.edit("mark_seen", JSON.stringify(marks))
+        appsPlaced = appsPlaced.concat([(key || "") + " → " + (channel || "left on Desktop") + " (" + why + ")"])
+    }
+    // (0.16.0-beta.5) apps that played on Desktop in the last five minutes, so one that played only for a moment, or while
+    // another message showed, is still asked about: DaVinci Resolve played five times in four seconds and never was
+    property var recentApps: ({})
+    function rememberApps(apps) {
+        var now = Date.now(), kept = {}
+        Object.keys(recentApps).forEach(function(k) { if (recentApps[k].until > now) kept[k] = recentApps[k] })
+        apps.forEach(function(a) { if (a[0]) kept[a[0]] = { app: a, until: now + 5 * 60 * 1000 } })
+        recentApps = kept
+        return Object.keys(kept).map(function(k) { return kept[k].app })
+    }
+    // (0.16.0-beta.5) a Steam game held twice on one channel, by its Steam id and by an older name its stream also gives
+    // ("cs2" beside "steam:730"), keeps only the Steam id. Wine's and Proton's own names are never taken off: such a name
+    // may be there for other games too.
+    function sameGame(pairs) {
+        var generic = /^(wine|proton|pressure-vessel|steam$|svchost|explorer|services|winedevice|rundll32|start\.exe)/
+        ;(pairs || []).forEach(function(p) {
+            var key = (p[0] || "").toLowerCase(), names = (p[1] || []).map(function(n) { return n.toLowerCase() })
+            win.channels.forEach(function(c) {
+                var apps = (c.apps || []).map(function(a) { return a.toLowerCase() })
+                if (apps.indexOf(key) < 0) return
+                apps.forEach(function(a) {
+                    if (a === key || names.indexOf(a) < 0 || generic.test(a)) return
+                    win.edit("assign_app", [a, ""])
+                    win.appsPlaced = win.appsPlaced.concat([a + " → taken off " + c.id + " (the same game as " + key + ", kept)"])
+                })
+            })
+        })
     }
     // (0.16.0-beta.2) Sluice itself, OBS and voice apps (they are set up on their own) by whole words: "obs" inside a name
     // matched Obsidian too, which was then never asked about and could not be added to a channel
@@ -520,12 +558,14 @@ ApplicationWindow {
     // after sound came back.
     property real silentSince: 0
     property bool toldSilent: false
+    property real silentToldAt: 0   // (for the bug report)
     function watchSilentMic(inDb) {
         if (win.micMuted || inDb === undefined || mixer.demo || mixer.snapshot !== "") { silentSince = 0; return }
         if (inDb > -89.5) { silentSince = 0; toldSilent = false; return }
         if (!silentSince) { silentSince = Date.now(); return }
         if (toldSilent || Date.now() - silentSince < 10000) return
         toldSilent = true
+        silentToldAt = Date.now()
         var words = "Your microphone sends no sound at all. Is it plugged in, or muted on the device? Mic › its name chooses another input."
         if (win.visible && win.visibility !== Window.Minimized) notice.show(words, "", "", [])
         else if (tray.up) tray.item.tell("Sluice", words)
@@ -664,7 +704,10 @@ ApplicationWindow {
         var lines = ["window " + win.width + "×" + win.height + ", layout " + win.layout + " (full, compact or strip), tab " + ["Mixer", "System"][win.tab]]
         if (win.layout !== "strip")
             lines.push("mixer: " + mixerPage.cardsShown + " of " + mixerPage.cardCount + " channel cards show without scrolling; the mic card drawn at "
-                       + Math.round(mixerPage.micSize * 100) + "% (smaller when the window is short)")
+                       + Math.round(mixerPage.micSize * 100) + "% (smaller when the window is short)"
+                       // (0.16.0-beta.5) whether the cards were shrunk to fit, and the mic card narrowed with them
+                       + (mixerPage.fitK < 1 ? "; the cards drawn at " + Math.round(mixerPage.fitK * 100) + "% to fit"
+                          + (mixerPage.squeezed ? ", the mic card narrowed to " + mixerPage.micW + " px" : "") : ""))
         var ac = advanced.forChannel
         lines.push("Voice › Advanced: " + (advanced.visible && ac ? "open, for " + ac.label : "closed")
                    + "; Solo: " + (win.solo ? win.soloName : "off"))
@@ -672,8 +715,12 @@ ApplicationWindow {
         var later = Object.keys(win.askLater).filter(function(k) { return Date.now() < win.askLater[k] })
         lines.push("new apps: " + (notice.visible && notice.choices.length ? "asking about " + notice.app + " now" : "nothing being asked")
                    + "; put off this session: " + (later.length ? later.join(", ") : "none")
-                   + "; answered this session: " + (win.appsAnswered.length ? win.appsAnswered.join(", ") : "none"))
-        lines.push("tray: " + (tray.up ? tray.item.state + (tray.item.dot ? " with a " + tray.item.dot + " dot" : "") + ", " + tray.item.style + " icons" : "not shown (no tray on this desktop, or not started yet)"))
+                   + "; answered this session: " + (win.appsAnswered.length ? win.appsAnswered.join(", ") : "none")
+                   + "; placed by themselves this session: " + (win.appsPlaced.length ? win.appsPlaced.join(", ") : "none"))
+        // (0.16.0-beta.5) the warning about a microphone that sends nothing at all
+        lines.push("silent microphone warning: " + (silentToldAt ? "said " + agoWords(silentToldAt) : "not said this session")
+                   + (silentSince ? "; silent now for " + Math.round((Date.now() - silentSince) / 1000) + " s" : ""))
+        lines.push("tray: " + (tray.up ? tray.item.state + (tray.item.dot ? " with a " + tray.item.dot + " dot" : "") + ", the logo's colours (0.16.0-beta.5: the same on a light or a dark panel)" : "not shown (no tray on this desktop, or not started yet)"))
         lines.push("hear my stream " + (win.hearing ? "on" : "off"))
         return lines.join("\n")
     }

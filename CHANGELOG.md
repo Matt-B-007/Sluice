@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.16.0-beta.5
+**Fixes from the beta.4 bug report.**
+
+**The tray**
+- The tray icon is Sluice's logo: its colours (cyan-white, the orange level bar) and its dark edge, which holds on a dark
+  panel and a light one alike. The frame turns green while you talk and red while the mic is muted (the bar becomes a red
+  minus); the logo fades when Sluice is not connected. It was one flat colour that followed the desktop's theme
+  (0.15.0-beta.29), and did not look like the logo. tools/logo.py draws it; tools/make-logo.py made the 24 pictures again.
+
+**Apps and games**
+- **A Proton game goes straight to Game.** Its first sound can come from one of Wine's own programs (svchost.exe), which
+  did not carry the game's Steam number, so it went to Desktop and moved to Game only when the stream took the game's name,
+  4.8 seconds later in the report. The Steam number is now also read from the programs that started it (up to eight up),
+  and from Proton's own variable, STEAM_COMPAT_APP_ID.
+- **An app that played for only a moment is still asked about.** The question went only to apps playing at the moment
+  Sluice looked, and not while another message showed: DaVinci Resolve played five times in four seconds, just after OBS
+  opened, and was never asked about. Apps that played on Desktop are now remembered for five minutes.
+- **A game listed twice on one channel keeps only its Steam entry**: *cs2* beside *steam:730 (Counter-Strike 2)*, and
+  *shredabillion.exe* beside *SHRED A BILLION*, from before Sluice knew games by their Steam number. When the game plays
+  and its sound gives both names, the older one is taken off; only on the channel that holds the Steam entry, and never
+  Wine's or Proton's own names (*wine*, *proton*, *svchost.exe*), which may be there for other games too.
+
+**The bug report**
+- The window: how far the cards were shrunk to fit and whether the mic card narrowed (0.16.0-beta.4), and whether the
+  silent-microphone warning was said this session.
+- Apps Sluice placed by itself (a desktop service to System, a Steam game to Game) are listed apart, with why, as *new apps
+  placed by themselves*; they were listed as *asked about* (plasmashell), though they never were.
+- App moves: the last 30, one line for each app and channel with how many times and how soon, and how a Steam game was
+  known (by its own program, or the one that started it). One game's streams filled all ten lines.
+- OBS: *connected to OBS 33.0.3*; closed, *the last OBS seen was 33.0.3*. The version stood at the end of the sentence
+  ("not open (Sluice connects when it opens) 33.0.3").
+- Installed: the date in the note for a copy from before 0.15.0-beta.27 is when the note was written, once, and read like
+  the last update's date; it says *(noted 2026-12-18)*, and the last update follows, from the log (*last updated
+  0.16.0-beta.3 -> 0.16.0-beta.4, 2026-12-19 00:14 UTC*).
+- The tray: *the logo's colours*, instead of *light icons*.
+
+**Tests changed, and why**
+- Two OBS tests expected the old wording: *connected 31.0* is now *connected to OBS 31.0*, and *connected 33.0.3, streaming*
+  is now *connected to OBS 33.0.3, streaming*. The words changed (above); what they check is the same. The first also checks
+  the new closed case (*the last OBS seen was 33.0.3*).
+- New Rust tests: *a_steam_game_is_known_by_protons_variable_and_through_the_program_that_started_it*,
+  *app_moves_are_grouped_and_say_how_a_game_was_known*, *the_install_line_says_when_it_was_noted_and_the_last_update* and
+  *apps_placed_by_themselves_are_not_listed_as_asked_about*.
+
 ## 0.16.0-beta.4
 **Smaller things that make the mixer easier to read and to live with, from the beta.3 bug report.**
 

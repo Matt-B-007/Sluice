@@ -108,7 +108,9 @@ pub struct Live {
     pub apps: Vec<(String, String)>,
     /// the last apps Sluice moved to their channel, newest last: (name, channel's device, ms after the app appeared), for
     /// the bug report (0.15.0-beta.27)
-    pub app_moves: Vec<(String, String, u64)>,
+    pub app_moves: Vec<(String, String, u64, String)>,
+    /// (0.16.0-beta.5) each Steam game playing now and its other names (see engine/apps.rs)
+    pub same_game: Vec<(String, Vec<String>)>,
     /// the apps recording now: what each records from, and what Sluice changed (app setup's live checks)
     pub recordings: Vec<Recording>,
     /// what Sluice changed in other apps' recordings, newest last: (app, kind "obs" | "obs-back" | "mic", was)

@@ -4,9 +4,11 @@ orange level bar in the middle; cyan-white and orange on nothing (no badge behin
 light background too. tools/make-logo.py writes the files from it (sluice.svg, the launcher icon, the PNGs and the tray's
 pictures).
 
-The tray: one colour that follows the panel's theme. The frame changes with the microphone, as the old ring did: green
-while you talk, red while it is muted (the level bar becomes a minus, so it reads without colour too), grey when Sluice is
-not connected; a warning or a problem takes the bottom-right corner as a dot."""
+The tray: the logo itself, in its own colours and with its dark edge (0.16.0-beta.5: it was one colour that followed the
+panel's theme, so it did not look like Sluice's logo), which holds on a dark panel and a light one alike. The frame changes
+with the microphone, as the old ring did: green while you talk, red while it is muted (the level bar becomes a red minus,
+so it reads without colour too), faded when Sluice is not connected; a warning or a problem takes the bottom-right corner
+as a dot."""
 
 from __future__ import annotations
 
@@ -22,8 +24,6 @@ TRAY_DOTS = {"warning": "#ffc21a", "problem": "#ff4d3d"}
 TRAY_PX = 128  # (drawn large and shrunk by the panel: it stays sharp on high-resolution screens and large panels)
 TALKING = "#3ddc84"
 MUTED = "#ff4d3d"
-# the tray's one colour: "light" for a dark panel, "dark" for a light one
-TRAY_INK = {"light": "#e8eaed", "dark": "#1d1f22"}
 
 CORNERS = ("M8 30 V8 H30", "M70 8 H92 V30", "M8 70 V92 H30", "M92 70 V92 H70")
 
@@ -93,15 +93,16 @@ def svg(edge: bool = True) -> str:
 
 
 def tray_svg(state: str, style: str = "light", dot: Optional[str] = None) -> str:
-    """The tray glyph in one colour, for one state, as SVG text in a 100-unit square."""
-    ink = TRAY_INK[style]
+    """The tray picture for one state, as SVG text in a 100-unit square. (0.16.0-beta.5: the same on a dark panel and a
+    light one; style is kept so the window's folders, tray/light/ and tray/dark/, still hold a picture each.)"""
+    del style
     corners = CORNERS if dot is None else CORNERS[:3]
     body = {
-        "idle": mark(ink, ink, edge=None, corners=corners, stroke=8),
-        "talking": mark(ink, TALKING, frame=TALKING, edge=None, corners=corners, stroke=8),
-        "muted": mark(ink, MUTED, frame=MUTED, edge=None, bar="minus", ring_opacity=0.45, corners=corners, stroke=8),
-        "disconnected": f'<g opacity="0.45">{mark(ink, ink, edge=None, bar="none", corners=corners, stroke=8)}</g>',
+        "idle": mark(YOU, STREAM, corners=corners),
+        "talking": mark(YOU, STREAM, frame=TALKING, corners=corners),
+        "muted": mark(YOU, MUTED, frame=MUTED, bar="minus", ring_opacity=0.55, corners=corners),
+        "disconnected": f'<g opacity="0.5">{mark(YOU, STREAM, bar="none", corners=corners)}</g>',
     }[state]
     if dot is not None:
-        body += f'<circle cx="82" cy="82" r="15" fill="{TRAY_DOTS[dot]}"/>'
+        body += f'<circle cx="82" cy="82" r="15" fill="{TRAY_DOTS[dot]}" stroke="{EDGE}" stroke-width="2.2"/>'
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="128" height="128">{body}</svg>\n'

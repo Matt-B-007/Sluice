@@ -133,7 +133,7 @@ fn main() {
                         let _ = std::fs::write(
                             &by,
                             format!(
-                                "install.sh or the one-line installer (before 0.15.0-beta.27), then Sluice's own updates, {}\n",
+                                "install.sh or the one-line installer (before 0.15.0-beta.27), then Sluice's own updates (noted {})\n",
                                 &crate::log::stamp()[..10]
                             ),
                         );

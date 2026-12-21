@@ -308,14 +308,24 @@ pub fn steam_games(roots: &[PathBuf]) -> Vec<Entry> {
     out
 }
 
-/// The Steam game id a running program was started with (SteamGameId, or SteamAppId, in its environment), as a key.
+/// The Steam game id a running program was started with (SteamGameId, SteamAppId, or Proton's STEAM_COMPAT_APP_ID, in its
+/// environment), as a key.
 pub fn steam_id_of_process(pid: u32) -> Option<String> {
     let data = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+    steam_id_of_environment(&data)
+}
+
+fn steam_id_of_environment(data: &[u8]) -> Option<String> {
     let mut game = None;
     let mut app = None;
+    let mut compat = None;
     for item in data.split(|b| *b == 0) {
         let item = String::from_utf8_lossy(item);
-        for (var, slot) in [("SteamGameId=", &mut game), ("SteamAppId=", &mut app)] {
+        for (var, slot) in [
+            ("SteamGameId=", &mut game),
+            ("SteamAppId=", &mut app),
+            ("STEAM_COMPAT_APP_ID=", &mut compat),
+        ] {
             if let Some(v) = item.strip_prefix(var) {
                 if !v.is_empty() && v != "0" && v.chars().all(|c| c.is_ascii_digit()) {
                     *slot = Some(v.to_string());
@@ -323,7 +333,41 @@ pub fn steam_id_of_process(pid: u32) -> Option<String> {
             }
         }
     }
-    game.or(app).map(|id| format!("{STEAM_PREFIX}{id}"))
+    game.or(app)
+        .or(compat)
+        .map(|id| format!("{STEAM_PREFIX}{id}"))
+}
+
+/// (0.16.0-beta.5) The Steam game id of a program or of one that started it, and which: a Proton game's sound can come
+/// first from one of Wine's own programs (svchost.exe), which does not always carry the game's id, so it played on Desktop
+/// for up to five seconds until the stream took the game's name. Up to eight programs up, never Steam itself (which
+/// carries no game's id) or the first program.
+pub fn steam_id_of_process_tree(pid: u32) -> Option<(String, &'static str)> {
+    if let Some(id) = steam_id_of_process(pid) {
+        return Some((id, "its own program"));
+    }
+    let mut p = pid;
+    for _ in 0..8 {
+        p = parent_of(p)?;
+        if p <= 1 {
+            return None;
+        }
+        if let Some(id) = steam_id_of_process(p) {
+            return Some((id, "the program that started it"));
+        }
+    }
+    None
+}
+
+/// The program that started this one (/proc/PID/stat's fourth field, after the name in brackets, which can hold spaces).
+fn parent_of(pid: u32) -> Option<u32> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    parent_in_stat(&stat)
+}
+
+fn parent_in_stat(stat: &str) -> Option<u32> {
+    let rest = &stat[stat.rfind(')')? + 1..];
+    rest.split_whitespace().nth(1)?.parse().ok()
 }
 
 /// Every name that means the same program as `key` (at least the key itself).
@@ -339,6 +383,28 @@ pub fn expand(catalog: &[Entry], key: &str) -> BTreeSet<String> {
 
 #[cfg(test)]
 mod tests {
+    /// (0.16.0-beta.5) Proton's own variable counts too, and the parent is read past a name with spaces and brackets
+    #[test]
+    fn a_steam_game_is_known_by_protons_variable_and_through_the_program_that_started_it() {
+        assert_eq!(
+            super::steam_id_of_environment(b"HOME=/x\0STEAM_COMPAT_APP_ID=2806050\0"),
+            Some("steam:2806050".to_string())
+        );
+        assert_eq!(
+            super::steam_id_of_environment(b"SteamGameId=730\0STEAM_COMPAT_APP_ID=2806050\0"),
+            Some("steam:730".to_string())
+        );
+        assert_eq!(super::steam_id_of_environment(b"SteamAppId=0\0"), None);
+        assert_eq!(
+            super::parent_in_stat("4242 (svchost.exe) S 4100 4242 4100 0"),
+            Some(4100)
+        );
+        assert_eq!(super::parent_in_stat("17 (a (b) c) R 9 17 17 0"), Some(9));
+        // this test's own process: its parent is real, and nothing above it is a Steam game
+        let me = std::process::id();
+        assert!(super::parent_of(me).is_some());
+    }
+
     use super::*;
 
     fn temp(name: &str) -> PathBuf {

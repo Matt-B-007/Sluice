@@ -482,7 +482,10 @@ impl Engine {
                         .iter()
                         .find_map(|k| c[*k].as_str().and_then(|v| v.parse::<u32>().ok()))
                 });
-            let steam = pid.and_then(crate::catalog::steam_id_of_process);
+            // (0.16.0-beta.5: or the program that started it: a Proton game's sound can come first from Wine's svchost.exe)
+            let found = pid.and_then(crate::catalog::steam_id_of_process_tree);
+            let steam = found.as_ref().map(|(id, _)| id.clone());
+            let via = found.map(|(_, how)| how).unwrap_or("");
             if let Some(steam) = &steam {
                 aliases.insert(steam.clone());
             }
@@ -502,7 +505,7 @@ impl Engine {
                 name
             };
             streams.push(json!({"index": index, "key": key, "shown_key": shown_key, "name": shown, "age_ms": n["seen_ms_ago"].as_u64(),
-                "sink": sinks.get(&index).cloned().unwrap_or_default(), "names": aliases}));
+                "sink": sinks.get(&index).cloned().unwrap_or_default(), "names": aliases, "steam_via": via}));
         }
         if let Ok(mut l) = self.live.lock() {
             let mut apps: Vec<(String, String)> = streams
@@ -517,6 +520,33 @@ impl Engine {
             apps.sort();
             apps.dedup_by(|a, b| a.0 == b.0);
             l.apps = apps;
+            // (0.16.0-beta.5) a Steam game's other names, as its stream gives them (its program's name, "cs2"): a channel
+            // that holds the game by its Steam id and by one of these holds it twice, from before Sluice knew games by id
+            let mut same: Vec<(String, Vec<String>)> = streams
+                .iter()
+                .filter_map(|s| {
+                    let key = s["shown_key"].as_str()?;
+                    if !key.starts_with(crate::catalog::STEAM_PREFIX) {
+                        return None;
+                    }
+                    let others: Vec<String> = s["names"]
+                        .as_array()?
+                        .iter()
+                        .filter_map(|n| n.as_str())
+                        .filter(|n| {
+                            !n.is_empty()
+                                && *n != key
+                                && !n.starts_with(crate::catalog::STEAM_PREFIX)
+                                && !n.starts_with("steam_app_")
+                        })
+                        .map(str::to_string)
+                        .collect();
+                    Some((key.to_string(), others))
+                })
+                .collect();
+            same.sort();
+            same.dedup_by(|a, b| a.0 == b.0);
+            l.same_game = same;
         }
         let world = routing::World::from_json(&json!({
             "prefix": PREFIX,
@@ -577,12 +607,19 @@ impl Engine {
                 .filter(|ms| *ms < 60_000);
             if ok {
                 if let (Some(ms), Ok(mut l)) = (age, self.live.lock()) {
+                    let via = streams
+                        .iter()
+                        .find(|s| s["index"].as_u64() == Some(index))
+                        .and_then(|s| s["steam_via"].as_str())
+                        .unwrap_or("")
+                        .to_string();
                     l.app_moves.push((
                         action["name"].as_str().unwrap_or("an app").to_string(),
                         target.to_string(),
                         ms,
+                        via,
                     ));
-                    let extra = l.app_moves.len().saturating_sub(10);
+                    let extra = l.app_moves.len().saturating_sub(30); // (0.16.0-beta.5: 30, shown grouped)
                     l.app_moves.drain(..extra);
                 }
             }

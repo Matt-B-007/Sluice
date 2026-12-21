@@ -240,16 +240,8 @@ pub fn build(
     out.push_str(&section("Apps playing", &streams(&dump)));
     // how soon each app was moved to its channel after it started playing (0.15.0-beta.27)
     out.push_str(&section(
-        "App moves (the last ten: how soon after the app appeared)",
-        &if live.app_moves.is_empty() {
-            "none since Sluice started".to_string()
-        } else {
-            live.app_moves
-                .iter()
-                .map(|(name, to, ms)| format!("{name} to {to}: {ms} ms"))
-                .collect::<Vec<_>>()
-                .join("\n")
-        },
+        "App moves (the last 30, the same app together: how soon after it appeared)",
+        &app_moves_text(&live.app_moves),
     ));
     if let Some(o) = obs {
         out.push_str(&section("OBS", &obs_text(o)));
@@ -365,21 +357,52 @@ fn window_text(s: &Value) -> String {
             .as_array()
             .is_some_and(|a| a.iter().any(|h| h.as_str() == Some(k)))
     };
-    let asked: Vec<&str> = s["hints_seen"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .filter_map(|h| h.strip_prefix("desktop-app:"))
-        .collect();
+    let (asked, placed) = new_apps(s);
     format!(
-        "reduce motion {}, text size {}, first run {}, talking-while-muted warning {}\nnew apps asked about: {}",
+        "reduce motion {}, text size {}, first run {}, talking-while-muted warning {}\nnew apps asked about: {}\nnew apps placed by themselves: {}",
         s["reduce_effects"].as_bool().unwrap_or(false),
         or("text_size", "normal"),
         if seen("firstrun") { "done or skipped" } else { "not done" },
         if s["warn_talking_muted"].as_bool() == Some(false) { "off" } else { "on" },
-        if asked.is_empty() { "none".to_string() } else { asked.join(", ") }
+        if asked.is_empty() { "none".to_string() } else { asked.join(", ") },
+        if placed.is_empty() { "none".to_string() } else { placed.join(", ") }
     )
+}
+
+/// (0.16.0-beta.5) the new apps asked about, and those Sluice placed by itself (a desktop service to System, a Steam game to
+/// Game) with why: plasmashell, placed by itself, was listed as asked about
+fn new_apps(s: &Value) -> (Vec<String>, Vec<String>) {
+    let hints: Vec<&str> = s["hints_seen"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let service = |k: &str| hints.contains(&format!("desktop-service:{k}").as_str());
+    let placed_mark = |k: &str| hints.contains(&format!("placed-app:{k}").as_str());
+    let mut asked = vec![];
+    let mut placed = vec![];
+    for h in &hints {
+        if let Some(k) = h.strip_prefix("desktop-app:") {
+            if !service(k) && !placed_mark(k) {
+                asked.push(k.to_string());
+            }
+        } else if let Some(k) = h.strip_prefix("desktop-service:") {
+            placed.push(format!("{k} (a desktop service)"));
+        } else if let Some(k) = h.strip_prefix("placed-app:") {
+            if !service(k) {
+                placed.push(format!(
+                    "{k} ({})",
+                    if k.starts_with(crate::catalog::STEAM_PREFIX) {
+                        "a Steam game"
+                    } else {
+                        "by itself"
+                    }
+                ));
+            }
+        }
+    }
+    (asked, placed)
 }
 
 /// The VST3 plugins taken off channels (kept in the settings, not loaded), or "none".
@@ -576,9 +599,38 @@ fn install_text() -> String {
         .filter(|t| !t.is_empty())
         .unwrap_or_else(|| "install.sh or the one-line installer (which one was not written down before 0.15.0-beta.27)".into());
     format!(
-        "in {}, by {by}",
-        root.map(|r| r.display().to_string()).unwrap_or(folder)
+        "in {}, by {}{}",
+        root.map(|r| r.display().to_string()).unwrap_or(folder),
+        noted(&by),
+        last_update(&std::fs::read_to_string(crate::log::log_path()).unwrap_or_default())
     )
+}
+
+/// (0.16.0-beta.5) the date at the end of the note Sluice wrote for a copy from before 0.15.0-beta.27 is when it wrote the
+/// note, once ("…then Sluice's own updates, 2026-12-18"), so it read like the last update's date: said as "noted …"
+fn noted(by: &str) -> String {
+    match by.rsplit_once(", ") {
+        Some((head, date))
+            if head.ends_with("Sluice's own updates")
+                && date.len() == 10
+                && date.as_bytes()[4] == b'-' =>
+        {
+            format!("{head} (noted {date})")
+        }
+        _ => by.to_string(),
+    }
+}
+
+/// (0.16.0-beta.5) the last update, from the log: "; last updated 0.16.0-beta.3 -> 0.16.0-beta.4, 2026-12-19 00:14 UTC"
+fn last_update(log: &str) -> String {
+    log.lines()
+        .rev()
+        .find_map(|l| {
+            let (stamp, rest) = l.split_once(" sluice: updated ")?;
+            let stamp = stamp.get(..16)?;
+            Some(format!("; last updated {}, {stamp} UTC", rest.trim()))
+        })
+        .unwrap_or_default()
 }
 
 /// The settings that change how Qt draws or which graphics card it uses, when any is set (0.15.0-beta.27).
@@ -993,7 +1045,14 @@ fn obs_text(o: &Value) -> String {
         "{}{}{}{}{}\nsources: {}",
         status_words,
         why.map(|d| format!(": {d}")).unwrap_or_default(),
-        version.map(|v| format!(" {v}")).unwrap_or_default(),
+        // (0.16.0-beta.5: named, and as the last one seen when OBS is not connected; it read "not open (…) 33.0.3")
+        version
+            .map(|v| if status == "connected" {
+                format!(" to OBS {v}")
+            } else {
+                format!("; the last OBS seen was {v}")
+            })
+            .unwrap_or_default(),
         if o["streaming"].as_bool().unwrap_or(false) {
             ", streaming"
         } else {
@@ -1050,8 +1109,108 @@ pub fn save(text: &str) -> Result<std::path::PathBuf, String> {
     Ok(path)
 }
 
+/// (0.16.0-beta.5) the app moves, one line for each app and where it went, in the order they last moved: one game's
+/// streams filled all ten lines, and nothing said how a Steam game was known
+fn app_moves_text(moves: &[(String, String, u64, String)]) -> String {
+    if moves.is_empty() {
+        return "none since Sluice started".to_string();
+    }
+    let mut groups: Vec<(String, String, String, Vec<u64>)> = vec![];
+    for (name, to, ms, via) in moves {
+        if let Some(i) = groups.iter().position(|g| &g.0 == name && &g.1 == to) {
+            let mut g = groups.remove(i);
+            g.3.push(*ms);
+            if !via.is_empty() {
+                g.2 = via.clone();
+            }
+            groups.push(g);
+        } else {
+            groups.push((name.clone(), to.clone(), via.clone(), vec![*ms]));
+        }
+    }
+    groups
+        .iter()
+        .map(|(name, to, via, times)| {
+            let when = if times.len() == 1 {
+                format!("{} ms", times[0])
+            } else {
+                format!(
+                    "{} times, {} to {} ms",
+                    times.len(),
+                    times.iter().min().unwrap_or(&0),
+                    times.iter().max().unwrap_or(&0)
+                )
+            };
+            let how = if via.is_empty() {
+                String::new()
+            } else {
+                format!(" (a Steam game, known by {via})")
+            };
+            format!("{name} to {to}: {when}{how}")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[cfg(test)]
 mod tests {
+    /// (0.16.0-beta.5) an app placed by itself is not listed as asked about (plasmashell was)
+    #[test]
+    fn apps_placed_by_themselves_are_not_listed_as_asked_about() {
+        let s = serde_json::json!({"hints_seen": ["desktop-app:konsole", "desktop-app:kded6", "desktop-app:plasmashell",
+            "desktop-service:plasmashell", "placed-app:plasmashell", "placed-app:steam:730", "firstrun"]});
+        let (asked, placed) = super::new_apps(&s);
+        assert_eq!(asked, vec!["konsole", "kded6"]);
+        assert_eq!(
+            placed,
+            vec![
+                "plasmashell (a desktop service)",
+                "steam:730 (a Steam game)"
+            ]
+        );
+    }
+
+    /// (0.16.0-beta.5) the note's date is said as when it was noted, and the last update comes from the log
+    #[test]
+    fn the_install_line_says_when_it_was_noted_and_the_last_update() {
+        assert_eq!(
+            super::noted("install.sh or the one-line installer (before 0.15.0-beta.27), then Sluice's own updates, 2026-12-18"),
+            "install.sh or the one-line installer (before 0.15.0-beta.27), then Sluice's own updates (noted 2026-12-18)"
+        );
+        assert_eq!(
+            super::noted("install.sh, 0.15.0-beta.27"),
+            "install.sh, 0.15.0-beta.27"
+        );
+        let log = "2026-12-18 23:03:22 sluice: updated 0.16.0-beta.2 -> 0.16.0-beta.3\n\
+                   2026-12-19 00:14:04 sluice: updated 0.16.0-beta.3 -> 0.16.0-beta.4\n\
+                   2026-12-19 00:14:04 sluice: installed the update to 0.16.0-beta.4; starting it\n";
+        assert_eq!(
+            super::last_update(log),
+            "; last updated 0.16.0-beta.3 -> 0.16.0-beta.4, 2026-12-19 00:14 UTC"
+        );
+        assert_eq!(super::last_update(""), "");
+    }
+
+    /// (0.16.0-beta.5) one line for each app and channel, with how a Steam game was known
+    #[test]
+    fn app_moves_are_grouped_and_say_how_a_game_was_known() {
+        let m = |n: &str, to: &str, ms: u64, via: &str| {
+            (n.to_string(), to.to_string(), ms, via.to_string())
+        };
+        let text = super::app_moves_text(&[
+            m("svchost.exe", "sluice_desktop", 3, ""),
+            m("Halo", "sluice_ch_game", 24, "the program that started it"),
+            m("Chrome", "sluice_ch_browser", 30, ""),
+            m("Halo", "sluice_ch_game", 4781, "its own program"),
+        ]);
+        assert_eq!(
+            text,
+            "svchost.exe to sluice_desktop: 3 ms\nChrome to sluice_ch_browser: 30 ms\n\
+             Halo to sluice_ch_game: 2 times, 24 to 4781 ms (a Steam game, known by its own program)"
+        );
+        assert_eq!(super::app_moves_text(&[]), "none since Sluice started");
+    }
+
     use super::*;
 
     #[test]
@@ -1088,9 +1247,17 @@ mod tests {
         );
         let c = serde_json::json!({"status": "connected", "detail": "", "version": "31.0"});
         assert!(
-            obs_text(&c).starts_with("connected 31.0"),
+            // (0.16.0-beta.5: "to OBS 31.0"; the version stood alone)
+            obs_text(&c).starts_with("connected to OBS 31.0"),
             "{}",
             obs_text(&c)
+        );
+        // (0.16.0-beta.5) closed, the last version seen says so: it read "… (Sluice connects when it opens) 33.0.3"
+        let closed = serde_json::json!({"status": "not-running", "detail": "OBS is not open (Sluice connects when it opens)", "version": "33.0.3"});
+        assert!(
+            obs_text(&closed).starts_with("not running: OBS is not open (Sluice connects when it opens); the last OBS seen was 33.0.3\n"),
+            "{}",
+            obs_text(&closed)
         );
     }
 
@@ -1153,7 +1320,7 @@ mod tests {
             "sources": [{"name": "Mic", "kind": "pulse_input_capture", "device": "sluice_stream_mic", "muted": false}]});
         assert_eq!(
             obs_text(&o),
-            "connected 33.0.3, streaming\nsources: Mic (pulse_input_capture, sluice_stream_mic)"
+            "connected to OBS 33.0.3, streaming\nsources: Mic (pulse_input_capture, sluice_stream_mic)"
         );
     }
 

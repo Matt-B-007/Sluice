@@ -1071,6 +1071,7 @@ impl qobject::Mixer {
             "sinks": l.sinks,
             "sources": l.sources,
             "apps": l.apps,
+            "same_game": l.same_game,
             "mic_muted": MIC_MUTED.load(std::sync::atomic::Ordering::Relaxed),
             "health": health,
             "moves": l.moves.iter().rev().take(5).map(|(a, k, w)| serde_json::json!([a, k, w])).collect::<Vec<_>>(),

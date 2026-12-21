@@ -77,7 +77,11 @@ kded6 and plasmashell, KWin, the desktop portals, the GNOME shell and its helper
 Settings): it goes to a channel called System, once, if you have one, and otherwise stays on Desktop. A terminal such as
 Konsole is still asked about. (0.16.0-beta.4: also a desktop service you were asked about before, while it is still on
 Desktop; one you put on a channel yourself stays where you put it.) **A Steam game** (Proton's too) goes to a channel called
-Game without a question (0.16.0-beta.4); a game you were asked about before keeps your answer.
+Game without a question (0.16.0-beta.4); a game you were asked about before keeps your answer. (0.16.0-beta.5) A game
+held twice on one channel, by its Steam number and by an older name its sound also gives (*cs2* beside *Counter-Strike 2*),
+keeps only the Steam one, once the game plays; Wine's and Proton's own names (*wine*, *svchost.exe*) are never taken off.
+An app that played on Desktop for only a moment, or while another message showed, is still asked about for five minutes
+after (0.16.0-beta.5: DaVinci Resolve played five times in four seconds and never was).
 
 
 - **OBS gets all your channels.** A fresh OBS records *Desktop Audio* and *Mic/Aux*. Desktop is Sluice: Desktop, which only
@@ -157,8 +161,9 @@ closing the window does that).
 **On Air panel** and Quit. It closes its ring in green while you talk (your microphone after its voice settings, whatever
 its Stream ring does, and it stays green for a moment after each sound so it does not flicker; 0.16.0-beta.2), turns red
 while your microphone is muted and grey
-while the audio is not running; a dot shows crackles (amber, red while it breaks up). It follows your desktop's theme,
-as the other icons on the panel do: white on a dark theme, dark on a light one. (An update shows in the window's top
+while the audio is not running; a dot shows crackles (amber, red while it breaks up). It is Sluice's logo, in its own
+colours with its dark edge, the same on a dark panel and a light one (0.16.0-beta.5: it was one colour that followed the
+desktop's theme, and did not look like the logo). (An update shows in the window's top
 bar, not on the icon.) While the window is hidden, the tray also says when you talk with your microphone muted.
 
 **A microphone that sends nothing at all** (0.16.0-beta.4): when your mic is on but sends pure silence for 10 seconds
@@ -356,10 +361,13 @@ difference Link keeps), its devices and apps by name (a Steam game's number with
 channel with effects, its voice in the mic card's words: the style or your own preset it is on, or the one it started from
 and what moved since, in Advanced's words ("Natural, changed: even out, limit"; a voice exactly on a style or preset
 says only its name); your own presets by name; the window's
-settings (text size, reduce motion, first run, the talking-while-muted warning, the new apps answered); the mixes, You and
+settings (text size, reduce motion, first run, the talking-while-muted warning, the new apps asked about, and apart from
+them those Sluice placed by itself, with why: a desktop service, a Steam game; 0.16.0-beta.5); the mixes, You and
 Stream, and where they go; every app playing, where Sluice asked it to go and where it really plays; how soon after appearing
-the last apps were moved to their channels; OBS, in words; Sluice's devices and links; **the window** (0.16.0-beta.2): its
-size and layout, how many channel cards show without scrolling, Voice › Advanced and Solo, the setup check, the new apps
+the last apps were moved to their channels (0.16.0-beta.5: the last 30, one line for each app with how many times and how
+soon, and how a Steam game was known: by its own program or the one that started it); OBS, in words; Sluice's devices and links; **the window** (0.16.0-beta.2): its
+size and layout, how many channel cards show without scrolling (and, 0.16.0-beta.5, how far they were shrunk to fit and
+whether the mic card narrowed), whether the silent-microphone warning was said, Voice › Advanced and Solo, the setup check, the new apps
 being asked about or put off this session, the tray icon, Hear my stream, how the last *Hear myself* went, and whether
 this is the demo; **the window's problems**, the last 20 errors and warnings its QML wrote (*none* when there were none);
 how the window draws (the graphics system, which graphics card draws and its driver, the screen's scale, the window's size,
@@ -631,7 +639,10 @@ Everything Sluice creates is named `sluice_*` or `sluice`. `sluice --cleanup` pu
   file formats and tested only on files made in those formats, not with the real launchers**; Heroic's GOG games and
   other launchers are not listed: type the name in the *App or game* search, or use the Add channel card for those.
   A program is recognised by its binary, its app name or (Steam) its game id; Windows programs run through Wine or
-  Proton (named like `cs2.exe`) match with or without the `.exe`. If one does not move, check the names in the log
+  Proton (named like `cs2.exe`) match with or without the `.exe`. The game id is read from the program's environment
+  (`SteamGameId`, `SteamAppId` or Proton's `STEAM_COMPAT_APP_ID`), and, when the program itself has none, from the
+  programs that started it (0.16.0-beta.5: a Proton game's first sound can come from Wine's *svchost.exe*, which played on
+  Desktop for up to five seconds before the stream took the game's name). If one does not move, check the names in the log
   (`moved ...` lines) and add it by name.
 - Meters show peaks per channel (after effects and fader), not per source.
 - Two mixes, You and Stream (called Listen and Broadcast until 0.16; 0.15.0: the optional Recording mix is gone).

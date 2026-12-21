@@ -64,7 +64,18 @@ A narrow window becomes a strip, one row for each channel, with **System** at th
 
 ![The strip: a row for each channel with a small circle, its two levels, Link and M](docs/strip.png)
 
-## What's new in 0.16.0-beta.4
+## What's new in 0.16.0-beta.5
+Fixes from the beta.4 bug report.
+- **The tray icon is Sluice's logo**, in its own colours, green while you talk and red while muted (it was one flat
+  colour and did not look like the logo).
+- **A Proton game goes straight to Game**: its first sound can come from one of Wine's own programs, and it played on
+  Desktop for up to five seconds.
+- **An app that played for only a moment is still asked about** (for five minutes after).
+- **A game listed twice** on a channel (*cs2* and *Counter-Strike 2*) keeps only the Steam entry.
+- **The bug report** says how far the cards were shrunk, whether the silent-mic warning went off, which apps Sluice
+  placed by itself, how each game was recognised (moves grouped), the OBS version in words and the last update.
+
+### In beta.4
 Smaller things that make the mixer easier to read and to live with.
 - **Every card says what it holds and names its Stream level**: *Stream 89%* in orange (it was a bare number) and, under
   it, the channel's apps (*Discord*, *Chrome +2*).
@@ -77,19 +88,6 @@ Smaller things that make the mixer easier to read and to live with.
 - **Audio health** says *Looks good · run Check my setup* until a check has run, names its crackle strip and keeps its
   buttons under it; System says *more below* when there is.
 - Tune my mic's **Undo** no longer leaves your voice marked *(changed)*.
-
-### In beta.3
-Fixes from the beta.2 bug report, and a quieter start.
-- **A new install starts on Natural and the Quiet room**, with noise removal and room echo off, and nothing marked
-  *(changed)*. The mic card and first run say noise removal is off; **Tune my mic** turns it on when your room is noisy
-  or echoes, and says so (Undo puts it back). What Tune my mic measures is not marked *(changed)* either.
-- **The circles empty when the sound stops**: they stayed lit at the last level.
-- **What's new** shows names in angle brackets (every line after one was an empty bullet) and no longer shows the notes
-  for developers.
-- **Your desktop's own sounds** (KDE's kded6, the GNOME shell, the portals and the like) go to a channel called System
-  if you have one, without asking.
-- Messages are shown as written (no stray Markdown), point to **System › Report a problem**, and the log and the bug
-  report use Advanced's words for each part.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 
