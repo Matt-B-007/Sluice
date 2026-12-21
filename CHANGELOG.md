@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.16.0-beta.6
+**Hearing yourself, and rings that go clear.**
+
+**The mic card**
+- **Listen**: a switch under the mic's dial, beside its Stream level, for the white outer ring (what you hear of your own
+  voice, live). A new install starts with it off, so you do not hear yourself; the mic card had no button to turn it on,
+  as every other card's buttons do when pointed at: it was the M key on a chosen card. On, the white ring moves with your
+  voice. The first time, a note says that you hear yourself a little late (the sound goes through Sluice first). While the
+  microphone is muted the switch is greyed out: it said "off" whatever was set, so a click there turned listening on
+  unseen, and unmuting the microphone later had you hear yourself.
+- **Play back 5 s** is the new name of *Hear myself*, on the mic card, on first run, in its messages and the log: it records
+  five seconds and plays them back, and never listened live, which its name said.
+
+**The rings**
+- A ring lit from -60 dB on the dial's own scale, a tenth of the ring at -59 dB, so a microphone's hiss, a hum or a game
+  left on in the background kept a sliver lit, and the ring never went clear. The rings have their own scale now: nothing
+  under -50 dB, fading in to -40 dB, and from there as before (what speech and music light is unchanged; the dials, their
+  numbers and the mixes are not touched).
+
+**The bug report**
+- Each channel's level as the report was made, You and Stream in dB after the channel's own level, and whether its ring
+  shows clear: a ring that does not go clear says which channel and how loud.
+- *play back 5 s:* instead of *hear myself:* for the last try.
+
+**The guide**
+- The tray icon was still described as one colour that follows the panel's theme (0.16.0-beta.5 changed it); it says the
+  logo's colours now.
+
+**Tests changed, and why**
+- No test was changed. The robot's silent-ring check still passes: its ring goes from sound to silence, which the new scale
+  leaves clear as before.
+
 ## 0.16.0-beta.5
 **Fixes from the beta.4 bug report.**
 

@@ -23,6 +23,7 @@ Card {
     signal advancedRequested()
     signal inputsRequested()
     signal tuneRequested()
+    signal listenTurnedOn()   // (0.16.0-beta.6: for the note said the first time)
     // (0.16.0-beta.3) a new install starts with noise removal off; this says so until Noise is turned or Tune my mic runs
     property bool noiseNoteSeen: true
     signal hearRequested()
@@ -81,14 +82,40 @@ Card {
         mixer: root.mixer
         onMoved: function(which, db) { if (root.mixer && root.channel) root.mixer.set_level(root.channel.id, which, db) }
     }
-    Text {
+    // (0.16.0-beta.6) Listen: the white ring, what you hear of yourself, as a switch; off is the usual state (the mic card had
+    // no way to it: every other card's buttons show when pointed at, the mic card's did not include it)
+    readonly property bool listening: !!(root.channel && root.channel.mutes && !root.channel.mutes.monitor) && !root.micMuted
+    Row {
         id: streamLine
         anchors.horizontalCenter: parent.horizontalCenter
-        y: dial.y + dial.height / 2 + 94 * root.s + 10
-        textFormat: Text.StyledText
-        text: dial.streamMuted ? "<font color='" + Theme.red + "'>Stream muted</font>"
-             : "<font color='" + Theme.stream + "'>Stream " + Theme.pctNumber(dial.shownStream) + "%</font><font color='" + Theme.dim + "'> · " + Theme.dbText(dial.shownStream) + "</font>"
-        font.family: Theme.monoFamily; font.pixelSize: Theme.px(10.5)
+        y: dial.y + dial.height / 2 + 94 * root.s + 4
+        spacing: 10 * root.s
+        HudButton {
+            id: listenButton
+            anchors.verticalCenter: parent.verticalCenter
+            height: 22; width: 96; fontSize: 10.5
+            text: root.listening ? "Listen · on" : "Listen · off"
+            tone: root.listening ? Theme.you : Theme.dim
+            checkable: true; checked: root.listening
+            // (not while the microphone is muted: it said "off" whatever was set, so a click there turned listening on
+            // unseen, and unmuting the microphone later had you hear yourself)
+            enabled: !root.micMuted
+            opacity: enabled ? 1 : 0.45
+            onClicked: {
+                if (!root.mixer || !root.channel) return
+                var on = !root.listening
+                root.mixer.set_mute(root.channel.id, "monitor", !on)
+                if (on) root.listenTurnedOn()
+            }
+            Accessible.name: root.listening ? "Listening to yourself: on" : "Listening to yourself: off"
+        }
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.StyledText
+            text: dial.streamMuted ? "<font color='" + Theme.red + "'>Stream muted</font>"
+                 : "<font color='" + Theme.stream + "'>Stream " + Theme.pctNumber(dial.shownStream) + "%</font><font color='" + Theme.dim + "'> · " + Theme.dbText(dial.shownStream) + "</font>"
+            font.family: Theme.monoFamily; font.pixelSize: Theme.px(10.5)
+        }
     }
     // In and Out: thin bars, with the gate's threshold marked on In
     Column {
@@ -203,7 +230,7 @@ Card {
         color: Theme.text2
         font.family: Theme.textFamily; font.pixelSize: Theme.px(11)
     }
-    // Mute mic, Tune my mic, Hold to compare, Hear myself
+    // Mute mic, Tune my mic, Hold to compare, Play back 5 s (0.16.0-beta.6: was "Hear myself", which sounded like Listen)
     Grid {
         id: actions
         x: root.pad
@@ -241,10 +268,10 @@ Card {
         }
         HudButton {
             width: actions.twoRows ? actions.w / 4 : actions.w * 0.28; height: 26; fontSize: 11
-            text: root.hearState === "recording" ? "● Talk now…" : root.hearState === "playing" ? "▶ Playing…" : "▶ Hear myself"
+            text: root.hearState === "recording" ? "● Talk now…" : root.hearState === "playing" ? "▶ Playing…" : "▶ Play back 5 s"
             tone: root.hearState === "recording" ? Theme.stream : Theme.text
             onClicked: root.hearRequested()
-            Accessible.name: "Hear myself: record five seconds, then play them back"
+            Accessible.name: "Play back 5 s: record five seconds, then play them back"
         }
     }
 }

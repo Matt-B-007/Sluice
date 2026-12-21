@@ -176,10 +176,10 @@ and Ctrl+Shift+O. From anywhere, even inside a game, give a key to the commands 
 (on KDE: *System Settings › Keyboard › Shortcuts*).
 If the panel cannot stay open on your desktop, the click opens the window instead, so the icon always opens something.
 
-**The tray icon shows what is going on.** It is the Sluice logo (the framed ring, 0.16.0-beta.1) in one colour that follows
-your panel's theme. While you talk its frame and level bar turn green (it follows your microphone after its effects, so a
+**The tray icon shows what is going on.** It is the Sluice logo (the framed ring, 0.16.0-beta.1) in its own colours and with its dark
+edge, the same on a dark panel and a light one (0.16.0-beta.5; before, one colour that followed your panel's theme). While you talk its frame and level bar turn green (it follows your microphone after its effects, so a
 closed gate stays plain); while your microphone is muted they turn red and the level bar becomes a minus; when Sluice is not
-connected it is greyed; a warning or a problem shows as a yellow or red dot in its corner. A right-click offers *Show Sluice*,
+connected it is faded; a warning or a problem shows as a yellow or red dot in its corner. A right-click offers *Show Sluice*,
 *Mute my microphone*, *On Air* and *Quit Sluice*.
 
 **The first time you close the window** (and only if your desktop has a system tray and you have not chosen yet) Sluice asks
@@ -368,7 +368,8 @@ the last apps were moved to their channels (0.16.0-beta.5: the last 30, one line
 soon, and how a Steam game was known: by its own program or the one that started it); OBS, in words; Sluice's devices and links; **the window** (0.16.0-beta.2): its
 size and layout, how many channel cards show without scrolling (and, 0.16.0-beta.5, how far they were shrunk to fit and
 whether the mic card narrowed), whether the silent-microphone warning was said, Voice › Advanced and Solo, the setup check, the new apps
-being asked about or put off this session, the tray icon, Hear my stream, how the last *Hear myself* went, and whether
+being asked about or put off this session, the tray icon, Hear my stream, how the last *Play back 5 s* went, each channel's level as the report was made (0.16.0-beta.6:
+You and Stream in dB, and whether its ring shows clear), and whether
 this is the demo; **the window's problems**, the last 20 errors and warnings its QML wrote (*none* when there were none);
 how the window draws (the graphics system, which graphics card draws and its driver, the screen's scale, the window's size,
 your graphics cards and their drivers); and the end of the log. A part with nothing in it says *none*. Your home folder,
@@ -442,9 +443,15 @@ device now, map its controls to `sluice ctl` commands in a MIDI-to-command progr
 bands tilt against each other from where the style left them; double-click puts it back; it says *Custom* when the bands were
 moved some other way in Advanced), and **Steady** switches the Compressor on or off. Under each, in orange, what it is doing
 right now. **Hold to compare** turns the whole chain off while you hold it, and letting go goes back to what was on before,
-a Solo included. **Hear myself** records five seconds of your microphone after its effects, then plays them on your
-headphones; with the microphone muted it says so instead of playing silence, and if recording or playing fails it says
+a Solo included. **Play back 5 s** (called *Hear myself* before 0.16.0-beta.6, which sounded like listening live) records
+five seconds of your microphone after its effects, then plays them on your headphones; with the microphone muted it says so instead of playing silence, and if recording or playing fails it says
 why (0.16.0-beta.2).
+
+**Listen** (0.16.0-beta.6), under the mic's dial beside its Stream level, is the white outer ring: what you hear of your own
+voice in your headphones, live. It is off unless you turn it on (a new install starts with it off), and stays as you leave
+it. On, the white ring moves with your voice. You hear yourself a little late, as the sound goes through Sluice first; the
+first time, Sluice says so. While the microphone is muted the switch is greyed out. (Before 0.16.0-beta.6 the mic card had
+no button for this: it was the M key on a chosen card.)
 
 The style list says where your voice is: a style or your own preset, or *Natural (changed)* once a value has moved since
 it was chosen. Settings from before 0.16.0-beta.2 never recorded which style was chosen: the first start of beta.2 takes
@@ -582,7 +589,9 @@ Each card has one circle (0.16.0-beta.1; until 0.15 a card had two dials): the *
 level is under the circle in orange, named (*Stream 89%*, 0.16.0-beta.4; it was a bare number), and under that what the
 channel holds, short (*Discord*, *Chrome +2*; pointed at, all of it). Click it to change what plays there. The rings are made of blocks that the sound fills one by one, each fading in and out on
 its own; a white bracket marks where the level is set. The sound rises at once and falls over about 0.6 s, so it never
-jitters. 100% (0 dB) sits at four fifths of the ring, and the top goes to +12 dB.
+jitters. 100% (0 dB) sits at four fifths of the ring, and the top goes to +12 dB. Sound under -50 dB leaves a ring clear,
+and it fades in up to -40 dB (0.16.0-beta.6: from -60 dB a microphone's hiss or a hum lit a tenth of the ring, so it never
+went clear); louder, the rings fill as before.
 
 **Changing a level:** point at a ring and it lights and says which one you will move (linked: both light). Drag up or down:
 a linked channel's two levels move by the same amount, so a difference you set between them is kept (0.16.0-beta.1; until

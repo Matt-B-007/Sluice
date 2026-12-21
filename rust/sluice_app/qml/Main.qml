@@ -50,7 +50,7 @@ ApplicationWindow {
     function mixLive(id) {
         if (mixer.demo) return id === "monitor" ? 0.62 + 0.1 * Math.sin(phase * 2) : 0.55 + 0.1 * Math.sin(phase * 2 + 1)
         var m = levels.__mixes || {}
-        return m[id] !== undefined && m[id] > -60 ? Theme.dbToPos(m[id]) : 0
+        return m[id] !== undefined ? Theme.meterPos(m[id]) : 0
     }
     // outputs, inputs and apps, kept until they really change (0.15.0-beta.20)
     property var sinkList: []
@@ -147,6 +147,7 @@ ApplicationWindow {
 
     // the sound now: the engine's levels, or in the demo some movement
     property var levels: ({})
+    property var levelDbs: ({})   // (0.16.0-beta.6: each channel's level in dB, for the bug report)
     property real phase: 0
     readonly property var demoSound: ({ game: 0.7, chat: 0.45, music: 0.55, browser: 0.3, mic: 0.6, system: 0.1, desktop: 0.35 })
     readonly property bool showingSound: win.visible && win.visibility !== Window.Minimized
@@ -382,7 +383,7 @@ ApplicationWindow {
         onTriggered: {
             var st = JSON.parse(mixer.hear_myself_state() || "{}")
             win.hearState = st.state || "idle"
-            if (st.error) win.say("Hear myself could not finish: " + st.error)
+            if (st.error) win.say("Play back 5 s could not finish: " + st.error)
             if (win.hearState === "idle") stop()
         }
     }
@@ -570,6 +571,12 @@ ApplicationWindow {
         if (win.visible && win.visibility !== Window.Minimized) notice.show(words, "", "", [])
         else if (tray.up) tray.item.tell("Sluice", words)
     }
+    // (0.16.0-beta.6) the first time Listen is turned on: why it sounds a little late
+    function listenTurnedOn() {
+        if ((win.settings.hints_seen || []).indexOf("listen-note") >= 0 || mixer.snapshot !== "") return
+        mixer.edit("mark_seen", JSON.stringify(["listen-note"]))
+        notice.show("You now hear yourself, a little late (the sound goes through Sluice first). Most people turn Listen on only to check how they sound.", "", "", [])
+    }
     // talking while your microphone is muted: said once each time it is muted, after 1.5 s of voice
     property real talkingSince: 0
     property bool toldMuted: false
@@ -717,6 +724,13 @@ ApplicationWindow {
                    + "; put off this session: " + (later.length ? later.join(", ") : "none")
                    + "; answered this session: " + (win.appsAnswered.length ? win.appsAnswered.join(", ") : "none")
                    + "; placed by themselves this session: " + (win.appsPlaced.length ? win.appsPlaced.join(", ") : "none"))
+        // (0.16.0-beta.6) each channel's level as the report was made, as the rings show it: a ring that does not go clear
+        // says which channel and how loud
+        lines.push("levels now (You / Stream, after each channel's level): " + (win.channels.length ? win.channels.map(function(c) {
+            var d = win.levelDbs[c.id] || {}
+            var word = function(v) { return v === undefined ? "?" : v <= -89 ? "silent" : v + " dB" + (v <= Theme.meterFloorDb ? " (ring clear)" : "") }
+            return c.id + " " + word(d.monitor) + " / " + word(d.stream)
+        }).join("; ") : "no channels"))
         // (0.16.0-beta.5) the warning about a microphone that sends nothing at all
         lines.push("silent microphone warning: " + (silentToldAt ? "said " + agoWords(silentToldAt) : "not said this session")
                    + (silentSince ? "; silent now for " + Math.round((Date.now() - silentSince) / 1000) + " s" : ""))
@@ -899,15 +913,17 @@ ApplicationWindow {
             var out = {}
             for (var i = 0; i < win.channels.length; i++) {
                 var c = win.channels[i], pair = l.channels[c.id] || [-90, -90]
-                var lv = {}
+                var lv = {}, dbs = {}
                 var ids = ["monitor", "stream"]
                 for (var j = 0; j < ids.length; j++) {
                     var m = ids[j]
                     var muted = c.mutes && c.mutes[m]
                     var db = muted ? -90 : pair[0] + (c.levels && c.levels[m] !== undefined ? c.levels[m] : 0)
-                    lv[m] = db <= -60 ? 0 : Theme.dbToPos(db)
+                    lv[m] = Theme.meterPos(db)   // (0.16.0-beta.6: the rings' own scale; faint noise is silence)
+                    dbs[m] = muted ? -90 : Math.round(db * 10) / 10
                 }
                 out[c.id] = lv
+                levelDbs[c.id] = dbs
             }
             if (win.micChannel && l.channels[win.micChannel.id]) {
                 out.__in = l.channels[win.micChannel.id][1]

@@ -206,7 +206,7 @@ FocusScope {
             Row {
                 spacing: 10
                 HudButton { height: 44; width: 150; text: "Tune my mic"; sub: "talk for 10 seconds"; checked: true; onClicked: root.tuneRequested() }
-                HudButton { height: 44; width: 150; text: root.hearState === "recording" ? "● Talk now…" : root.hearState === "playing" ? "▶ Playing…" : "▶ Hear myself"; sub: "5 seconds, played back"; onClicked: root.hearRequested() }
+                HudButton { height: 44; width: 150; text: root.hearState === "recording" ? "● Talk now…" : root.hearState === "playing" ? "▶ Playing…" : "▶ Play back 5 s"; sub: "talk, then hear it back"; onClicked: root.hearRequested() }
             }
         }
         // ---------------------------------------------------------------------------------- 3 your apps

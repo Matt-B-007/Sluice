@@ -77,6 +77,7 @@ Item {
         onInputsRequested: if (root.win.micChannel) root.win.dialogs.openInputs(root.win.micChannel)
         onTuneRequested: root.win.tuneMic()
         onHearRequested: root.win.hearMyself()
+        onListenTurnedOn: root.win.listenTurnedOn()
     }
     Flickable {
         id: cards

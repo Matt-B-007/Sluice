@@ -90,6 +90,15 @@ QtObject {
         if (pct <= 100) return normalAt * pct / 100
         return Math.min(1, normalAt + (1 - normalAt) * (pct - 100) / (topPct - 100))
     }
+    // (0.16.0-beta.6) how far a ring lights for a sound: as the dial's own scale above -40 dB, nothing under -50 dB, and
+    // fading in between. The dial's scale lit a tenth of the ring at -59 dB, so a microphone's hiss or a hum kept a sliver
+    // lit and a ring never went clear.
+    readonly property real meterFloorDb: -50
+    function meterPos(db) {
+        if (db <= meterFloorDb) return 0
+        var p = dbToPos(db)
+        return db >= meterFloorDb + 10 ? p : p * (db - meterFloorDb) / 10
+    }
     function posToDb(pos) {
         pos = Math.max(0, Math.min(1, pos))
         if (pos <= normalAt) return pctToDb(100 * pos / normalAt)

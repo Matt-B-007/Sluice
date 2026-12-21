@@ -163,7 +163,7 @@ impl qobject::Mixer {
         HEAR.1.store(false, std::sync::atomic::Ordering::Relaxed);
         HEAR.0.store(1, std::sync::atomic::Ordering::Relaxed);
         let source = format!("sluice_solo_{channel}_mic");
-        crate::note!("sluice: hear myself: {source} for 5 s, then on {sink}");
+        crate::note!("sluice: play back 5 s: {source} for 5 s, then on {sink}");
         std::thread::spawn(move || {
             let result = crate::measure::hear_back(&source, &sink, HEAR_SECONDS, &HEAR.0, &HEAR.1);
             let stopped = HEAR.1.load(std::sync::atomic::Ordering::Relaxed);
@@ -179,7 +179,7 @@ impl qobject::Mixer {
                 *l = last;
             }
             if let Err(e) = result {
-                crate::note!("sluice: hear myself: {e}");
+                crate::note!("sluice: play back 5 s: {e}");
                 if let Ok(mut why) = HEAR_ERROR.lock() {
                     *why = e;
                 }

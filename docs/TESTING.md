@@ -27,7 +27,7 @@ Then start Sluice from your applications menu, or type `sluice`.
 Tick what worked and note what did not. Exact words on the screen help a lot.
 
 1. **First start.** Does the window open? Does it pick your microphone and your headphones?
-2. **Your voice.** Talk: does the mic card's circle move, and its In and Out bars? Try **Tune my mic**, then **Hear myself**:
+2. **Your voice.** Talk: does the mic card's circle move, and its In and Out bars? Try **Tune my mic**, then **Play back 5 s**:
    do you hear your last five seconds back?
 3. **Apps.** Play something in a browser, a game or a music player. Does it appear on the right channel by itself? Does its
    circle change how loud it is?

@@ -41,7 +41,8 @@ An open-source virtual audio mixer for Linux (PipeWire). Put your mic, games, mu
 - **Your voice, on the mic card**: a style (Natural, Broadcast, Game chat, Recording) and three dials, **Noise** (Off, Low,
   High), **Tone** (warmer or brighter) and **Steady** (even out loud and quiet), each saying what it is doing right now.
   **Tune my mic** listens to your room, its echo and your voice and sets them for you, with Undo. **Hold to compare** hears it
-  all off; **Hear myself** plays your last five seconds back. **Advanced** has every value behind the dials (gate, noise
+  all off; **Play back 5 s** plays your last five seconds back. **Listen**, under the dial, lets you hear yourself live
+  (off unless you turn it on). **Advanced** has every value behind the dials (gate, noise
   removal, room echo, a tone curve, soften S sounds, even out, the limit, input level), each part with a switch and Solo.
   The starting values suit an ordinary, noisy, echoing room, not a studio. See *Effects*.
 - **Lower music while I talk** (*System › Sound*, or Music's ⋯ menu): the Music channel goes down 12 dB while your
@@ -64,7 +65,14 @@ A narrow window becomes a strip, one row for each channel, with **System** at th
 
 ![The strip: a row for each channel with a small circle, its two levels, Link and M](docs/strip.png)
 
-## What's new in 0.16.0-beta.5
+## What's new in 0.16.0-beta.6
+- **Listen**, under the mic's dial: hear yourself live, and turn it off again. It is the white ring, which had no button
+  on the mic card. Off unless you turn it on; greyed out while the microphone is muted.
+- **Play back 5 s** is the new name of *Hear myself* (it records five seconds and plays them back; it never listened live).
+- **The rings go clear in silence**: a microphone's hiss or a hum no longer keeps a sliver lit.
+- **The bug report** gives each channel's level as it was made.
+
+### In beta.5
 Fixes from the beta.4 bug report.
 - **The tray icon is Sluice's logo**, in its own colours, green while you talk and red while muted (it was one flat
   colour and did not look like the logo).
@@ -74,20 +82,6 @@ Fixes from the beta.4 bug report.
 - **A game listed twice** on a channel (*cs2* and *Counter-Strike 2*) keeps only the Steam entry.
 - **The bug report** says how far the cards were shrunk, whether the silent-mic warning went off, which apps Sluice
   placed by itself, how each game was recognised (moves grouped), the OBS version in words and the last update.
-
-### In beta.4
-Smaller things that make the mixer easier to read and to live with.
-- **Every card says what it holds and names its Stream level**: *Stream 89%* in orange (it was a bare number) and, under
-  it, the channel's apps (*Discord*, *Chrome +2*).
-- **Seven channels fit at 1280 × 720**: in a full window too short for every card, the cards shrink a little and the mic
-  card narrows, until another column fits.
-- **Steam games go to Game by themselves**, and your desktop's own sounds (KDE's kded6) to System, even if you were asked
-  about them before.
-- **A microphone that sends nothing at all** (unplugged, muted on the device, the wrong input) is mentioned after 10
-  seconds.
-- **Audio health** says *Looks good · run Check my setup* until a check has run, names its crackle strip and keeps its
-  buttons under it; System says *more below* when there is.
-- Tune my mic's **Undo** no longer leaves your voice marked *(changed)*.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 
@@ -210,7 +204,7 @@ The first time, Sluice walks you through four short steps (System › Help › *
    says what, if anything, needs doing. Nothing is changed yet.
 2. **Mic and headphones**: pick them (or leave *Default*), say something to see the level, then press **Tune my mic**: it
    listens to your room (stay quiet), its echo (one clap) and your voice, and sets the noise, tone and level for you
-   (see [Tune my mic](docs/GUIDE.md#tune-my-mic)). **Hear myself** plays your last five seconds back.
+   (see [Tune my mic](docs/GUIDE.md#tune-my-mic)). **Play back 5 s** plays your last five seconds back.
 3. **Your apps**: each app plays on a channel; anything on no channel plays on Desktop, and a new app asks once where it
    belongs. *Set up your apps* checks each one.
 4. **OBS**: Sluice connects by itself. Stream always goes to OBS through **Sluice: Stream**, and OBS's Desktop Audio

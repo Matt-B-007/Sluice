@@ -130,7 +130,7 @@ impl qobject::Mixer {
             .unwrap_or_else(|| "not used since Sluice started".into());
         let mut own = String::from(extra).trim().to_string();
         own.push_str(&format!(
-            "\n{}\nhear myself: {hear}",
+            "\n{}\nplay back 5 s: {hear}",
             if *self.demo() {
                 "THIS IS THE DEMO: the levels, channels and voice above are the demo's, not yours"
             } else {

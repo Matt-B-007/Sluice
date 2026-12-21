@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.16.0-beta.6
+**Hearing yourself, and rings that go clear.**
+
+**The mic card**
+- **Listen**: a switch under the mic's dial, beside its Stream level, for the white outer ring (what you hear of your own
+  voice, live). A new install starts with it off, so you do not hear yourself; the mic card had no button to turn it on,
+  as every other card's buttons do when pointed at: it was the M key on a chosen card. On, the white ring moves with your
+  voice. The first time, a note says that you hear yourself a little late (the sound goes through Sluice first). While the
+  microphone is muted the switch is greyed out: it said "off" whatever was set, so a click there turned listening on
+  unseen, and unmuting the microphone later had you hear yourself.
+- **Play back 5 s** is the new name of *Hear myself*, on the mic card, on first run, in its messages and the log: it records
+  five seconds and plays them back, and never listened live, which its name said.
+
+**The rings**
+- A ring lit from -60 dB on the dial's own scale, a tenth of the ring at -59 dB, so a microphone's hiss, a hum or a game
+  left on in the background kept a sliver lit, and the ring never went clear. The rings have their own scale now: nothing
+  under -50 dB, fading in to -40 dB, and from there as before (what speech and music light is unchanged; the dials, their
+  numbers and the mixes are not touched).
+
+**The bug report**
+- Each channel's level as the report was made, You and Stream in dB after the channel's own level, and whether its ring
+  shows clear: a ring that does not go clear says which channel and how loud.
+- *play back 5 s:* instead of *hear myself:* for the last try.
+
+**The guide**
+- The tray icon was still described as one colour that follows the panel's theme (0.16.0-beta.5 changed it); it says the
+  logo's colours now.
+
+**Tests changed, and why**
+- No test was changed. The robot's silent-ring check still passes: its ring goes from sound to silence, which the new scale
+  leaves clear as before.
+
 ## 0.16.0-beta.5
 **Fixes from the beta.4 bug report.**
 
@@ -239,80 +271,5 @@ every size; with a reading of the new code it found 33 bugs. All are fixed here.
 - `report.rs`: the OBS test expects "not running:" (in words now); the report's window lines come from the window.
 - `mixer/control.rs`: the report a test asks for (SLUICE_TEST_REPORT) says its window lines were not asked for, as its
   QML is not asked.
-
-## 0.16.0-beta.1
-**A new window** (designed from scratch: one dark look, two tabs, a circle for each channel with both mixes on it, and your
-voice on the mic card).
-
-**The window**
-- One dark look. Console, Clean and Glass are gone, with their pictures, the wallpaper and the accent colour; old settings
-  that name them are tidied away when Sluice starts (the validator says so). New fonts: Space Grotesk and IBM Plex Mono, renamed "Sluice Grotesk" and "Sluice Mono"
-  (`tools/rename-fonts.py`) so a copy installed on the computer is never mixed in.
-- Two tabs: **Mixer** and **System**. System has Audio health and every setting in six cards (Sound, App, Backup, Devices,
-  Updates, Help) with a search; Settings and Help (?) are gone as separate windows.
-- Each card's circle has **You** outside (your headphones) and **Stream** inside (OBS), filled by twelve blocks that rise
-  and fall smoothly with the sound. Drag a ring, scroll it (1%, Shift 5%), double-click the number to type a level, or
-  double-click a ring to put it back at 100%. M mutes the selected channel, Shift+M its Stream, Tab moves between cards.
-- **Link** (the chain under each circle) now moves both levels by the same amount, so a difference between You and Stream
-  is kept. Before, a linked channel set both to the same level.
-- **Output** is one card: your headphones outside, the Stream to OBS inside, Mute for each, and *Hear my stream*.
-- Listen and Broadcast are now called **You** and **Stream** everywhere, in the bug report and status too; the device is
-  **Sluice: Stream** (it was Sluice: Broadcast). Its node name is unchanged, so OBS keeps finding it.
-- The window adapts: the full mixer, a compact one, and a strip of rows when it is narrow (down to 300 px wide).
-- A card's **⋯** menu has rename, apps, inputs, Link and remove; **+ Channel** is one sheet with a live preview.
-- A new app on Desktop asks once which channel it belongs on, with Sluice's best guess lit, or *Ask later*.
-- The status bar shows Audio health, the delay and the rate, and a yellow line while a part of the voice is soloed.
-- The demo and a new install had an empty text size, which the settings check removed each start; it is "normal".
-- A new logo (a framed ring, see-through) and a tray icon in one colour that follows the panel: green while you talk, red
-  with a minus when muted, grey when the engine is not there, and a dot for a warning or a problem.
-
-**Your voice**
-- The mic card has a style (Natural, Broadcast, Game chat, Recording, or your own), three dials, **Noise** (Off, Low,
-  High: it sets the room), **Tone** (warmer to brighter: it tilts the style's EQ, and says *Custom* when you moved it
-  yourself) and **Steady** (the compressor), each saying what it is doing right now.
-- **Tune my mic** is on the card, with **Undo** afterwards. **Hold to compare** hears the voice with everything off.
-  **Hear myself** records five seconds of your voice after its settings, then plays them back to you.
-- **Advanced** opens beside the mic card with every value: the gate, noise removal, room echo, a tone curve with three
-  points, cut low rumble, soften S sounds, even out (ratio and where it starts), the limit (always on), the input level and
-  the talking-while-muted warning. Every part has a switch and **Solo** (S); a changed value gets an orange dot; each
-  section has Reset, and *Back to the preset* puts all of it back. *Save as my own* keeps it as a preset.
-- The Effects window and the voice chain at the top went; the rest of what they did is in Advanced.
-
-**First run** is four steps: what Sluice found, your mic and headphones (with Tune my mic and Hear myself), your apps,
-and OBS.
-
-**The bug report** says what the window says: You and Stream, linked or not, each channel's voice in the new words (style,
-noise, tone, steady, and what moved since the style), Sluice: Stream, and the window's own settings (reduce motion, text
-size, first run, the warning, apps asked about). The look, glass and accent lines went.
-
-**Removed:** the three looks and their files (`sluice/data/look`, the frost blur in `app.cpp`, `--look` and `--glass`),
-the Inter, Chakra Petch and JetBrains Mono fonts, the old Blender logo tool and the screenshots of the old window.
-Sluice now finds its data folder by its `fonts` folder (it looked for `look`), and so does `sluice --diagnose --quick`.
-
-**GitHub's checks:** openSUSE's package servers timed out on every repository at once, so the openSUSE job stopped
-before it had even fetched the code. Each distribution's package installs are now tried three times, a minute apart
-(reading the package lists again first). A wrong package name still fails the job, on the third try. openSUSE's main
-server (download.opensuse.org) then stayed out of reach from GitHub for all three tries, so on openSUSE each new try
-uses the other of its two servers: the main one, or its copy on a CDN (cdn.opensuse.org, the same signed repositories).
-The openSUSE job also turns off the non-oss and H.264 codec repositories, which nothing in it uses. No test changed.
-
-**Tests changed, and why**
-- `tools/test-window.sh` draws the new window's views (selected, muted, system, advanced, solo, menu, add, new app,
-  notice, tuned, inputs, apps, rename, on air, the four first-run steps and the dialogs) at the full size, compact and as
-  a strip, instead of every view in three looks. The drag test drags the mic's circle (`dial-mic`).
-- `edit.rs`: the linked-level test now expects both levels to move by the same amount (Link's new meaning).
-- `service/settings.rs`: the old look, glass and accent settings are now removed rather than checked; the talking-while-
-  muted warning is a known on/off setting.
-- `report.rs` and `control.rs`: the mixes are called You and Stream, and the report says whether a channel is linked;
-  the report's "reduce effects" is "reduce motion", the System tab's word for it, in the PipeWire window test too,
-  which also waits for OBS's double-recording message as "records Sluice: Stream" now.
-- `tests/test-command.sh`: the pass-through test used `--look clean`, which is gone; it passes `--debug` instead.
-- The window test on a newer Qt (6.8 and later, the one PySide6 carries) could not take its picture: that Qt will not
-  grab the window's root item. The window grabs its own content there instead (menus are then not in the picture, but
-  every view is still drawn and checked). No test was changed for this; the window was.
-- `tests/test-checks.sh`: the shipped fonts must have a "Sluice …" name; it looked at `.ttf` files only, and the fonts
-  are `.woff` now, so it looks at both.
-- New tests in `presets.rs`: Tone tilts the style's EQ and moving the middle is Custom; Noise follows the room and Steady
-  is the compressor.
 
 Earlier versions: CHANGELOG.md in Sluice's source, https://github.com/Matt-B-007/Sluice/blob/main/CHANGELOG.md

@@ -23,7 +23,7 @@ for file in "${files[@]}"; do
     tests="$(bash -c ". tests/lib.sh; . '$file'; declare -F | awk '{print \$3}' | grep '^test_'")"
     for test in $tests; do
         out="$(mktemp)"
-        # (0.16.0-beta.5) each test with a time limit, nothing to read and no way to a desktop (GitHub has neither), in a
+        # (0.16.0-beta.6) each test with a time limit, nothing to read and no way to a desktop (GitHub has neither), in a
         # session of its own that is ended with everything it started: a test that stalled held up the whole check with no
         # word of which, since a test shows only as a dot
         # shellcheck disable=SC2016  # (the test's script is in single quotes on purpose: $1, $2 and $HOME are its own)
