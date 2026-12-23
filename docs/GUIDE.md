@@ -81,7 +81,9 @@ Game without a question (0.16.0-beta.4); a game you were asked about before keep
 held twice on one channel, by its Steam number and by an older name its sound also gives (*cs2* beside *Counter-Strike 2*),
 keeps only the Steam one, once the game plays; Wine's and Proton's own names (*wine*, *svchost.exe*) are never taken off.
 An app that played on Desktop for only a moment, or while another message showed, is still asked about for five minutes
-after (0.16.0-beta.5: DaVinci Resolve played five times in four seconds and never was).
+after (0.16.0-beta.5: DaVinci Resolve played five times in four seconds and never was). (0.16.0-beta.7) While the window is
+in the tray the question waits until you open it, and Wine's own programs (*svchost.exe* and the like) are never asked
+about: they play for whichever Windows program started them.
 
 
 - **OBS gets all your channels.** A fresh OBS records *Desktop Audio* and *Mic/Aux*. Desktop is Sluice: Desktop, which only
@@ -244,6 +246,14 @@ you only read. Everything works from the keyboard (Tab to move, Enter or Space t
 | **System › settings** (right) | A search box, then six cards: *Sound* (the delay, lowering music while you talk, voice apps, OBS), *Devices* (your microphone, your headphones, where Stream goes, looking again), *App* (starting at log-in, closing the window, text size, reduce motion), *Updates* (check now, one choice for how, the channel, skipping a version, going back), *Backup* (export, import, earlier settings, the folders, start over, uninstall) and *Help* (keyboard shortcuts, setting Sluice up again, what's new, the Discord, about) |
 | **On Air** (top bar, Ctrl+Shift+O) | What is live (and whether OBS records Stream), Hear my stream (Ctrl+H), Mute mic, and OBS's sound sources |
 
+**Lower music while I talk** (*System*, off unless you turn it on) turns the Music channel, and any channel with "music" in
+its name, down by 12 dB while your microphone hears you, and back up 0.8 seconds after the last word. It goes by your voice
+after its effects, louder than -40 dB, so a closed gate lowers nothing. It lowers music in You, in Stream, in *Sluice: Music*
+and in OBS's Desktop Audio (the last two since 0.16.0-beta.7), so your viewers hear it whichever of them OBS records.
+
+**Reset all settings** also forgets which apps were asked about or placed (0.16.0-beta.7), so they are asked about, or go to
+Game and System by themselves, again; they had stayed on Desktop with no question.
+
 Settings save as you change them. Red is used only for what cannot be undone (Reset all, Uninstall).
 
 Keys anywhere in the window: Mute my mic (Ctrl+M), Hear my stream (Ctrl+H), On Air panel (Ctrl+Shift+O), I heard a glitch
@@ -365,11 +375,13 @@ settings (text size, reduce motion, first run, the talking-while-muted warning, 
 them those Sluice placed by itself, with why: a desktop service, a Steam game; 0.16.0-beta.5); the mixes, You and
 Stream, and where they go; every app playing, where Sluice asked it to go and where it really plays; how soon after appearing
 the last apps were moved to their channels (0.16.0-beta.5: the last 30, one line for each app with how many times and how
-soon, and how a Steam game was known: by its own program or the one that started it); OBS, in words; Sluice's devices and links; **the window** (0.16.0-beta.2): its
+soon, and how a Steam game was known: by its own program or the one that started it; 0.16.0-beta.7: for another Windows
+program, the Wine folder it runs in and what started it); OBS, in words; Sluice's devices and links; **the window** (0.16.0-beta.2): its
 size and layout, how many channel cards show without scrolling (and, 0.16.0-beta.5, how far they were shrunk to fit and
 whether the mic card narrowed), whether the silent-microphone warning was said, Voice › Advanced and Solo, the setup check, the new apps
 being asked about or put off this session, the tray icon, Hear my stream, how the last *Play back 5 s* went, each channel's level as the report was made (0.16.0-beta.6:
-You and Stream in dB, and whether its ring shows clear), and whether
+You and Stream in dB, and whether its ring shows clear; and, 0.16.0-beta.7, what comes in from the microphone before its
+effects), and whether
 this is the demo; **the window's problems**, the last 20 errors and warnings its QML wrote (*none* when there were none);
 how the window draws (the graphics system, which graphics card draws and its driver, the screen's scale, the window's size,
 your graphics cards and their drivers); and the end of the log. A part with nothing in it says *none*. Your home folder,

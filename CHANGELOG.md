@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.16.0-beta.7
+**Bug fixes: from the beta.6 bug report (No Asteroids stayed on Desktop) and a search through the code.**
+
+**Apps and games**
+- **A game that opens its sound again is moved again, at once.** Such a game (No Asteroids, Halo, Shred a Billion) closes its
+  sound and opens a new one, and PipeWire gives the new one the same number. Sluice took it for the one it had just moved
+  and left it alone; nothing made it look again, so it played on Desktop for 24 or 39 seconds, or for good. Each stream is
+  now told apart from the one that had its number before. An app that is put back on Desktop itself, in the two seconds
+  Sluice looks after a move, is moved again too (*…instead of…; moving it again* in the log).
+- **Desktop sounds and saving.** Only the first of several marks was written down, so a desktop service (kded6) was never
+  marked as placed. Without a System channel, which a new install does not have, one such sound made Sluice "place" it at
+  every look for five minutes: the settings were saved some thirty times a second, and no app was asked about. All marks
+  are written now, and without a System channel these services are left on Desktop, with nothing written down.
+- **A question about a new app waits until you can see it.** With the window in the tray it was asked there, went after 30
+  seconds and was put off for ten minutes.
+- **Wine's own programs** (svchost.exe, explorer.exe and the like) are not asked about: they play for whichever Windows
+  program started them. A game is also known by its Windows folder (compatdata/<number>) when nothing else gives its number.
+- **Reset all settings** forgets which apps were asked about or placed: it took them off their channels, and those asked
+  about before were never asked about again.
+
+**Sound**
+- **A channel removed and added again under the same name has sound.** At 100% and unmuted it was silent until its dial was
+  moved: only levels that had changed were written, against a list that still held the old channel's.
+- **Lower music while I talk** also lowers the channel's own source for OBS (*Sluice: Music*) and OBS's Desktop Audio. Only
+  You and Stream were lowered.
+
+**The mic card**
+- **The silent-microphone warning** counted anything under -90 dB as no sound, so a very quiet microphone could set it off;
+  it goes by no sound at all now (under -120 dB), as the guide says.
+- *Play back 5 s* was cut off in larger windows: the four buttons go in two rows where the card has the height, and in one
+  row it has more room. *Listen* no longer touches the In meter in a compact window.
+
+**The bug report and the guide**
+- The report gives what comes in from the microphone, before its effects (a "silent" mic can be the gate at work), and for a
+  Windows program that is not a known Steam game, its Wine folder and what started it.
+- The guide explains *Lower music while I talk*.
+
+**Tests changed, and why**
+- New Rust tests: *a_new_stream_with_an_old_number_starts_afresh*, *a_channel_added_again_under_its_old_name_has_its_levels*,
+  *music_is_lowered_everywhere_while_you_talk*, *every_hint_given_is_remembered_and_once* and
+  *reset_forgets_which_apps_were_asked_about*. The Steam test also checks the compatdata folder and the Wine words.
+- The robot checks which new apps are placed, asked about or left alone (four checks), and that -100 dB is not silence.
+- The PipeWire test puts an app back on Desktop just after it was moved, and closes and opens an app's sound five times: it
+  must be on its channel again each time. The first of the two fails without its fix.
+- No existing test was changed.
+
 ## 0.16.0-beta.6
 **Hearing yourself, and rings that go clear.**
 

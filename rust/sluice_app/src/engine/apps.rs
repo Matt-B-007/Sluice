@@ -167,10 +167,41 @@ pub fn recordings(snap: &Value) -> Vec<Recording> {
 /// An app Sluice moved, to be looked at again (Engine::check_moves).
 pub(super) struct MoveCheck {
     index: u32,
+    /// which stream of that number it was (0.16.0-beta.7: "born", pw_control.rs)
+    born: u64,
     target: String,
     name: String,
     at: Instant,
     tries: u8,
+}
+
+/// (0.16.0-beta.7) A game that opens its sound again (No Asteroids, Shred a Billion, Halo) closes one stream and starts
+/// another, and PipeWire gives the new one the same number. Sluice took it for the stream it had just moved, left it alone
+/// for two seconds, and counted its moves towards "keeps being moved back by something else". What was remembered of a
+/// number is dropped here when a new stream has it; `now` is each stream's number and which appearance it is.
+pub(super) fn forget_reused(
+    known: &mut HashMap<u64, u64>,
+    checks: &mut Vec<MoveCheck>,
+    state: &mut Value,
+    now: &[(u64, u64)],
+) {
+    for (index, born) in now {
+        if known.get(index).is_some_and(|b| b != born) {
+            for k in ["history", "sent_to"] {
+                if let Some(m) = state[k].as_object_mut() {
+                    m.remove(&index.to_string());
+                }
+            }
+            if let Some(b) = state["backoff"].as_array_mut() {
+                b.retain(|e| e[0].as_u64() != Some(*index));
+            }
+        }
+    }
+    checks.retain(|c| {
+        !now.iter()
+            .any(|(i, born)| *i == c.index as u64 && *born != c.born)
+    });
+    *known = now.iter().copied().collect();
 }
 
 #[derive(Debug, PartialEq)]
@@ -408,6 +439,7 @@ impl Engine {
                 .to_string()
         };
         let mut streams = Vec::new();
+        let mut born: Vec<(u64, u64)> = Vec::new();
         let mut virtual_sinks = Vec::new();
         for n in snap["nodes"].as_array().into_iter().flatten() {
             let name = text(n, "node.name");
@@ -485,7 +517,16 @@ impl Engine {
             // (0.16.0-beta.5: or the program that started it: a Proton game's sound can come first from Wine's svchost.exe)
             let found = pid.and_then(crate::catalog::steam_id_of_process_tree);
             let steam = found.as_ref().map(|(id, _)| id.clone());
-            let via = found.map(|(_, how)| how).unwrap_or("");
+            // (0.16.0-beta.7: a Windows program that is not known as a Steam game says which Wine folder it runs in and
+            // what started it: a report could not say whose svchost.exe had played on Desktop)
+            let via = match found {
+                Some((_, how)) => how.to_string(),
+                None if key.ends_with(".exe") || key.starts_with("wine") => pid
+                    .and_then(crate::catalog::wine_origin)
+                    .unwrap_or_default(),
+                None => String::new(),
+            };
+            born.push((index, n["born"].as_u64().unwrap_or(0)));
             if let Some(steam) = &steam {
                 aliases.insert(steam.clone());
             }
@@ -557,6 +598,12 @@ impl Engine {
                 "apps": c.apps.iter().map(|a| json!([a, crate::catalog::expand(&self.catalog, a)])).collect::<Vec<_>>()})).collect::<Vec<_>>(),
         }));
         let now = self.epoch.elapsed().as_secs_f64();
+        forget_reused(
+            &mut self.born,
+            &mut self.checks,
+            &mut self.routing_state,
+            &born,
+        );
         let plan = routing::plan(&world, &self.routing_state, &streams, now);
         if std::env::var("SLUICE_DEBUG_ROUTING").is_ok() {
             crate::note!(
@@ -605,14 +652,19 @@ impl Engine {
                 .find(|s| s["index"].as_u64() == Some(index))
                 .and_then(|s| s["age_ms"].as_u64())
                 .filter(|ms| *ms < 60_000);
+            let via = streams
+                .iter()
+                .find(|s| s["index"].as_u64() == Some(index))
+                .and_then(|s| s["steam_via"].as_str())
+                .unwrap_or("")
+                .to_string();
+            let origin = if via.starts_with("Wine") {
+                format!(" ({via})")
+            } else {
+                String::new()
+            };
             if ok {
                 if let (Some(ms), Ok(mut l)) = (age, self.live.lock()) {
-                    let via = streams
-                        .iter()
-                        .find(|s| s["index"].as_u64() == Some(index))
-                        .and_then(|s| s["steam_via"].as_str())
-                        .unwrap_or("")
-                        .to_string();
                     l.app_moves.push((
                         action["name"].as_str().unwrap_or("an app").to_string(),
                         target.to_string(),
@@ -624,7 +676,7 @@ impl Engine {
                 }
             }
             crate::note!(
-                "sluice: {} {} (stream {index}){} from {} to {target}",
+                "sluice: {} {} (stream {index}){} from {} to {target}{origin}",
                 if ok { "moved" } else { "could not move" },
                 action["name"].as_str().unwrap_or("an app"),
                 age.map(|ms| format!(", {ms} ms after it appeared,"))
@@ -640,6 +692,11 @@ impl Engine {
                 self.checks.retain(|c| c.index != index as u32);
                 self.checks.push(MoveCheck {
                     index: index as u32,
+                    born: born
+                        .iter()
+                        .find(|(i, _)| *i == index)
+                        .map(|(_, b)| *b)
+                        .unwrap_or(0),
                     target: target.to_string(),
                     name: action["name"].as_str().unwrap_or("an app").to_string(),
                     at: Instant::now(),
@@ -666,10 +723,16 @@ impl Engine {
     /// sometimes never linked, and stayed silent until the page was reloaded. Two seconds after a move: linked to its
     /// channel, done; linked somewhere else, that is said and left to the usual rules; linked to nothing, the target is set
     /// again, and if it still plays into nothing two seconds later Sluice links it to its channel itself.
-    pub(super) fn check_moves(&mut self) {
+    ///
+    /// (0.16.0-beta.7) Linked somewhere else: said, and true is returned, so the rules run again at once. The rules skip a
+    /// stream for the two seconds it is looked after here, and nothing made them run again afterwards, so one put back on
+    /// Desktop in that time stayed there until something else changed. (The fight rule still leaves alone one moved back
+    /// three times in ten seconds.)
+    pub(super) fn check_moves(&mut self) -> bool {
         if self.checks.is_empty() {
-            return;
+            return false;
         }
+        let mut again = false;
         let snap = self.control.snapshot();
         let mut keep = vec![];
         for mut c in std::mem::take(&mut self.checks) {
@@ -679,13 +742,16 @@ impl Engine {
             }
             match move_state(&snap, c.index, &c.target) {
                 MoveState::Gone | MoveState::Connected => {}
-                MoveState::Elsewhere(nodes) => crate::note!(
-                    "sluice: {} (stream {}) plays into {} instead of {}",
-                    c.name,
-                    c.index,
-                    nodes.join(", "),
-                    c.target
-                ),
+                MoveState::Elsewhere(nodes) => {
+                    crate::note!(
+                        "sluice: {} (stream {}) plays into {} instead of {}; moving it again",
+                        c.name,
+                        c.index,
+                        nodes.join(", "),
+                        c.target
+                    );
+                    again = true;
+                }
                 MoveState::Silent { outs, ins } if c.tries == 0 => {
                     let _ = (outs, ins);
                     crate::note!(
@@ -731,6 +797,7 @@ impl Engine {
             }
         }
         self.checks = keep;
+        again
     }
 
     pub(super) fn autoroute(&mut self, settings: &Settings) {
@@ -1001,5 +1068,39 @@ mod move_check_tests {
         assert!(super::generic_stream_name("Chromium"));
         assert!(!super::generic_stream_name("Spotify"));
         assert!(!super::generic_stream_name("Firefox"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// (0.16.0-beta.7) a game that opens its sound again gets the same number: the new stream is moved at once, and its
+    /// moves are not counted with the old one's
+    #[test]
+    fn a_new_stream_with_an_old_number_starts_afresh() {
+        let check = |index, born| MoveCheck {
+            index,
+            born,
+            target: "sluice_ch_game".into(),
+            name: "game".into(),
+            at: Instant::now(),
+            tries: 0,
+        };
+        let mut known: HashMap<u64, u64> = [(439, 10), (50, 11)].into();
+        let mut checks = vec![check(439, 10), check(50, 11)];
+        let mut state = json!({"history": {"439": [1.0, 2.0], "50": [3.0]}, "sent_to": {"439": "a", "50": "b"},
+            "backoff": [[439, "x", "y", 9.0], [50, "x", "y", 9.0]], "recent": []});
+        let now = [(439, 20), (50, 11)];
+        forget_reused(&mut known, &mut checks, &mut state, &now);
+        assert_eq!(checks.iter().map(|c| c.index).collect::<Vec<_>>(), [50]);
+        assert_eq!(state["history"], json!({"50": [3.0]}));
+        assert_eq!(state["sent_to"], json!({"50": "b"}));
+        assert_eq!(state["backoff"], json!([[50, "x", "y", 9.0]]));
+        // closed while nobody looked, then a new one: the old move's check goes too
+        let mut known = HashMap::new();
+        let mut checks = vec![check(439, 10)];
+        forget_reused(&mut known, &mut checks, &mut state, &[(439, 30)]);
+        assert!(checks.is_empty());
     }
 }

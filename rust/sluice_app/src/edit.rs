@@ -522,6 +522,32 @@ pub fn set_mix_mute(data: &mut Value, mix_id: &str, muted: bool) -> bool {
     }
 }
 
+/// Remembers each hint given (0.16.0-beta.7); whether any was new.
+pub fn mark_all_seen(data: &mut Value, keys: &[Value]) -> bool {
+    let before = data["hints_seen"].as_array().map_or(0, Vec::len);
+    for k in keys.iter().filter_map(Value::as_str) {
+        mark_seen(data, k);
+    }
+    data["hints_seen"].as_array().map_or(0, Vec::len) != before
+}
+
+/// What Reset keeps of hints_seen (0.16.0-beta.7): the hints themselves, not which apps were asked about or placed. Reset
+/// takes every app off its channel, and one marked as asked about was never asked about again, so it stayed on Desktop;
+/// and not that noise removal was chosen, since a reset turns it off again.
+pub fn hints_after_reset(hints: &Value) -> Value {
+    let apps = ["desktop-app:", "desktop-service:", "placed-app:"];
+    hints
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|h| {
+            let h = h.as_str().unwrap_or("");
+            h != "noise-chosen" && !apps.iter().any(|a| h.starts_with(a))
+        })
+        .cloned()
+        .collect()
+}
+
 /// Remembers that a hint or the tour was seen (model.hints_seen).
 pub fn mark_seen(data: &mut Value, key: &str) {
     if data.get("hints_seen").and_then(Value::as_array).is_none() {
@@ -537,6 +563,35 @@ pub fn mark_seen(data: &mut Value, key: &str) {
 #[cfg(test)]
 mod obs_channel_tests {
     use super::*;
+
+    /// (0.16.0-beta.7) only the first of several was kept; and one already there is no change, so nothing is saved
+    #[test]
+    fn every_hint_given_is_remembered_and_once() {
+        let mut data = json!({});
+        let two = [json!("placed-app:kded6"), json!("desktop-service:kded6")];
+        assert!(mark_all_seen(&mut data, &two));
+        assert_eq!(data["hints_seen"], json!(two));
+        assert!(!mark_all_seen(&mut data, &two));
+        assert_eq!(data["hints_seen"], json!(two));
+    }
+
+    /// (0.16.0-beta.7) after Reset, apps are asked about and placed again; first run and the other hints stay seen
+    #[test]
+    fn reset_forgets_which_apps_were_asked_about() {
+        let hints = json!([
+            "firstrun",
+            "desktop-app:vlc",
+            "noise-chosen",
+            "placed-app:steam:730",
+            "desktop-service:kded6",
+            "listen-note"
+        ]);
+        assert_eq!(
+            hints_after_reset(&hints),
+            json!(["firstrun", "listen-note"])
+        );
+        assert_eq!(hints_after_reset(&Value::Null), json!([]));
+    }
 
     #[test]
     fn obs_gets_a_channel_muted_in_broadcast_once() {

@@ -286,6 +286,8 @@ extern "C" void sluice_test_drag(void *app, const char *name)
 #include <set>
 #include <QKeyEvent>
 #include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlExpression>
 #include <QQmlEngine>
 #include <QWheelEvent>
 #include <QVariant>
@@ -659,6 +661,43 @@ static void silent_ring()
         return 0;
     });
 }
+// (0.16.0-beta.7) which new apps Sluice places by itself, asks about or leaves alone, with the window's own functions (the
+// demo's settings, which are never saved)
+static QString ask_window(const char *code)
+{
+    QQmlExpression e(qmlContext(win), win, QString::fromUtf8(code));
+    const QVariant v = e.evaluate();
+    return e.hasError() ? "error: " + e.error().toString() : v.toString();
+}
+static void new_apps()
+{
+    steps.push_back([]() -> int {
+        const auto is = [](const char *name, const char *code, const char *want) {
+            const QString got = ask_window(code);
+            check(name, got == want, got);
+        };
+        is("a-desktop-service-without-a-system-channel-is-left-alone",
+           "(function() { notice.visible = false; var n = appsPlaced.length, seen = (settings.hints_seen || []).length;"
+           " win.channels.forEach(function(c) { if (c.label.toLowerCase() === 'system') edit('remove_channel', [c.id]) });"
+           " for (var i = 0; i < 3; i++) askAboutDesktop([['kwin_x11', 'KWin']]);"
+           " return (appsPlaced.length - n) + ' ' + ((settings.hints_seen || []).length - seen) + ' ' + notice.visible })()",
+           "0 0 false");
+        is("a-desktop-service-goes-to-system-once",
+           "(function() { var n = appsPlaced.length; edit('add_channel', ['System']);"
+           " for (var i = 0; i < 3; i++) { askAboutDesktop([['kwin_x11', 'KWin']]); edit('assign_app', ['kwin_x11', '']) }"
+           " var seen = settings.hints_seen; win.channels.forEach(function(c) { if (c.label === 'System') edit('remove_channel', [c.id]) });"
+           " return (appsPlaced.length - n) + ' ' + (seen.indexOf('placed-app:kwin_x11') >= 0) + ' ' + (seen.indexOf('desktop-service:kwin_x11') >= 0) })()",
+           "1 true true");
+        is("a-wine-helper-is-not-asked-about",
+           "(function() { askAboutDesktop([['svchost.exe', 'svchost.exe']]); return String(notice.visible) })()", "false");
+        is("a-new-app-is-asked-about-only-where-you-can-see-it",
+           "(function() { win.visible = false; askAboutDesktop([['robotapp', 'Robot App']]); var hidden = notice.visible;"
+           " win.visible = true; askAboutDesktop([['robotapp', 'Robot App']]); var shown = notice.visible; notice.visible = false;"
+           " return hidden + ' ' + shown })()", "false true");
+        is("a-very-quiet-microphone-is-not-a-silent-one", "noSound(-100) + ' ' + noSound(-90)", "false true");
+        return pace(300);
+    });
+}
 void start();
 }  // namespace robot
 
@@ -686,7 +725,7 @@ void robot::start()
         if (todo.contains("buttons")) robot::press_everything();
         if (todo.contains("typing")) robot::type_everywhere();
         if (todo.contains("sliders")) robot::slide_everything();
-        if (todo.contains("circles")) { robot::silent_ring(); robot::circles(); }
+        if (todo.contains("circles")) { robot::silent_ring(); robot::new_apps(); robot::circles(); }
         if (todo.contains("keys")) robot::keys();
         robot::run();
     }

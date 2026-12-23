@@ -437,15 +437,17 @@ ApplicationWindow {
         // (0.16.0-beta.3) the desktop's own services (KDE's kded6 plays its notification sounds) are not asked about: they
         // go to a channel called System, if there is one, once, and otherwise stay on Desktop. (0.16.0-beta.4: also one
         // asked about before, while it is still on Desktop: kded6 was asked about in 0.16.0-beta.1 and stayed there. One
-        // you put on a channel stays where you put it.)
-        var service = apps.find(function(a) {
+        // you put on a channel stays where you put it. 0.16.0-beta.7: with no System channel nothing is done or written
+        // down, so they go there if you make one later.)
+        var sys = win.channels.find(function(c) { return c.id === "system" || (c.label || "").toLowerCase() === "system" })
+        var service = sys && apps.find(function(a) {
             var k = (a[0] || "").toLowerCase()
-            return k && win.desktopService(k) && seen.indexOf("desktop-service:" + k) < 0 && !win.onAChannel(a[0], a[1])
+            return k && win.desktopService(k) && seen.indexOf("desktop-service:" + k) < 0 && seen.indexOf("placed-app:" + k) < 0
+                && !win.onAChannel(a[0], a[1])
         })
         if (service) {
-            var sys = win.channels.find(function(c) { return c.id === "system" || (c.label || "").toLowerCase() === "system" })
-            if (sys) win.edit("assign_app", [service[0], sys.id])
-            win.placed(service[0], sys ? sys.id : "", "a desktop service", "desktop-service:")
+            win.edit("assign_app", [service[0], sys.id])
+            win.placed(service[0], sys.id, "a desktop service", "desktop-service:")
             return
         }
         // (0.16.0-beta.4) a Steam game (Proton's too) goes to the Game channel without asking, if there is one: games were
@@ -461,9 +463,12 @@ ApplicationWindow {
             win.placed(game[0], gameChannel.id, "a Steam game", "")
             return
         }
+        // (0.16.0-beta.7) a question waits until you can see it: with the window in the tray it was asked there, went after
+        // 30 seconds and was put off for ten minutes
+        if (!looking()) return
         var fresh = apps.find(function(a) {
             var k = (a[0] || "").toLowerCase()
-            return k && !win.sluiceOrVoiceApp(k) && seen.indexOf("desktop-app:" + k) < 0 && !win.onAChannel(a[0], a[1])
+            return k && !win.sluiceOrVoiceApp(k) && !win.desktopService(k) && !win.wineHelper(k) && seen.indexOf("desktop-app:" + k) < 0 && !win.onAChannel(a[0], a[1])
                 && !(win.askLater[k] && now < win.askLater[k])
         })
         if (!fresh) return
@@ -483,10 +488,16 @@ ApplicationWindow {
     }
     // (0.16.0-beta.5) apps that played on Desktop in the last five minutes, so one that played only for a moment, or while
     // another message showed, is still asked about: DaVinci Resolve played five times in four seconds and never was
+    // (0.16.0-beta.7: the five minutes start when you can see the window)
     property var recentApps: ({})
+    // (a function: as a property it still said true just after the window was hidden)
+    function looking() { return win.visible && win.visibility !== Window.Minimized }
     function rememberApps(apps) {
         var now = Date.now(), kept = {}
-        Object.keys(recentApps).forEach(function(k) { if (recentApps[k].until > now) kept[k] = recentApps[k] })
+        Object.keys(recentApps).forEach(function(k) {
+            if (!looking()) recentApps[k].until = now + 5 * 60 * 1000
+            if (recentApps[k].until > now) kept[k] = recentApps[k]
+        })
         apps.forEach(function(a) { if (a[0]) kept[a[0]] = { app: a, until: now + 5 * 60 * 1000 } })
         recentApps = kept
         return Object.keys(kept).map(function(k) { return kept[k].app })
@@ -520,6 +531,11 @@ ApplicationWindow {
     }
     // a Steam game, by the name Sluice gives it ("steam:1091500") or Proton's ("steam_app_1091500")
     function steamGame(k) { return /^steam:\d+$/.test(k) || /^steam_app_\d+$/.test(k) }
+    // (0.16.0-beta.7) Wine's own programs, which play for whichever Windows program started them: not asked about (a game's
+    // first sound came from svchost.exe, and a channel chosen for that would take every game's)
+    function wineHelper(k) {
+        return /^(svchost|services|explorer|winedevice|rundll32|plugplay|rpcss|conhost|wineboot|start|tabtip|cmd)\.exe$/.test(k) || k === "wineserver"
+    }
     // the desktop's own services, by the name they play under (whole name, or the start of it for the families)
     function desktopService(k) {
         var exact = ["kded6", "kded5", "plasmashell", "kwin_wayland", "kwin_x11", "ksmserver", "kaccess", "kdeconnectd",
@@ -554,6 +570,9 @@ ApplicationWindow {
         var t = now < talkingUntil
         if (t !== talkingNow) talkingNow = t
     }
+    // (0.16.0-beta.7) the engine says exactly -90 for no sound at all (under -120 dB). A very quiet microphone gives a lower
+    // number than that (-100), and counted as silent.
+    function noSound(db) { return db === -90 }
     // (0.16.0-beta.4) a microphone that sends nothing at all (below -120 dB: a real one hisses at least a little) for 10
     // seconds while Sluice has it on: unplugged, muted on the device itself, or the wrong input. Said once, and again only
     // after sound came back.
@@ -562,7 +581,7 @@ ApplicationWindow {
     property real silentToldAt: 0   // (for the bug report)
     function watchSilentMic(inDb) {
         if (win.micMuted || inDb === undefined || mixer.demo || mixer.snapshot !== "") { silentSince = 0; return }
-        if (inDb > -89.5) { silentSince = 0; toldSilent = false; return }
+        if (!noSound(inDb)) { silentSince = 0; toldSilent = false; return }
         if (!silentSince) { silentSince = Date.now(); return }
         if (toldSilent || Date.now() - silentSince < 10000) return
         toldSilent = true
@@ -731,6 +750,9 @@ ApplicationWindow {
             var word = function(v) { return v === undefined ? "?" : v <= -89 ? "silent" : v + " dB" + (v <= Theme.meterFloorDb ? " (ring clear)" : "") }
             return c.id + " " + word(d.monitor) + " / " + word(d.stream)
         }).join("; ") : "no channels"))
+        // (0.16.0-beta.7) what comes in from the microphone, before its effects: "mic silent" above can be the gate at work
+        var into = win.levels.__in
+        lines.push("microphone input now, before its effects: " + (into === undefined ? "?" : noSound(into) ? "no sound at all" : Math.round(into) + " dB"))
         // (0.16.0-beta.5) the warning about a microphone that sends nothing at all
         lines.push("silent microphone warning: " + (silentToldAt ? "said " + agoWords(silentToldAt) : "not said this session")
                    + (silentSince ? "; silent now for " + Math.round((Date.now() - silentSince) / 1000) + " s" : ""))

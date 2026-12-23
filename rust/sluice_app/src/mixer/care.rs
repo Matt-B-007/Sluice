@@ -256,7 +256,11 @@ impl qobject::Mixer {
         let mut fresh = fresh;
         for k in keep {
             if let Some(v) = self.as_ref().rust().data.get(k).cloned() {
-                fresh[k] = v;
+                fresh[k] = if k == "hints_seen" {
+                    crate::edit::hints_after_reset(&v)
+                } else {
+                    v
+                };
             }
         }
         self.as_mut().rust_mut().data = fresh;

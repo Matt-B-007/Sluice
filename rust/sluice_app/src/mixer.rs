@@ -941,10 +941,10 @@ impl qobject::Mixer {
                 }
                 "set_mix_device" => edit::set_mix_device(data, &s(0), &s(1)),
                 "set_master" => edit::set_master(data, &s(0), f(1)),
-                "mark_seen" => {
-                    edit::mark_seen(data, &s(0));
-                    true
-                }
+                // (0.16.0-beta.7: each one given; only the first was kept, so a desktop service was never written down as
+                // placed, and without a System channel it was "placed" again at every look: the settings were saved some
+                // thirty times a second and no app was asked about)
+                "mark_seen" => edit::mark_all_seen(data, &args),
                 "set_notified_version" => {
                     data["notified_version"] = Value::from(s(0));
                     true

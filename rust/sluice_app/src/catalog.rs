@@ -319,8 +319,21 @@ fn steam_id_of_environment(data: &[u8]) -> Option<String> {
     let mut game = None;
     let mut app = None;
     let mut compat = None;
+    let mut folder = None;
     for item in data.split(|b| *b == 0) {
         let item = String::from_utf8_lossy(item);
+        // (0.16.0-beta.7) the folder Proton keeps the game's Windows in is named after its id
+        for var in ["STEAM_COMPAT_DATA_PATH=", "WINEPREFIX="] {
+            if let Some((_, rest)) = item
+                .strip_prefix(var)
+                .and_then(|v| v.split_once("/compatdata/"))
+            {
+                let id = rest.split('/').next().unwrap_or("");
+                if !id.is_empty() && id != "0" && id.chars().all(|c| c.is_ascii_digit()) {
+                    folder = Some(id.to_string());
+                }
+            }
+        }
         for (var, slot) in [
             ("SteamGameId=", &mut game),
             ("SteamAppId=", &mut app),
@@ -335,6 +348,7 @@ fn steam_id_of_environment(data: &[u8]) -> Option<String> {
     }
     game.or(app)
         .or(compat)
+        .or(folder)
         .map(|id| format!("{STEAM_PREFIX}{id}"))
 }
 
@@ -357,6 +371,40 @@ pub fn steam_id_of_process_tree(pid: u32) -> Option<(String, &'static str)> {
         }
     }
     None
+}
+
+/// (0.16.0-beta.7) For a Windows program that is not known as a Steam game: the end of the Wine folder it runs in and the
+/// program that started it, for the log and the bug report.
+pub fn wine_origin(pid: u32) -> Option<String> {
+    let data = std::fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
+    let parent = parent_of(pid)
+        .and_then(|p| std::fs::read_to_string(format!("/proc/{p}/comm")).ok())
+        .unwrap_or_default();
+    wine_words(&data, parent.trim())
+}
+
+fn wine_words(environment: &[u8], parent: &str) -> Option<String> {
+    let prefix = environment.split(|b| *b == 0).find_map(|item| {
+        String::from_utf8_lossy(item)
+            .strip_prefix("WINEPREFIX=")
+            .map(str::to_string)
+    });
+    let folder = match prefix {
+        // (its last name only: the whole path would say who you are)
+        Some(p) => p
+            .trim_end_matches('/')
+            .trim_end_matches("/pfx")
+            .rsplit('/')
+            .next()
+            .filter(|n| !n.is_empty())
+            .map(|n| format!("Wine folder {n}")),
+        None => Some("Wine's usual folder".to_string()),
+    }?;
+    Some(if parent.is_empty() {
+        folder
+    } else {
+        format!("{folder}, started by {parent}")
+    })
 }
 
 /// The program that started this one (/proc/PID/stat's fourth field, after the name in brackets, which can hold spaces).
@@ -395,6 +443,25 @@ mod tests {
             Some("steam:730".to_string())
         );
         assert_eq!(super::steam_id_of_environment(b"SteamAppId=0\0"), None);
+        // (0.16.0-beta.7) the game's own Windows folder says its id when nothing else does
+        assert_eq!(
+            super::steam_id_of_environment(
+                b"WINEPREFIX=/home/x/Steam/steamapps/compatdata/5527800/pfx/\0"
+            ),
+            Some("steam:5527800".to_string())
+        );
+        assert_eq!(
+            super::steam_id_of_environment(b"WINEPREFIX=/home/x/compatdata/0/pfx\0"),
+            None
+        );
+        assert_eq!(
+            super::wine_words(b"WINEPREFIX=/home/x/Games/moon/pfx\0", "lutris"),
+            Some("Wine folder moon, started by lutris".to_string())
+        );
+        assert_eq!(
+            super::wine_words(b"HOME=/home/x\0", ""),
+            Some("Wine's usual folder".to_string())
+        );
         assert_eq!(
             super::parent_in_stat("4242 (svchost.exe) S 4100 4242 4100 0"),
             Some(4100)

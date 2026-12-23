@@ -65,23 +65,22 @@ A narrow window becomes a strip, one row for each channel, with **System** at th
 
 ![The strip: a row for each channel with a small circle, its two levels, Link and M](docs/strip.png)
 
-## What's new in 0.16.0-beta.6
+## What's new in 0.16.0-beta.7
+Bug fixes, most of them from a search through the code.
+- **A game that closes its sound and opens it again stays on Game**: No Asteroids, Halo and Shred a Billion went back to
+  Desktop.
+- **A channel removed and added again has sound**: it could stay silent until its dial was moved.
+- **Desktop sounds no longer make Sluice save its settings over and over** when there is no System channel.
+- **Lower music while I talk** also lowers what OBS records of Music on its own.
+- **Reset all settings** asks about your apps again; a question about a new app waits until you open the window.
+- The silent-microphone warning no longer counts a very quiet microphone, and *Play back 5 s* is no longer cut off.
+
+### In beta.6
 - **Listen**, under the mic's dial: hear yourself live, and turn it off again. It is the white ring, which had no button
   on the mic card. Off unless you turn it on; greyed out while the microphone is muted.
 - **Play back 5 s** is the new name of *Hear myself* (it records five seconds and plays them back; it never listened live).
 - **The rings go clear in silence**: a microphone's hiss or a hum no longer keeps a sliver lit.
 - **The bug report** gives each channel's level as it was made.
-
-### In beta.5
-Fixes from the beta.4 bug report.
-- **The tray icon is Sluice's logo**, in its own colours, green while you talk and red while muted (it was one flat
-  colour and did not look like the logo).
-- **A Proton game goes straight to Game**: its first sound can come from one of Wine's own programs, and it played on
-  Desktop for up to five seconds.
-- **An app that played for only a moment is still asked about** (for five minutes after).
-- **A game listed twice** on a channel (*cs2* and *Counter-Strike 2*) keeps only the Steam entry.
-- **The bug report** says how far the cards were shrunk, whether the silent-mic warning went off, which apps Sluice
-  placed by itself, how each game was recognised (moves grouped), the OBS version in words and the last update.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 

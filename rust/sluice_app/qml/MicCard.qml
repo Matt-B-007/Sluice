@@ -20,6 +20,7 @@ Card {
     property bool advancedOpen: false
     property int voiceTick: 0                // bumped when the settings change, to read the dials again
     property bool compact: false
+    readonly property bool tight: height < 430   // (0.16.0-beta.7: the smallest windows: a slimmer Listen button)
     signal advancedRequested()
     signal inputsRequested()
     signal tuneRequested()
@@ -93,7 +94,7 @@ Card {
         HudButton {
             id: listenButton
             anchors.verticalCenter: parent.verticalCenter
-            height: 22; width: 96; fontSize: 10.5
+            height: root.tight ? 17 : 22; width: 96; fontSize: root.tight ? 9.5 : 10.5
             text: root.listening ? "Listen · on" : "Listen · off"
             tone: root.listening ? Theme.you : Theme.dim
             checkable: true; checked: root.listening
@@ -120,7 +121,8 @@ Card {
     // In and Out: thin bars, with the gate's threshold marked on In
     Column {
         id: meters
-        x: root.pad; y: streamLine.y + 32 * root.s
+        // (0.16.0-beta.7: clear of the Listen button, which In touched in a compact window)
+        x: root.pad; y: streamLine.y + Math.max(listenButton.height + (root.tight ? 1 : 8), 32 * root.s)
         width: root.width - 2 * root.pad
         spacing: 10 * root.s
         Repeater {
@@ -237,11 +239,12 @@ Card {
         y: root.height - root.pad - height
         spacing: 6
         // (0.16.0-beta.4: two rows also in a narrowed card, where four were cut off: "Tune my …")
-        readonly property bool twoRows: root.compact || root.width < 370
+        // (0.16.0-beta.7: and in a card with the height for it: "Play back 5…")
+        readonly property bool twoRows: root.compact || root.width < 370 || root.height >= 560
         columns: actions.twoRows ? 2 : 4
         readonly property real w: actions.twoRows ? 2 * (root.width - 2 * root.pad - 6) : root.width - 2 * root.pad - 18
         HudButton {
-            width: actions.twoRows ? actions.w / 4 : actions.w * 0.16; height: 26; fontSize: 11
+            width: actions.twoRows ? actions.w / 4 : actions.w * 0.15; height: 26; fontSize: 11
             text: root.micMuted ? "Muted" : "Mute"; tone: root.micMuted ? Theme.red : Theme.text; checked: root.micMuted
             onClicked: if (root.mixer) root.mixer.set_mic_muted(!root.micMuted)
             Accessible.name: root.micMuted ? "Unmute the microphone" : "Mute the microphone"
@@ -252,7 +255,7 @@ Card {
             onClicked: root.tuneRequested()
         }
         HudButton {
-            width: actions.twoRows ? actions.w / 4 : actions.w * 0.32; height: 26; fontSize: 11
+            width: actions.twoRows ? actions.w / 4 : actions.w * 0.31; height: 26; fontSize: 11
             text: compareMouse.pressed ? "Hearing it off…" : "Hold to compare"
             MouseArea {
                 id: compareMouse
@@ -267,7 +270,7 @@ Card {
             Accessible.name: "Hold to hear your microphone without the voice settings"
         }
         HudButton {
-            width: actions.twoRows ? actions.w / 4 : actions.w * 0.28; height: 26; fontSize: 11
+            width: actions.twoRows ? actions.w / 4 : actions.w * 0.30; height: 26; fontSize: 11
             text: root.hearState === "recording" ? "● Talk now…" : root.hearState === "playing" ? "▶ Playing…" : "▶ Play back 5 s"
             tone: root.hearState === "recording" ? Theme.stream : Theme.text
             onClicked: root.hearRequested()

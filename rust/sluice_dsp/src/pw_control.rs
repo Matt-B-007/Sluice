@@ -32,6 +32,9 @@ struct NodeEntry {
     props: BTreeMap<String, String>,
     /// when PipeWire announced it (0.15.0-beta.27: how soon after an app starts playing Sluice moves it, for the log)
     seen: Option<std::time::Instant>,
+    /// which appearance this is (0.16.0-beta.7): PipeWire gives a new stream the number of one just closed, and only this
+    /// tells the two apart
+    born: u64,
 }
 
 #[derive(Default, Clone)]
@@ -191,11 +194,13 @@ fn run_loop(
                 match global.type_ {
                     ObjectType::Node => {
                         if let Ok(mut g) = graph_add.lock() {
+                            let born = g.generation + 1;
                             g.nodes.insert(
                                 global.id,
                                 NodeEntry {
                                     props: props.clone(),
                                     seen: Some(std::time::Instant::now()),
+                                    born,
                                 },
                             );
                             g.changed();
@@ -560,6 +565,7 @@ impl ControlCore {
                     .map(|(k, v)| (k.clone(), Value::from(v.as_str())))
                     .collect();
                 d.insert("id".into(), Value::from(*id));
+                d.insert("born".into(), Value::from(node.born));
                 if let Some(seen) = node.seen {
                     d.insert(
                         "seen_ms_ago".into(),

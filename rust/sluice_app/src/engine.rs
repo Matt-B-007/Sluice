@@ -267,6 +267,60 @@ fn run(mut settings: Settings, rx: Receiver<Cmd>, live: Arc<Mutex<Live>>) {
     }
 }
 
+/// The faders and mutes, into the graph. (0.16.0-beta.7: every level each time. Only those that had changed were written,
+/// from a list of what had been written before, and a channel removed and added again under the same name found its old
+/// levels in that list: nothing was written to the new one, and it was silent until its dial was moved.)
+fn set_gains(g: &mut GraphCore, settings: &Settings, ducked: bool) {
+    let stream = settings.mix(STREAM);
+    for c in &settings.channels {
+        let mic_silenced = settings.mic_muted && !c.devices.is_empty();
+        // (Lower music while I talk: 0.15.0-beta.29; the graph ramps each change over a block, so it is smooth.
+        // 0.16.0-beta.7: in the channel's own device for OBS and in OBS's Desktop Audio too, not only in You and Stream)
+        let duck = if ducked && settings.ducks(c) {
+            db_to_linear(DUCK_DB)
+        } else {
+            1.0
+        };
+        let Some(ch) = g.channel_mut(&c.id) else {
+            continue;
+        };
+        ch.solo_gain = c.separate.then(|| {
+            if mic_silenced {
+                0.0
+            } else {
+                settings.own_device_gain(c) * duck
+            }
+        });
+        for m in &settings.mixes {
+            let gain = if mic_silenced {
+                0.0
+            } else {
+                c.route_gain(m) * duck
+            };
+            ch.gains.insert(m.id.clone(), gain);
+        }
+        // the feed for OBS's Desktop Audio: Stream without the microphones
+        let feed = match stream {
+            Some(s) if c.devices.is_empty() => c.route_gain(s) * duck,
+            _ => 0.0,
+        };
+        ch.gains.insert(FEED.into(), feed);
+    }
+    for m in &settings.mixes {
+        if let Some(mix) = g.mix_mut(&m.id) {
+            mix.gain = m.master_gain();
+            mix.limiter_on = m.limiter;
+        }
+    }
+    if let Some(feed) = g.mix_mut(FEED) {
+        let (gain, limiter) = stream
+            .map(|s| (s.master_gain(), s.limiter))
+            .unwrap_or((0.0, false));
+        feed.gain = gain;
+        feed.limiter_on = limiter;
+    }
+}
+
 // ----------------------------------------------------------------------------------------------------------- engine
 struct Engine {
     control: ControlCore,
@@ -276,8 +330,6 @@ struct Engine {
     live: Arc<Mutex<Live>>,
     made: BTreeMap<String, Vec<(String, String)>>,
     applied: Option<Settings>,
-    gains: HashMap<(String, String), f64>,
-    mix_gains: HashMap<String, (f64, bool)>,
     links: BTreeSet<(u32, u32)>,
     generation: u64,
     looked: Instant,
@@ -288,6 +340,8 @@ struct Engine {
     routing_state: Value,
     /// apps just moved, to see that they really play into their channel (0.15.0-beta.21)
     checks: Vec<MoveCheck>,
+    /// each app stream's number and which appearance it is (0.16.0-beta.7: forget_reused)
+    born: HashMap<u64, u64>,
     /// the programs and games installed (catalog.rs), so a channel's app is known by all its names (0.15.0-beta.21)
     catalog: Vec<crate::catalog::Entry>,
     epoch: Instant,
@@ -338,8 +392,6 @@ impl Engine {
             live,
             made: BTreeMap::new(),
             applied: None,
-            gains: HashMap::new(),
-            mix_gains: HashMap::new(),
             links: BTreeSet::new(),
             generation: 0,
             looked: Instant::now(),
@@ -351,6 +403,7 @@ impl Engine {
             voice_heard: None,
             routing_state: json!({"history": {}, "sent_to": {}, "backoff": [], "recent": []}),
             checks: Vec::new(),
+            born: HashMap::new(),
             catalog: crate::catalog::scan(
                 &crate::catalog::desktop_dirs(),
                 &crate::catalog::steam_roots(),
@@ -492,63 +545,10 @@ impl Engine {
         self.push_gains(settings);
     }
 
-    /// The faders and mutes, into the graph (only what changed).
+    /// The faders and mutes, into the graph.
     fn push_gains(&mut self, settings: &Settings) {
         let mut g = self.graph.lock().unwrap_or_else(|e| e.into_inner());
-        let stream = settings.mix(STREAM).cloned();
-        for c in &settings.channels {
-            let mic_silenced = settings.mic_muted && !c.devices.is_empty();
-            let solo = c.separate.then(|| {
-                if mic_silenced {
-                    0.0
-                } else {
-                    settings.own_device_gain(c)
-                }
-            });
-            if let Some(ch) = g.channel_mut(&c.id) {
-                ch.solo_gain = solo;
-                // (Lower music while I talk: 0.15.0-beta.29; the graph ramps each change over a block, so it is smooth)
-                let duck = if self.ducked && settings.ducks(c) {
-                    db_to_linear(DUCK_DB)
-                } else {
-                    1.0
-                };
-                for m in &settings.mixes {
-                    let gain = if mic_silenced {
-                        0.0
-                    } else {
-                        c.route_gain(m) * duck
-                    };
-                    if self.gains.get(&(c.id.clone(), m.id.clone())) != Some(&gain) {
-                        ch.gains.insert(m.id.clone(), gain);
-                        self.gains.insert((c.id.clone(), m.id.clone()), gain);
-                    }
-                }
-                // the feed for OBS's Desktop Audio: Broadcast without the microphones
-                let feed = match &stream {
-                    Some(s) if c.devices.is_empty() => c.route_gain(s),
-                    _ => 0.0,
-                };
-                ch.gains.insert(FEED.into(), feed);
-            }
-        }
-        for m in &settings.mixes {
-            let value = (m.master_gain(), m.limiter);
-            if self.mix_gains.get(&m.id) != Some(&value) {
-                if let Some(mix) = g.mix_mut(&m.id) {
-                    mix.gain = value.0;
-                    mix.limiter_on = value.1;
-                }
-                self.mix_gains.insert(m.id.clone(), value);
-            }
-        }
-        if let Some(feed) = g.mix_mut(FEED) {
-            let (gain, limiter) = stream
-                .map(|s| (s.master_gain(), s.limiter))
-                .unwrap_or((0.0, false));
-            feed.gain = gain;
-            feed.limiter_on = limiter;
-        }
+        set_gains(&mut g, settings, self.ducked);
     }
 
     // ------------------------------------------------------------- defaults
@@ -780,7 +780,10 @@ impl Engine {
                 self.route_apps(settings);
             }
             self.autoroute(settings);
-            self.check_moves();
+            if self.check_moves() {
+                // (0.16.0-beta.7: one moved back elsewhere is moved again now, not at the next change)
+                self.route_apps(settings);
+            }
         }
         // Something changed in PipeWire (an app started to play, a device came or went): acted on in this frame, within
         // 50 ms. (0.15.0-beta.27: until now only every half second, so an app starting to play, Chrome's new stream for
@@ -888,6 +891,58 @@ mod tests {
 
     fn demo() -> Settings {
         Settings::from_json(&serde_json::from_str(include_str!("demo.json")).unwrap())
+    }
+
+    /// (0.16.0-beta.7) removed and added again under the same name, a channel at 100% was silent
+    #[test]
+    fn a_channel_added_again_under_its_old_name_has_its_levels() {
+        let mut data: Value = serde_json::from_str(include_str!("fresh.json")).unwrap();
+        let mut g = GraphCore::new(48000, &[MONITOR.into(), STREAM.into(), FEED.into()]);
+        let mut put = |data: &Value| {
+            let s = Settings::from_json(data);
+            g.set_channels(&s.channels.iter().map(|c| c.id.clone()).collect::<Vec<_>>());
+            set_gains(&mut g, &s, false);
+            g.channel_mut("music").map(|c| c.gains.clone())
+        };
+        for m in [MONITOR, STREAM] {
+            crate::edit::set_level(&mut data, "music", m, 0.0);
+            crate::edit::set_mute(&mut data, "music", m, false);
+        }
+        let before = put(&data).unwrap();
+        crate::edit::remove_channel(&mut data, "music");
+        assert!(put(&data).is_none());
+        assert_eq!(crate::edit::add_channel(&mut data, "Music"), "music");
+        let after = put(&data).unwrap();
+        assert_eq!(after.get(MONITOR), Some(&1.0));
+        assert_eq!(after, before);
+    }
+
+    /// (0.16.0-beta.7) Lower music while I talk reached You and Stream, but not what OBS records of Music on its own
+    #[test]
+    fn music_is_lowered_everywhere_while_you_talk() {
+        let mut data: Value = serde_json::from_str(include_str!("fresh.json")).unwrap();
+        data["duck_music"] = json!(true);
+        let s = Settings::from_json(&data);
+        let mut g = GraphCore::new(48000, &[MONITOR.into(), STREAM.into(), FEED.into()]);
+        g.set_channels(&s.channels.iter().map(|c| c.id.clone()).collect::<Vec<_>>());
+        let mut all = |id: &str, ducked: bool| {
+            set_gains(&mut g, &s, ducked);
+            let c = g.channel_mut(id).unwrap();
+            [
+                c.gains[MONITOR],
+                c.gains[STREAM],
+                c.gains[FEED],
+                c.solo_gain.unwrap(),
+            ]
+        };
+        let (up, down) = (all("music", false), all("music", true));
+        for (u, d) in up.iter().zip(down) {
+            assert!(
+                *u > 0.0 && (d / u - db_to_linear(DUCK_DB)).abs() < 1e-9,
+                "{up:?} {down:?}"
+            );
+        }
+        assert_eq!(all("game", false), all("game", true));
     }
 
     fn rec(index: u32, app: &str, source: &str) -> Recording {

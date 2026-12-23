@@ -187,6 +187,71 @@ grep -q "linked it to sluice_ch_music itself" "$XDG_RUNTIME_DIR/window.log" ||
     fail "the window did not say it linked the app itself: $(grep -i 'plays into' "$XDG_RUNTIME_DIR/window.log" | tail -n 3)"
 kill "$player" 2>/dev/null || true
 
+doing "an app that goes back to Desktop just after it was moved is moved again"
+# (0.16.0-beta.7) a Proton game (No Asteroids) opened its sound again on the default device just after Sluice moved it, and
+# then stayed on Desktop: for the two seconds after a move the rules leave the stream alone, and nothing made them run
+# again. Here the player is put back on Desktop inside those two seconds, as the game did.
+sleep 1
+pw-play "$XDG_RUNTIME_DIR/tone.wav" >/dev/null 2>&1 &
+player=$!
+on_music=false
+for _ in $(seq 1 40); do
+    if pw-link -l 2>/dev/null | grep -A2 -i 'pw-play' | grep -q 'sluice_ch_music'; then
+        on_music=true
+        break
+    fi
+    sleep 0.1
+done
+"$on_music" || fail "the app was not moved to its channel before it was put back"
+input="$(pactl -f json list sink-inputs 2>/dev/null | python3 -c 'import json,sys
+for s in json.load(sys.stdin):
+    if "pw-play" in (s.get("properties", {}).get("application.name", "") + s.get("properties", {}).get("application.process.binary", "")):
+        print(s["index"]); break')"
+[ -n "$input" ] || fail "the player's stream was not found"
+pactl move-sink-input "$input" sluice_desktop || fail "the player could not be put back on Desktop"
+# (asked again while it is not there: PipeWire can still be busy with Sluice's own move, and the request is then lost)
+for _ in 1 2 3 4 5; do
+    sleep 0.2
+    if pw-link -l 2>/dev/null | grep -A2 -i 'pw-play' | grep -q 'sluice_desktop'; then break; fi
+    pactl move-sink-input "$input" sluice_desktop || true
+done
+back=false
+for _ in $(seq 1 50); do
+    sleep 0.2
+    if grep -q "plays into sluice_desktop instead of sluice_ch_music; moving it again" "$XDG_RUNTIME_DIR/window.log" &&
+        pw-link -l 2>/dev/null | grep -A2 -i 'pw-play' | grep -q 'sluice_ch_music'; then
+        back=true
+        break
+    fi
+done
+"$back" || fail "the app put back on Desktop was not moved to its channel again: $(grep -i 'pw-play\|plays into' "$XDG_RUNTIME_DIR/window.log" | tail -n 4)"
+kill "$player" 2>/dev/null || true
+
+doing "an app that closes its sound and opens a new one is moved at once"
+# (0.16.0-beta.7) what No Asteroids really did: PipeWire gives the new stream the old one's number, and Sluice took it for the
+# one it had just moved and left it on Desktop. The second player starts as the first one ends, well within the two seconds
+# a moved stream is looked after; it must be moved by the rules, not found on Desktop two seconds later.
+sleep 1
+before="$(grep -c 'instead of sluice_ch_music' "$XDG_RUNTIME_DIR/window.log" || true)"
+for _ in 1 2 3 4 5; do
+    pw-play "$XDG_RUNTIME_DIR/tone.wav" >/dev/null 2>&1 &
+    player=$!
+    reopened=false
+    for _ in $(seq 1 100); do
+        if pw-link -l 2>/dev/null | grep -A2 -i 'pw-play' | grep -q 'sluice_ch_music'; then
+            reopened=true
+            break
+        fi
+        sleep 0.1
+    done
+    "$reopened" || fail "a new stream was not moved to its channel: $(grep -i 'pw-play' "$XDG_RUNTIME_DIR/window.log" | tail -n 4)"
+    kill "$player" 2>/dev/null || true
+    wait "$player" 2>/dev/null || true
+done
+after="$(grep -c 'instead of sluice_ch_music' "$XDG_RUNTIME_DIR/window.log" || true)"
+[ "$before" = "$after" ] || fail "a new stream was taken for the one before it: $(grep -i 'pw-play' "$XDG_RUNTIME_DIR/window.log" | tail -n 6)"
+grep -q "keeps being moved back" "$XDG_RUNTIME_DIR/window.log" && fail "opening its sound again counted as being moved back"
+
 doing "a Steam game is known by its game id"
 # (0.15.0-beta.21) a program Steam started with SteamGameId=730 plays on the channel that has "steam:730", whatever it is
 # called (a Proton game is wine64-preloader or steam_app_730 to PipeWire)

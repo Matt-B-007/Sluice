@@ -1146,6 +1146,12 @@ fn app_moves_text(moves: &[(String, String, u64, String)]) -> String {
             } else {
                 format!(" (a Steam game, known by {via})")
             };
+            // (0.16.0-beta.7: or, for a Windows program that is no Steam game, where it comes from)
+            let how = if via.starts_with("Wine") {
+                format!(" ({via})")
+            } else {
+                how
+            };
             format!("{name} to {to}: {when}{how}")
         })
         .collect::<Vec<_>>()
