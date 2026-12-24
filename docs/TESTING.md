@@ -1,24 +1,21 @@
 # Help test Sluice
 
 Sluice is close to 1.0, but it has mostly been used on one computer. Half an hour on yours, and one report file, is the
-most useful help there is right now, especially on **Fedora, Ubuntu or Mint, GNOME, an X11 session, a plain USB
-microphone or headset, a Stream Deck, or a capture card.**
+most useful help there is right now, especially on CachyOS with **another desktop than KDE, a plain
+USB microphone or headset, a Stream Deck, or a capture card.** (Sluice is for CachyOS only for now.)
 
 Nothing here changes your computer for good: when Sluice quits, your own speakers and microphone are the defaults again,
 and uninstalling removes everything.
 
 ## 1. Install
 
-You need a Linux desktop with PipeWire (most current distributions; `pactl info` says "PulseAudio (on PipeWire …)").
+You need CachyOS. Paste this in a terminal:
 
-- **Arch, CachyOS, EndeavourOS, Manjaro:** `yay -S sluice` (or `paru -S sluice`)
-- **Anything else:** paste this in a terminal:
+```bash
+curl -fsSL https://raw.githubusercontent.com/Matt-B-007/Sluice/main/get.sh | bash -s -- --beta
+```
 
-  ```bash
-  curl -fsSL https://raw.githubusercontent.com/Matt-B-007/Sluice/main/get.sh | bash -s -- --beta
-  ```
-
-  It shows the package command for your distribution and asks before running it.
+It shows the package command and asks before running it.
 
 Then start Sluice from your applications menu, or type `sluice`.
 
@@ -31,7 +28,8 @@ Tick what worked and note what did not. Exact words on the screen help a lot.
    do you hear your last five seconds back?
 3. **Apps.** Play something in a browser, a game or a music player. Does it appear on the right channel by itself? Does its
    circle change how loud it is?
-4. **You and Stream.** Take a channel off the Stream (its *Stream* button): is it still in your headphones? Turn on *Hear my
+4. **You and Stream.** Take a channel off the Stream (its *Stream* button): is it still in your headphones? Do the same to
+   your microphone while you record in OBS: is your voice gone from the recording, and still there in a Discord call? Turn on *Hear my
    stream* on the Output card: do you hear what an audience would?
 5. **A recorder.** In OBS (or any recorder, or a Discord call), choose **Sluice: Stream** or **Sluice: Mic** as the
    microphone. Is your voice there, cleaned up?
@@ -61,11 +59,10 @@ In Sluice: **System › Report a problem** (or `sluice --report` in a terminal).
 - Send it as a [GitHub issue](https://github.com/Matt-B-007/Sluice/issues) with your notes from step 2, or in a
   **private** ticket on the [Discord server](https://discord.gg/awDvJ5Vj2S) (please not in the public channels).
 
-Say which distribution and desktop you use, and whether it was Wayland or X11 (the report says too, but it helps).
+Say which desktop you use, and whether it was Wayland or X11 (the report says too, but it helps).
 
 ## 4. Removing it
 
-- Installed from the AUR: `yay -R sluice` (your settings stay in `~/.config/sluice`; delete that folder too if you like).
-- Installed with the command: in Sluice, *System › Backup › Uninstall*, or run the same command with `--uninstall`.
+- In Sluice, *System › Backup › Uninstall*, or run the same command with `--uninstall`.
 
 Thank you.

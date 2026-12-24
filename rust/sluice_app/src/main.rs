@@ -43,7 +43,7 @@ fn beside(name: &str) -> std::path::PathBuf {
         .unwrap_or_else(|| std::path::PathBuf::from(name))
 }
 
-/// The command that installs what is named on this distribution (bin/sluice-distro, the installer's list).
+/// The command that installs what is named (bin/sluice-distro, the installer's list).
 fn install_command(need: &str) -> String {
     std::process::Command::new("sh")
         .arg(beside("sluice-distro"))
@@ -54,7 +54,7 @@ fn install_command(need: &str) -> String {
         .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "install Qt 6's Qt Quick for your distribution (see the README)".into())
+        .unwrap_or_else(|| "sudo pacman -S --needed qt6-declarative qt6-base".into())
 }
 
 fn main() {

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! 0.15.0: Sluice's sound, straight through PipeWire (a "filter" node named "sluice"), with no JACK library in between. It
 //! does what jack_io.rs did in 0.14: the ports (one stereo pair per channel and per output), the block callback, the
-//! measuring of how long each block takes and whose dropouts they are, and the switch between the Rust graph (no Python in
-//! the audio path) and the Python one.
+//! measuring of how long each block takes and whose dropouts they are, and running the graph (graph.rs).
 //!
 //! The node's ports are added and removed while it runs; the process callback runs on PipeWire's real-time thread and never
 //! waits for a lock it does not get at once (a block it cannot take is silence, as in 0.14).
@@ -285,7 +284,7 @@ unsafe fn properties(pairs: &[(&str, String)]) -> *mut pw_sys::pw_properties {
     props
 }
 
-/// 0.15.0-beta.16: Sluice's PipeWire node in plain Rust (the Rust window's engine); `PwEngine` is the same for Python.
+/// 0.15.0-beta.16: Sluice's PipeWire node as the window's engine uses it.
 pub struct PwCore {
     raw: Mutex<Option<Raw>>,
     shared: Arc<Shared>,

@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! 0.13.1: the whole mixing graph in Rust, for when every effect in every chain is one of Sluice's own Rust effects. The JACK
-//! callback then runs a block without Python (no waiting for Python's lock while the window is busy). It does exactly what
-//! `Graph.process` in `sluice/dsp.py` does: each channel's chain, the meters, sleeping through silence, the guard against
-//! NaN from a misbehaving effect, the "<channel> only" outputs, every mix's gain ramps, the mix fader and its limiter.
-//! `dsp.Graph` stays the reference and the fallback (VST3 plugins, the Effects window's live view, "Measure my room").
+//! The whole mixing graph: each channel's chain of effects, the meters, sleeping through silence, the guard against NaN from a
+//! misbehaving effect, each channel's own output, every mix's gain ramps, the mix fader and its limiter. PipeWire's callback
+//! (pw_io.rs) runs one block of it at a time.
 //!
-//! Effects are shared, not copied: the Python object the Effects window changes and the graph's entry hold the same core
-//! (an `Arc<Mutex<...>>`), so a turned knob reaches the sound whichever path is running.
+//! Effects are shared, not copied: what the window changes and the graph's entry hold the same core (an
+//! `Arc<Mutex<...>>`), so a turned knob reaches the sound at once.
 
 use crate::mix::{self, PeakLimiter};
 use crate::native::Stereo;
@@ -17,7 +15,7 @@ pub const LIMITER_RELEASE_MS: f64 = 100.0;
 pub const SILENCE_TAIL_SECONDS: f64 = 6.0;
 pub const RECENT_DECAY: f64 = 0.9985;
 
-/// One step of a chain: an effect core shared with its Python object.
+/// One step of a chain: an effect core shared with the window.
 pub trait Proc: Send {
     fn run(&mut self, buf: &mut Stereo, sample_rate: u32);
     fn wake(&mut self) {}
@@ -150,7 +148,7 @@ impl GraphCore {
                         );
                         channel.buf[0][i] = a;
                         channel.buf[1][i] = b;
-                        // `audio.any()` in numpy: NaN counts as non-zero
+                        // (NaN counts as sound: it is not zero)
                         any |= a != 0.0 || b != 0.0;
                     }
                 }
@@ -186,8 +184,7 @@ impl GraphCore {
             }
             if frames > 0 {
                 let (before, _, _) = mix::stats(&channel.buf[0], &channel.buf[1]);
-                // numpy's max(abs) is NaN when a NaN is there; the Python graph then keeps the old value (max(NaN, x) is
-                // x in Python), so taking the finite peak here gives the same meters
+                // (a NaN never raises the peak: the finite samples do)
                 let before = before as f64;
                 channel.input_recent = before.max(channel.input_recent * RECENT_DECAY);
                 channel.input_peak = channel.input_peak.max(before);

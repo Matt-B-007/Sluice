@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The Effects window's two small choices and your own presets (0.15.0-beta.21; presets.py in the Python window, the
+//! The Effects window's two small choices and your own presets (0.15.0-beta.21, the
 //! same values). *Room* is about the space around you and only sets the two reducers; *Voice style* is about how you want
 //! to sound and only sets the high-pass, EQ, compressor and limiter. Each effect belongs to one of them, so the two never
 //! fight. Neither sets the gate threshold or the Gain: they depend on your microphone (Measure my room, Check my voice

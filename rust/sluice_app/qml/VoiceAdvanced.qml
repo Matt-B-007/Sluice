@@ -18,6 +18,7 @@ Rectangle {
     signal closed()
     signal soloRequested(string effectId)
     signal savedPreset()
+    onSavedPreset: mineList.again++
     color: Theme.sheet
     border.color: Theme.edge
     radius: 2
@@ -317,6 +318,37 @@ Rectangle {
                             replaceAsk = false
                             savedNote.text = root.mixer.save_preset(root.channel.id, presetName.text); presetName.text = ""; root.savedPreset()
                         }
+                    }
+                }
+            }
+            // (0.16.0-beta.8) your own presets, each with Delete: they could be made and replaced, but never taken off
+            Repeater {
+                id: mineList
+                property int again: 0
+                model: { again; return root.mixer && root.channel ? (JSON.parse(root.mixer.presets(root.channel.id) || "{}").mine || []) : [] }
+                Item {
+                    id: mineRow
+                    required property string modelData
+                    property bool sure: false
+                    width: list.width; height: 34
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter; x: 10; width: parent.width - 150
+                        elide: Text.ElideRight; textFormat: Text.PlainText
+                        text: mineRow.modelData; color: Theme.you; font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
+                    }
+                    HudButton {
+                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        height: 24; fontSize: 11
+                        text: mineRow.sure ? "Delete it?" : "Delete"
+                        tone: mineRow.sure ? Theme.red : Theme.text
+                        onClicked: {
+                            if (!mineRow.sure) { mineRow.sure = true; return }
+                            var name = mineRow.modelData
+                            root.mixer.delete_preset(name)
+                            savedNote.text = "Deleted “" + name + "”."
+                            root.savedPreset()
+                        }
+                        Accessible.name: (mineRow.sure ? "Really delete " : "Delete ") + mineRow.modelData
                     }
                 }
             }

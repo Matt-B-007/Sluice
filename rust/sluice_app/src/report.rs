@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The bug report (report.py in the Python window): what a beta tester sends when something goes wrong. It is shown in
+//! The bug report: what a beta tester sends when something goes wrong. It is shown in
 //! full before it is saved, and cleaned first: your user name, computer name, home folder, serial numbers, addresses and
 //! anything that looks like a password or token are replaced (the service's own rules, sluice_dsp::service::redact).
 //! OBS's password is never in it: Sluice never keeps it.
@@ -585,9 +585,7 @@ fn install_text() -> String {
         .map(|p| p.display().to_string())
         .unwrap_or_default();
     if exe.starts_with("/usr") {
-        return format!(
-            "by your package manager (the AUR's package or your distribution's), in {folder}"
-        );
+        return format!("by your package manager, in {folder}");
     }
     if exe.components().any(|c| c.as_os_str() == "target") {
         return format!("built from source, running from {folder}");

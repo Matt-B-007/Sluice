@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Installs Sluice with one command, on any distribution:
+# Installs Sluice with one command, on CachyOS:
 #
 #   curl -fsSL https://raw.githubusercontent.com/Matt-B-007/Sluice/main/get.sh | bash
 #

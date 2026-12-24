@@ -110,12 +110,21 @@ Card {
             }
             Accessible.name: root.listening ? "Listening to yourself: on" : "Listening to yourself: off"
         }
-        Text {
+        // (0.16.0-beta.8) the Stream level is the button that mutes it: the mic card had only Shift+M for that. Voice chats
+        // still hear you; Mute mic, below, is for everyone.
+        HudButton {
+            id: streamButton
+            objectName: "mic-stream-mute"
+            readonly property bool off: !!(root.channel && root.channel.mutes && root.channel.mutes.stream)
             anchors.verticalCenter: parent.verticalCenter
-            textFormat: Text.StyledText
-            text: dial.streamMuted ? "<font color='" + Theme.red + "'>Stream muted</font>"
-                 : "<font color='" + Theme.stream + "'>Stream " + Theme.pctNumber(dial.shownStream) + "%</font><font color='" + Theme.dim + "'> · " + Theme.dbText(dial.shownStream) + "</font>"
-            font.family: Theme.monoFamily; font.pixelSize: Theme.px(10.5)
+            height: listenButton.height; width: 136; fontSize: listenButton.fontSize
+            text: off || root.micMuted ? "Stream muted" : "Stream " + Theme.pctNumber(dial.shownStream) + "% · " + Theme.dbText(dial.shownStream)
+            tone: off || root.micMuted ? Theme.red : Theme.stream
+            checkable: true; checked: off
+            enabled: !root.micMuted
+            opacity: enabled ? 1 : 0.45
+            onClicked: if (root.mixer && root.channel) root.mixer.set_mute(root.channel.id, "stream", !off)
+            Accessible.name: off ? "Unmute yourself on the stream" : "Mute yourself on the stream"
         }
     }
     // In and Out: thin bars, with the gate's threshold marked on In

@@ -311,7 +311,7 @@ pub struct MovePlan<'a> {
     pub skip: &'a [String],
 }
 
-/// What Sluice changes in other apps' recordings (autoroute.plan in the Python window): (stream, new target or None to
+/// What Sluice changes in other apps' recordings: (stream, new target or None to
 /// take Sluice's target away, kind, app, was).
 pub fn plan_moves(
     recs: &[Recording],
@@ -335,7 +335,18 @@ pub fn plan_moves(
     for (app, list) in &apps {
         let records_parts = list.iter().any(|r| part_nodes.contains(&r.source));
         for r in list {
-            if obs_auto && !records_parts && r.source == desktop_sink {
+            if mic_target == Some(r.source.as_str()) {
+                // (0.16.0-beta.8) always, whatever is chosen above: Sluice: Mic does not follow the microphone's Stream, so
+                // a microphone muted on the stream was still heard there. This is the same sound, with its Stream level
+                // and mute.
+                moves.push((
+                    r.index,
+                    Some(MIC_FEED_SOURCE.to_string()),
+                    "obs-mic",
+                    app.clone(),
+                    r.source.clone(),
+                ));
+            } else if obs_auto && !records_parts && r.source == desktop_sink {
                 moves.push((
                     r.index,
                     Some(FEED_SINK.to_string()),
@@ -807,7 +818,7 @@ impl Engine {
             .desktop()
             .map(|d| d.sink_name())
             .unwrap_or_default();
-        let mic = settings.default_mic().filter(|c| c.separate);
+        let mic = settings.voice_mic();
         let mic_target = mic.map(|c| format!("{}_mic", c.solo_sink_name()));
         let mut parts: BTreeSet<String> = settings
             .mixes
@@ -863,7 +874,10 @@ impl Engine {
                         .any(|a| RECORDERS.contains(&a.to_lowercase().as_str()))
             })
             .map(|c| format!("{}_mic", c.solo_sink_name()));
-        let notices = double_recording(&recs, &broadcast, &parts, obs_own.as_deref());
+        // (0.16.0-beta.8: your microphone is in Stream too, so OBS recording both has you twice; that was not said)
+        let mut twice = parts.clone();
+        twice.insert(MIC_FEED_SOURCE.to_string());
+        let notices = double_recording(&recs, &broadcast, &twice, obs_own.as_deref());
         let mut done = vec![];
         for (index, target, kind, app, was) in moves {
             let ok = self

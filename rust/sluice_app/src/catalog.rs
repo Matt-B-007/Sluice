@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The programs and games on this computer (0.15.0-beta.21; apps.py in the Python window, which beta.16's window had lost):
+//! The programs and games on this computer (0.15.0-beta.21, which beta.16's window had lost):
 //! from the desktop-entry files every Linux app menu uses (`*.desktop`) and Steam's game manifests in all your Steam
 //! libraries. A channel remembers a program by its key: its binary for an ordinary app, `steam:<game id>` for a Steam game.
 //! A Steam game is recognised by the game id Steam starts it with (`SteamGameId` in its environment), so it works through

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Updates (update_check.py and update_install.py in the Python window), for a copy of Sluice unpacked from its zip:
+//! Updates, for a copy of Sluice unpacked from its zip:
 //!
 //! * The release list comes from GitHub over https; the newest release your channel takes (stable, or beta too) is
 //!   picked with the service's rules.

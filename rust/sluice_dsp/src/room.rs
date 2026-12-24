@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The heavy numbers of the room, echo and voice measurements (sluice/room.py): the same arithmetic as the numpy
-//! versions. The wording and the decisions stay in Python.
+//! The heavy numbers of the room, echo and voice measurements; the wording and the
+//! decisions are in the window (measure.rs).
 use rustfft::num_complex::Complex64;
 use rustfft::FftPlanner;
 use std::f64::consts::PI;

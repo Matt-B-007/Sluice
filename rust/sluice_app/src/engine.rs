@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Sluice's engine for the Rust window (what `sluice/engine.py` and `sluice/pipewire.py` did for the Python one): Sluice's
+//! Sluice's engine for the window: Sluice's
 //! node in PipeWire with a port pair per channel and per output, Sluice's devices ("Sluice: Desktop", "Sluice: Stream",
 //! "Sluice: Mic", a hidden input for each channel), every channel's effects, the gains from your faders and mutes, the
 //! links between all of these and your real devices, moving each app to its channel, and the meters.
@@ -46,6 +46,10 @@ pub const STREAM: &str = "stream";
 pub const DESKTOP: &str = "desktop";
 pub const FEED: &str = "obsfeed";
 pub const FEED_SINK: &str = "sluice_obs_desktop";
+/// Your microphone for OBS (0.16.0-beta.8): "Sluice: Mic" with its Stream level and mute. Sluice: Mic itself stays at full
+/// level, because voice chats hear it; OBS heard it too, so muting the microphone's Stream did not mute it on the stream.
+pub const MIC_FEED: &str = "micfeed";
+pub const MIC_FEED_SOURCE: &str = "sluice_obs_mic";
 pub const FEED_DESCRIPTION: &str = "Sluice: everything but your mic (OBS Desktop Audio)";
 const NULL_SINK: &str = "support.null-audio-sink";
 const SINK_CLASS: &str = "Audio/Sink";
@@ -272,6 +276,7 @@ fn run(mut settings: Settings, rx: Receiver<Cmd>, live: Arc<Mutex<Live>>) {
 /// levels in that list: nothing was written to the new one, and it was silent until its dial was moved.)
 fn set_gains(g: &mut GraphCore, settings: &Settings, ducked: bool) {
     let stream = settings.mix(STREAM);
+    let mic = settings.voice_mic().map(|c| c.id.as_str());
     for c in &settings.channels {
         let mic_silenced = settings.mic_muted && !c.devices.is_empty();
         // (Lower music while I talk: 0.15.0-beta.29; the graph ramps each change over a block, so it is smooth.
@@ -305,6 +310,12 @@ fn set_gains(g: &mut GraphCore, settings: &Settings, ducked: bool) {
             _ => 0.0,
         };
         ch.gains.insert(FEED.into(), feed);
+        // OBS's copy of your microphone: Sluice: Mic with its Stream level and mute (0.16.0-beta.8)
+        let mic_feed = match stream {
+            Some(s) if !mic_silenced && mic == Some(c.id.as_str()) => c.route_gain(s) * duck,
+            _ => 0.0,
+        };
+        ch.gains.insert(MIC_FEED.into(), mic_feed);
     }
     for m in &settings.mixes {
         if let Some(mix) = g.mix_mut(&m.id) {
@@ -312,12 +323,14 @@ fn set_gains(g: &mut GraphCore, settings: &Settings, ducked: bool) {
             mix.limiter_on = m.limiter;
         }
     }
-    if let Some(feed) = g.mix_mut(FEED) {
-        let (gain, limiter) = stream
-            .map(|s| (s.master_gain(), s.limiter))
-            .unwrap_or((0.0, false));
-        feed.gain = gain;
-        feed.limiter_on = limiter;
+    for id in [FEED, MIC_FEED] {
+        if let Some(feed) = g.mix_mut(id) {
+            let (gain, limiter) = stream
+                .map(|s| (s.master_gain(), s.limiter))
+                .unwrap_or((0.0, false));
+            feed.gain = gain;
+            feed.limiter_on = limiter;
+        }
     }
 }
 
@@ -383,6 +396,7 @@ impl Engine {
         let node = PwCore::new(CLIENT, rate, block)?;
         let mut mix_ids: Vec<String> = settings.mixes.iter().map(|m| m.id.clone()).collect();
         mix_ids.push(FEED.into());
+        mix_ids.push(MIC_FEED.into());
         let graph = Arc::new(Mutex::new(GraphCore::new(rate, &mix_ids)));
         let mut engine = Engine {
             control,
@@ -649,8 +663,7 @@ impl Engine {
         write_state(&state);
         let sink = settings.desktop().map(|d| d.sink_name());
         let source = settings
-            .default_mic()
-            .filter(|c| c.separate)
+            .voice_mic()
             .map(|c| format!("{}_mic", c.solo_sink_name()));
         for (key, name) in [(SINK_KEY, sink), (SOURCE_KEY, source)] {
             if let Some(name) = name {
@@ -764,7 +777,7 @@ impl Engine {
         if self.looked.elapsed() >= LOOK_AGAIN {
             self.looked = Instant::now();
             // WirePlumber restarted (it makes its "default" metadata anew, without Sluice's defaults and with its memory
-            // switched back on): take them again, as the Python engine's wireplumber_restarted did
+            // switched back on): take them again
             let epoch = self.control.metadata_epoch("default");
             let restarted = epoch != 0 && epoch != self.defaults_epoch;
             if epoch != 0 {
@@ -1172,6 +1185,111 @@ mod tests {
         for c in s.channels.iter().filter(|c| c.separate) {
             assert!(ids.contains(&format!("solo_{}", c.id)));
         }
+    }
+
+    /// (0.16.0-beta.8) muting the microphone's Stream was shown, and OBS, recording Sluice: Mic, still heard it
+    #[test]
+    fn muting_the_microphones_stream_mutes_it_in_obs_and_not_in_voice_chats() {
+        let mut data: Value = serde_json::from_str(include_str!("fresh.json")).unwrap();
+        let mut g = GraphCore::new(
+            48000,
+            &[MONITOR.into(), STREAM.into(), FEED.into(), MIC_FEED.into()],
+        );
+        // (what OBS gets of the microphone, what voice chats get)
+        let mut heard = |data: &Value| {
+            let s = Settings::from_json(data);
+            g.set_channels(&s.channels.iter().map(|c| c.id.clone()).collect::<Vec<_>>());
+            set_gains(&mut g, &s, false);
+            let others: f64 = s
+                .channels
+                .iter()
+                .filter(|c| c.id != "mic")
+                .map(|c| g.channel_mut(&c.id).unwrap().gains[MIC_FEED])
+                .sum();
+            assert_eq!(others, 0.0, "only the microphone is in its feed");
+            let master = g.mix_mut(MIC_FEED).unwrap().gain;
+            let c = g.channel_mut("mic").unwrap();
+            (c.gains[MIC_FEED] * master, c.solo_gain.unwrap())
+        };
+        assert_eq!(heard(&data), (1.0, 1.0));
+        crate::edit::set_mute(&mut data, "mic", STREAM, true);
+        assert_eq!(heard(&data), (0.0, 1.0));
+        crate::edit::set_mute(&mut data, "mic", STREAM, false);
+        // its Stream level
+        crate::edit::set_level(&mut data, "mic", STREAM, -6.0);
+        let (obs, chat) = heard(&data);
+        assert!((obs - db_to_linear(-6.0)).abs() < 1e-9 && chat == 1.0);
+        crate::edit::set_level(&mut data, "mic", STREAM, 0.0);
+        // the whole Stream muted
+        crate::edit::set_mix_mute(&mut data, STREAM, true);
+        assert_eq!(heard(&data), (0.0, 1.0));
+        crate::edit::set_mix_mute(&mut data, STREAM, false);
+        // Mute my microphone: everywhere
+        data["mic_muted"] = json!(true);
+        assert_eq!(heard(&data), (0.0, 0.0));
+    }
+
+    /// (0.16.0-beta.8) a second microphone or a capture card is not the one voice chats hear, so its own device follows Stream
+    #[test]
+    fn a_second_input_channels_own_device_follows_stream() {
+        let mut data: Value = serde_json::from_str(include_str!("fresh.json")).unwrap();
+        let id = crate::edit::add_channel(&mut data, "Capture card");
+        crate::edit::channel_mut(&mut data, &id).unwrap()["devices"] = json!(["alsa_input.card"]);
+        crate::edit::set_mute(&mut data, &id, STREAM, true);
+        let s = Settings::from_json(&data);
+        let c = s.channels.iter().find(|c| c.id == id).unwrap();
+        assert_eq!(s.voice_mic().unwrap().id, "mic");
+        assert_eq!(s.own_device_gain(c), 0.0);
+        assert_eq!(s.own_device_gain(s.voice_mic().unwrap()), 1.0);
+    }
+
+    #[test]
+    fn obs_recording_sluice_mic_is_given_its_own_copy_whatever_else_it_records() {
+        let parts: BTreeSet<String> = ["sluice_solo_game_mic".to_string()].into_iter().collect();
+        let none = BTreeSet::new();
+        for obs_auto in [true, false] {
+            let recs = [
+                rec(5, "obs", "sluice_solo_mic_mic"),
+                rec(6, "obs", "sluice_solo_game_mic"),
+                rec(7, "discord", "sluice_solo_mic_mic"),
+                rec(8, "obs", MIC_FEED_SOURCE),
+            ];
+            let m = plan_moves(
+                &recs,
+                &MovePlan {
+                    desktop_sink: "sluice_desktop",
+                    part_nodes: &parts,
+                    raw_mics: &none,
+                    mic_target: Some("sluice_solo_mic_mic"),
+                    obs_auto,
+                    voice_auto: true,
+                    skip: &[],
+                },
+            );
+            assert_eq!(m.len(), 1, "{m:?}");
+            assert_eq!(
+                (m[0].0, m[0].1.as_deref(), m[0].2),
+                (5, Some(MIC_FEED_SOURCE), "obs-mic")
+            );
+        }
+        // and your microphone in OBS does not count as setting up a source per channel: Desktop Audio keeps the feed
+        let m = plan_moves(
+            &[
+                rec(5, "obs", MIC_FEED_SOURCE),
+                rec(6, "obs", "sluice_desktop"),
+            ],
+            &MovePlan {
+                desktop_sink: "sluice_desktop",
+                part_nodes: &parts,
+                raw_mics: &none,
+                mic_target: Some("sluice_solo_mic_mic"),
+                obs_auto: true,
+                voice_auto: true,
+                skip: &[],
+            },
+        );
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0].1.as_deref(), Some(FEED_SINK));
     }
 
     #[test]

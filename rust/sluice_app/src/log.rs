@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Sluice's log (logs.py in the Python window): ~/.local/state/sluice/sluice.log, rotated at 512 KB with three old copies
+//! Sluice's log: ~/.local/state/sluice/sluice.log, rotated at 512 KB with three old copies
 //! kept, each line with the time. Everything is written to the terminal too. `note!` writes a line.
 
 use std::io::Write;

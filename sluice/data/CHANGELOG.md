@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.16.0-beta.8
+**Muting your microphone on the stream mutes it in OBS, and Sluice is for CachyOS only for now.**
+
+**Your microphone on the stream**
+- **The microphone's Stream mute and level reach OBS.** *Sluice: Mic* stays at full level because voice chats hear it, and OBS
+  records that same device, so with the microphone's Stream (or the whole Stream) muted Sluice showed *Stream muted* and your
+  viewers still heard you. OBS now gets its own copy, *Sluice: Mic for OBS*, with the microphone's Stream level and mute.
+  Sluice switches OBS to it by itself, whatever *OBS gets all your channels* says and however OBS is set up; nothing in OBS
+  has to be changed. If your microphone's Stream is not at 100%, your viewers hear it at that level from now on.
+- **A second microphone or a capture card** on a channel of its own follows that channel's Stream too; its own device stayed at
+  full level.
+- **The mic card has a button for it**: the Stream level under the dial. Only Shift+M did it.
+- **OBS recording *Sluice: Stream* and your microphone** is said now (you are in the recording twice); it was said for every
+  channel but the microphone.
+
+**On air**
+- It says when your microphone is muted on the stream only; it said *Your microphone is live*.
+- It no longer says that no source in OBS records the stream when OBS records your channels one by one, or is on *Default*.
+
+**Voice**
+- **Your own presets can be deleted** (Advanced › *Your own*). They could be made and replaced, never removed.
+
+**CachyOS only, for now**
+- The package lists for Debian, Ubuntu, Fedora, openSUSE and Void are gone from the installer and `sluice --diagnose`; there it
+  says that Sluice is only for CachyOS. Nothing is blocked. The automatic runs on Debian, Fedora and openSUSE are gone; the
+  one on Arch, which CachyOS is made from, stays. The release is built as before.
+- The README no longer says to install from the AUR: the package is not there yet.
+- The guide, the testing page and the road to 1.0 say what is true today, and notes about the Python version Sluice once was
+  are gone from the code where they said something wrong.
+
+**Tests changed, and why**
+- New Rust tests: *muting_the_microphones_stream_mutes_it_in_obs_and_not_in_voice_chats*,
+  *a_second_input_channels_own_device_follows_stream*, *obs_recording_sluice_mic_is_given_its_own_copy_whatever_else_it_records*.
+- The PipeWire test plays a tone into the microphone and measures what a pretend OBS and a pretend voice chat hear with the
+  microphone's Stream muted. Without the fix it fails.
+- *Set up your apps*: a test expected the words "and Sluice: Mic"; the page says "and your microphone" now.
+- `tests/test-distro.sh` is written again for CachyOS only: what it checked (other systems' package names) is gone.
+
 ## 0.16.0-beta.7
 **Bug fixes: from the beta.6 bug report (No Asteroids stayed on Desktop) and a search through the code.**
 
@@ -164,69 +202,5 @@
 - No test was changed. The window drawing's layout check found the mic card's buttons over its dials at 1100 × 600 with
   the narrower mic card: the code was fixed (the mic keeps its width in a short window), not the test. The robot presses
   more (about 2330 instead of 1930) because each card's apps line can now be clicked at rest.
-
-## 0.16.0-beta.3
-**Fixes from the beta.2 bug report, and a quieter start.**
-
-**A new install**
-- Starts on **Natural** and the **Quiet** room: noise removal and room echo are off, so nothing is taken from a voice until
-  the room needs it. Before, a new install had only four parts (since 0.15.0-beta.29), matched no style, and so started as
-  "Natural (changed)", with a "changed" note in the log at the first start.
-- Says that noise removal is off: under the mic card's dials (*Noise removal is off · turn Noise up for a noisy room*, gone
-  once Noise is turned or Tune my mic runs) and on first run's mic step.
-- **Tune my mic** turns noise removal and room echo on (the Normal room) when it hears a noisy room, and room echo when the
-  clap shows 0.4 s of echo or more, and says so; in a quiet room it says noise removal stays off. Undo puts the room back
-  too. What it measured and set is the new starting point, so it is no longer marked *(changed)*.
-- The guide's chain values are Natural's (high-pass 80 Hz; EQ -1 dB at 120 Hz, -2 dB at 250 Hz, +2 dB at 4 kHz;
-  compressor 2.5:1 from -28 dB, 15 ms, 120 ms, 3 dB makeup); they were the old defaults.
-
-**What did not work**
-- The circles stayed lit when the sound stopped: their fall ran only when the level changed, and silence is 0 again and
-  again. They now fall to empty.
-- **What's new** turned a name in angle brackets into an empty bullet, and every line after it; it also showed the notes
-  for developers (*Tests changed, and why*). Both are fixed.
-- Messages (an error, a warning) were read as Markdown, so a `*` or `_` in a name or path changed the text. They are shown
-  as written.
-- Two messages still sent you to *Help › Report a problem*; it is **System › Report a problem**.
-- The bug report said "started from Natural" for a voice exactly on Natural; it says only the name now. The log's note at
-  the first start uses Advanced's words (*even out*, *limit*), as the report does.
-
-**Your desktop's own sounds**
-- KDE's kded6 (the notification sounds), plasmashell, KWin, ksmserver, kaccess, KDE Connect, System Settings, the desktop
-  portals, the GNOME shell and its gsd- helpers, polkit agents and the notification daemons (dunst, mako, swaync) are no
-  longer asked about: they go to a channel called System, once, if there is one, and otherwise stay on Desktop. A terminal
-  such as Konsole is still asked about.
-
-**Not changed**
-- The report's *Not written down* for settings from before 0.16.0-beta.2 is right: those never recorded which style was
-  chosen. Sluice writes it down the next time a style or room is chosen.
-
-**Tests changed, and why**
-- New Rust tests: *a_new_install_starts_on_natural_and_quiet_with_nothing_moved* (the new start matches Natural and Quiet
-  exactly, and the first start's tidy finds nothing), *what_tune_my_mic_measures_is_not_marked_as_moved* and
-  *whats_new_shows_angle_brackets_and_stops_before_the_notes_for_developers*.
-- The tidy test now expects "changed: even out, limit" instead of "changed: compressor, limiter": the log uses Advanced's
-  words now, as the report and the mic card do. What it checks is the same.
-- The robot makes a ring of its own, gives it sound, then silence, and checks it lights (*a-ring-lights-with-sound*) and
-  falls to empty (*a-silent-ring-empties*): the bug above. Its own ring, so the demo's sound cannot hide the result.
-- The window drawing and the robot have a *whatsnew* view (40 views, 21 robot screens), so What's new is drawn and checked
-  for errors.
-- The check on the computer before pushing ran out of time after the robot, while on GitHub and here the same step takes
-  about 11 minutes, so what stalled could not be seen. The robot and the window drawing now run each window with no way to
-  a desktop (no display, no session bus; GitHub has neither), so the Logs and Settings buttons and the project's page open
-  nothing on a computer that has one, and in a session of its own that is ended with everything it started, so nothing
-  can outlive its screen. The window drawing let a window that drew its picture but never quit through after 30 seconds
-  each (40 of them: 20 minutes, with no error); that is now a failure that names the part. This makes the test stricter,
-  not looser. Each step's heading now shows the time since the check began, so a step that runs out of time shows where.
-- The next run showed the stall more closely: the robot was done at 4 minutes and the next heading never came. Only two
-  things run in between: the robot's clean-up of its files and the look for PySide6. Both now have a time limit and
-  nothing to read. The clean-up uses the rm program itself, not a shell function or alias of that name. The newer Qt's
-  heading comes before the look, so a stall there shows under it.
-- It still ran out of time with the same four lines shown, although the newer Qt's heading now comes straight after the
-  robot. So those lines are StowLock's excerpt, not where the step stopped. The script tests were the one part with no
-  time limit at all, and they show only as dots. Each test now runs with a 5-minute limit (SLUICE_TEST_LIMIT), with no
-  input and no way to a desktop, as on GitHub. It runs in a session of its own that is ended with everything it started.
-  A test that runs too long fails with its name and "stopped: still running after 300 seconds" instead of holding up
-  the check. All 50 take 39 seconds here.
 
 Earlier versions: CHANGELOG.md in Sluice's source, https://github.com/Matt-B-007/Sluice/blob/main/CHANGELOG.md

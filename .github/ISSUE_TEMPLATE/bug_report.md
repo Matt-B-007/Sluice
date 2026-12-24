@@ -9,6 +9,6 @@ labels: bug
 **Steps to reproduce**
 
 **Your report** — run `sluice --report`, open the file it saves, check it for anything private (device names, app
-names, plugin paths), and paste it here or attach it.
+names), and paste it here or attach it.
 
-**Distribution and desktop** (for example "Fedora 41, KDE Plasma, Wayland"):
+**Desktop** (for example "KDE Plasma, Wayland"; Sluice is for CachyOS only for now):

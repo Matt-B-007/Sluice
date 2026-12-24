@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Audio health in plain words (0.15.0-beta.19; health.py in the Python window, which beta.16's window had lost): when the
+//! Audio health in plain words (0.15.0-beta.19, which beta.16's window had lost): when the
 //! engine counted dropouts (crackles), so the window can say how many in the last minute and draw the last ten minutes;
 //! "ok", "crackle" or "bad" from that; and the delay worth suggesting (larger after crackles, one step back down after
 //! half an hour without one when it was raised). Nothing here touches Qt or PipeWire, so it is all tested directly.

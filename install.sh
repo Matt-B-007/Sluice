@@ -50,7 +50,7 @@ osr="${SLUICE_OS_RELEASE:-/etc/os-release}"
 distro() { sh "$here/bin/sluice-distro" --os-release "$osr" "$@"; }
 
 step "Your system"
-say "Distribution family: $(distro name)"
+say "Your system is $(distro name)."
 if command -v pactl >/dev/null 2>&1 && pactl info 2>/dev/null | grep -qi pipewire; then
     say "Sound server: PipeWire (good)"
 else
@@ -62,9 +62,9 @@ if [ "$system" = 1 ]; then
     cmd="$(distro command)"
     case "$(distro family)" in
         unknown)
-            say "This distribution is not one I know the package names for. Sluice needs: PipeWire (with pipewire-pulse"
-            say "and WirePlumber) and Qt 6's Qt Quick."
-            say "See the README, section 'Other distributions'." ;;
+            # (0.16.0-beta.8: CachyOS only for now. Nothing is stopped: someone may know what they are doing.)
+            say "Sluice is only for CachyOS for now: it has not been tested here, and this script does not know this"
+            say "system's package names. It needs PipeWire (with pipewire-pulse and WirePlumber) and Qt 6's Qt Quick." ;;
         *)
             say "Sluice needs these system packages. This is the command that installs whatever is missing:"
             say ""

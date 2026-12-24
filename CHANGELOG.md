@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.16.0-beta.8
+**Muting your microphone on the stream mutes it in OBS, and Sluice is for CachyOS only for now.**
+
+**Your microphone on the stream**
+- **The microphone's Stream mute and level reach OBS.** *Sluice: Mic* stays at full level because voice chats hear it, and OBS
+  records that same device, so with the microphone's Stream (or the whole Stream) muted Sluice showed *Stream muted* and your
+  viewers still heard you. OBS now gets its own copy, *Sluice: Mic for OBS*, with the microphone's Stream level and mute.
+  Sluice switches OBS to it by itself, whatever *OBS gets all your channels* says and however OBS is set up; nothing in OBS
+  has to be changed. If your microphone's Stream is not at 100%, your viewers hear it at that level from now on.
+- **A second microphone or a capture card** on a channel of its own follows that channel's Stream too; its own device stayed at
+  full level.
+- **The mic card has a button for it**: the Stream level under the dial. Only Shift+M did it.
+- **OBS recording *Sluice: Stream* and your microphone** is said now (you are in the recording twice); it was said for every
+  channel but the microphone.
+
+**On air**
+- It says when your microphone is muted on the stream only; it said *Your microphone is live*.
+- It no longer says that no source in OBS records the stream when OBS records your channels one by one, or is on *Default*.
+
+**Voice**
+- **Your own presets can be deleted** (Advanced › *Your own*). They could be made and replaced, never removed.
+
+**CachyOS only, for now**
+- The package lists for Debian, Ubuntu, Fedora, openSUSE and Void are gone from the installer and `sluice --diagnose`; there it
+  says that Sluice is only for CachyOS. Nothing is blocked. The automatic runs on Debian, Fedora and openSUSE are gone; the
+  one on Arch, which CachyOS is made from, stays. The release is built as before.
+- The README no longer says to install from the AUR: the package is not there yet.
+- The guide, the testing page and the road to 1.0 say what is true today, and notes about the Python version Sluice once was
+  are gone from the code where they said something wrong.
+
+**Tests changed, and why**
+- New Rust tests: *muting_the_microphones_stream_mutes_it_in_obs_and_not_in_voice_chats*,
+  *a_second_input_channels_own_device_follows_stream*, *obs_recording_sluice_mic_is_given_its_own_copy_whatever_else_it_records*.
+- The PipeWire test plays a tone into the microphone and measures what a pretend OBS and a pretend voice chat hear with the
+  microphone's Stream muted. Without the fix it fails.
+- *Set up your apps*: a test expected the words "and Sluice: Mic"; the page says "and your microphone" now.
+- `tests/test-distro.sh` is written again for CachyOS only: what it checked (other systems' package names) is gone.
+
 ## 0.16.0-beta.7
 **Bug fixes: from the beta.6 bug report (No Asteroids stayed on Desktop) and a search through the code.**
 

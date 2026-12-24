@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The changes the window makes to the settings, beyond a fader or a mute (model.Mixer's methods in the Python window):
+//! The changes the window makes to the settings, beyond a fader or a mute:
 //! channels added, renamed, given devices or removed; apps given to a channel; effects added, set, moved or removed; a
 //! mix's device and master level. Each works on the settings as JSON, so keys the Rust window does not know are kept.
 

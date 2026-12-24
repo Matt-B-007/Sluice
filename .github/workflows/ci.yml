@@ -67,149 +67,54 @@ jobs:
           pip install pyflakes "shellcheck-py==$SHELLCHECK_PY" "ruff==$RUFF_VERSION"
       - name: Check shell scripts (bash -n + shellcheck), the bridge and tools (pyflakes, ruff format --check) and the version files (scripts/check.sh shell python)
         run: bash scripts/check.sh shell python
-  # 0.15.0-beta.27: the same build and checks as the "rust" job, inside four other distributions, with the packages Sluice's own
-  # installer asks for on each (bin/sluice-distro). So a package name that is wrong on Fedora, a build that only works on
-  # Ubuntu's Qt, or a test that only passes on Debian's tools shows up here before a release. Ubuntu (and Mint, which is
-  # Ubuntu underneath) is the "rust" job above.
-  #
-  # Pinned: Debian 13 and Fedora 45 by number. Arch and openSUSE Tumbleweed roll, so they are always the newest, the way
-  # their users have them. Each job's own toolchain is the pinned Rust (rust-toolchain.toml), installed with the
-  # distribution's rustup, so cargo fmt and clippy give the same answers everywhere.
-  distros:
-    name: ${{ matrix.name }}
+  # The same build and checks as the "rust" job, on Arch, which CachyOS is made from, with the packages Sluice's own installer
+  # asks for (bin/sluice-distro). Arch rolls, so it is always the newest, the way CachyOS has it. The "rust" job above stays on
+  # Ubuntu because the released programs are built there, against an older Qt 6, and run on every newer one.
+  # (0.16.0-beta.8: Sluice is for CachyOS only for now. Debian, Fedora and openSUSE were here too, since 0.15.0-beta.27.)
+  arch:
+    name: Arch (rolling)
     runs-on: ubuntu-24.04
     timeout-minutes: 75
-    strategy:
-      fail-fast: false   # (one distribution failing does not stop the others: each says what broke on it)
-      matrix:
-        include:
-          - name: Debian 13
-            image: debian:13
-            family: debian
-          - name: Fedora 45
-            image: fedora:45
-            family: fedora
-          - name: Arch (rolling)
-            image: archlinux:base
-            family: arch
-          - name: openSUSE Tumbleweed (rolling)
-            image: opensuse/tumbleweed
-            family: suse
     container:
-      image: ${{ matrix.image }}
+      image: archlinux:base
       # (a real init as process 1, which collects stopped processes as a computer's does: without it a stopped
       # WirePlumber stayed a zombie for good; 0.15.0-beta.27)
       options: --init
     defaults:
       run:
-        shell: bash   # (a container's steps run in sh otherwise; all four images have bash)
+        shell: bash   # (a container's steps run in sh otherwise)
     steps:
       - name: What the job itself needs (git, for the checkout)
         run: |
-          # (0.16.0-beta.1) a distribution's servers can time out (openSUSE's did, every repository at once): each install
-          # is tried three times, a minute apart, reading the package lists again first. A wrong package name still
-          # fails, on the third try. openSUSE's main server stayed out of reach from GitHub for all three, so there each
-          # new try goes to the other of its two servers: download.opensuse.org, or its copy on a CDN, cdn.opensuse.org
-          # (the same repositories, signed with the same key, reached another way).
-          other_suse_server() {
-            local repos=(/etc/zypp/repos.d/*.repo)
-            if grep -q "download.opensuse.org" "${repos[@]}"; then
-              sed -i -E "s#https?://download.opensuse.org#https://cdn.opensuse.org#" "${repos[@]}"
-            else
-              sed -i -E "s#https?://cdn.opensuse.org#http://download.opensuse.org#" "${repos[@]}"
-            fi
-            echo "openSUSE's packages now come from: $(grep -ho "https\?://[a-z.]*opensuse.org" "${repos[@]}" | sort -u | tr '\n' ' ')"
-          }
-          again() {
-            local try
-            for try in 1 2 3; do
-              "$@" && return 0
-              [ "$try" = 3 ] && return 1
-              echo "::warning::try $try of 3 failed (the package servers may be down for a moment); again in 60 seconds"
-              sleep 60
-              case "$1" in
-                zypper) other_suse_server; zypper --non-interactive refresh || true ;;
-                apt-get) apt-get update || true ;;
-              esac
-            done
-          }
-          . /etc/os-release
-          case "$ID" in
-            debian) again apt-get update && again apt-get install -y --no-install-recommends git ca-certificates ;;
-            fedora) again dnf install -y git-core ;;
-            arch) again pacman -Syu --noconfirm --needed git ;;
-            # (Tumbleweed's image has busybox's cut-down gawk, which Qt's development files cannot use: the real one
-            # replaces it, as a desktop install has. 0.15.0-beta.27)
-            # (the non-oss and H.264 codec repositories: nothing here comes from them, and each is one more server that
-            # can time out. 0.16.0-beta.1)
-            opensuse*)
-              zypper --non-interactive modifyrepo --disable repo-non-oss repo-openh264 || true
-              again zypper --non-interactive install git-core && again zypper --non-interactive install --force-resolution gawk ;;
-          esac
+          # (0.16.0-beta.1) package servers can time out: tried three times, a minute apart. A wrong name still fails.
+          for try in 1 2 3; do
+            pacman -Syu --noconfirm --needed git && exit 0
+            [ "$try" = 3 ] && exit 1
+            echo "::warning::try $try of 3 failed (the package servers may be down for a moment); again in 60 seconds"
+            sleep 60
+          done
       - uses: actions/checkout@v5
-      - name: Sluice knows which distribution this is
-        run: |
-          found="$(sh bin/sluice-distro family)"
-          echo "sluice-distro says: $found ($(sh bin/sluice-distro name))"
-          if [ "$found" != "${{ matrix.family }}" ]; then
-            echo "::error::bin/sluice-distro says $found, but this is ${{ matrix.family }}"
-            exit 1
-          fi
       - name: Install what Sluice's installer asks for, and what the checks use
         timeout-minutes: 15
         run: |
-          # (0.16.0-beta.1) a distribution's servers can time out (openSUSE's did, every repository at once): each install
-          # is tried three times, a minute apart, reading the package lists again first. A wrong package name still
-          # fails, on the third try. openSUSE's main server stayed out of reach from GitHub for all three, so there each
-          # new try goes to the other of its two servers: download.opensuse.org, or its copy on a CDN, cdn.opensuse.org
-          # (the same repositories, signed with the same key, reached another way).
-          other_suse_server() {
-            local repos=(/etc/zypp/repos.d/*.repo)
-            if grep -q "download.opensuse.org" "${repos[@]}"; then
-              sed -i -E "s#https?://download.opensuse.org#https://cdn.opensuse.org#" "${repos[@]}"
-            else
-              sed -i -E "s#https?://cdn.opensuse.org#http://download.opensuse.org#" "${repos[@]}"
-            fi
-            echo "openSUSE's packages now come from: $(grep -ho "https\?://[a-z.]*opensuse.org" "${repos[@]}" | sort -u | tr '\n' ' ')"
-          }
-          again() {
-            local try
-            for try in 1 2 3; do
-              "$@" && return 0
-              [ "$try" = 3 ] && return 1
-              echo "::warning::try $try of 3 failed (the package servers may be down for a moment); again in 60 seconds"
-              sleep 60
-              case "$1" in
-                zypper) other_suse_server; zypper --non-interactive refresh || true ;;
-                apt-get) apt-get update || true ;;
-              esac
-            done
-          }
-          # Sluice's own list: if a name in it is wrong here, the package manager stops and this step fails.
-          sluice="$(sh bin/sluice-distro packages pipewire pulse session pactl qtquick xcb gl clang pwdev qtdev)"
+          # Sluice's own list: if a name in it is wrong, pacman stops and this step fails.
+          sluice="$(sh bin/sluice-distro packages pipewire pulse session pactl qtquick xcb clang pwdev qtdev)"
           echo "Sluice's packages: $sluice"
+          [ -n "$sluice" ]
           # and what the checks themselves use (the compilers, Python, the PipeWire test's tools, zip for the tests)
-          case "${{ matrix.family }}" in
-            debian) extra="rustup g++ pkg-config python3 dbus wireplumber pipewire-bin procps zip unzip curl file" ;;
-            fedora) extra="rustup gcc-c++ pkgconf-pkg-config python3 dbus-daemon wireplumber pipewire-utils procps-ng zip unzip curl file findutils" ;;
-            arch) extra="rustup gcc pkgconf python dbus wireplumber procps-ng zip unzip curl file" ;;
-            suse) extra="rustup gcc-c++ pkgconf python3 dbus-1 wireplumber pipewire-tools procps zip unzip curl file findutils" ;;
-          esac
-          read -ra pkgs <<< "$sluice $extra"   # (one package per word)
-          case "${{ matrix.family }}" in
-            debian) again apt-get install -y --no-install-recommends "${pkgs[@]}" ;;
-            fedora) again dnf install -y "${pkgs[@]}" ;;
-            arch) again pacman -S --noconfirm --needed "${pkgs[@]}" ;;
-            suse) again zypper --non-interactive install "${pkgs[@]}" ;;
-          esac
+          read -ra pkgs <<< "$sluice rustup gcc pkgconf python dbus wireplumber procps-ng zip unzip curl file"
+          for try in 1 2 3; do
+            pacman -S --noconfirm --needed "${pkgs[@]}" && exit 0
+            [ "$try" = 3 ] && exit 1
+            echo "::warning::try $try of 3 failed (the package servers may be down for a moment); again in 60 seconds"
+            sleep 60
+          done
       - name: Install the pinned Rust toolchain with rustfmt and clippy (rust/sluice_dsp/rust-toolchain.toml)
         run: |
-          # (Fedora's rustup package gives rustup-init, which sets rustup up in ~/.cargo first)
-          if ! command -v rustup >/dev/null 2>&1; then rustup-init -y --profile minimal --default-toolchain none; fi
-          export PATH="$HOME/.cargo/bin:$PATH"
           # (the whole PATH for the later steps, not GITHUB_PATH: in a container GitHub can make PATH from the image's own
           # settings plus what was added, and an image that declares none was left with only ~/.cargo/bin, so the next
           # step could not even find bash. 0.15.0-beta.27)
+          export PATH="$HOME/.cargo/bin:$PATH"
           echo "PATH=$PATH" >> "$GITHUB_ENV"
           version="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust/sluice_dsp/rust-toolchain.toml)"
           rustup toolchain install "$version" --profile minimal --component rustfmt --component clippy
@@ -221,7 +126,7 @@ jobs:
             rust/sluice_dsp/target
             rust/sluice_app/target
             rust/sluice_cli/target
-          key: cargo-${{ matrix.family }}-${{ hashFiles('rust/sluice_dsp/Cargo.lock', 'rust/sluice_app/Cargo.lock', 'rust/sluice_cli/Cargo.lock') }}
+          key: cargo-arch-${{ hashFiles('rust/sluice_dsp/Cargo.lock', 'rust/sluice_app/Cargo.lock', 'rust/sluice_cli/Cargo.lock') }}
       - name: Check, build and test the Rust code, draw the window, run the script tests (scripts/check.sh rust tests)
         run: bash scripts/check.sh rust tests
       - name: Sluice against a real PipeWire (scripts/check.sh pipewire; a private PipeWire, never a desktop's)

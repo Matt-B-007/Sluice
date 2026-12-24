@@ -58,7 +58,7 @@ Python (its settings are in `ruff.toml`; versions are pinned in `scripts/tool-ve
 | `rust/sluice_app/qml` | the window, drawn (0.16.0-beta.1): `Main.qml`, `Theme.qml` (the colours and fonts), `MixerPage.qml` (the mic card `MicCard.qml`, the cards `ChannelCard.qml`, `OutputCard.qml`), `StripPage.qml` (a narrow window), `SystemPage.qml` (Audio health and the settings' cards), `LevelDial.qml` and `BlockRing.qml` (the circles), `VoiceAdvanced.qml`, `ChannelMenu.qml`, `AddChannelSheet.qml`, `FirstRun.qml`, `SluiceDialog.qml` (every popup's frame) |
 | `rust/sluice_cli/src` | the command line: `main.rs` (the options), `desktop.rs` (the menu entry, the start script, login), `diagnose.rs` (the setup check), `uninstall.rs` |
 | `bin/sluice` | the command: sends each command to the window or the command line |
-| `bin/sluice-distro` | the distribution's family and package names (the installer and both programs use it) |
+| `bin/sluice-distro` | whether this is CachyOS, and the package names (the installer and both programs use it) |
 | `sluice/` | the version (`__init__.py`, the one place it is written, which every updater and installer reads: not code), and the data the program shows (pictures, fonts, the newest sections of the changelog) |
 | `tools/` | developer tools: `release.sh`, `check-version.py`, `make-logo.py` (draws with PySide6), `aur-update.sh`, the window's and the command line's tests against PipeWire |
 | `tests/` | the script tests (`tests/run.sh` runs every `test_*` function in `tests/test-*.sh`, each with its own pretend home folder) |
@@ -102,7 +102,7 @@ removes what an older Sluice left behind.
   computer. The window's own view code
   (`applySnapView` in `Main.qml`) is what opens each screen, for the pictures and for the robot.
 - `tests/run.sh`: the installer, the uninstaller, the menu entry and its start script, the `sluice` command, get.sh with
-  no Python on the PATH, the distribution list and the release rules (one *What's new*, the version everywhere, a licence
+  no Python on the PATH, the package list and the release rules (one *What's new*, the version everywhere, a licence
   line in every file).
 - `scripts/check.sh pipewire`: the window and the command line against a real, private PipeWire and WirePlumber (it
   never touches a desktop's sound): devices, defaults, links, an app moved, the sound measured at the pretend headphones,

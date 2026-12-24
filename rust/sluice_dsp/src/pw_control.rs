@@ -7,8 +7,8 @@
 //! The devices are owned by this connection (object.linger is false): if Sluice stops for any reason, crash included,
 //! PipeWire removes them and the session manager falls back to your real devices by itself.
 //!
-//! PipeWire objects are not thread-safe, so they all live on one thread running a PipeWire main loop. Python talks to it
-//! through a channel; the picture of the graph is kept in a shared, locked structure Python reads whenever it likes.
+//! PipeWire objects are not thread-safe, so they all live on one thread running a PipeWire main loop. The engine talks
+//! to it through a channel; the picture of the graph is kept in a shared, locked structure it reads whenever it likes.
 
 use pipewire as pw;
 use pw::link::Link;
@@ -453,8 +453,7 @@ fn run_loop(
     meta_proxies.borrow_mut().clear();
 }
 
-/// Sluice's control connection to PipeWire (see the module comment), in plain Rust (0.15.0-beta.16: the Rust window's;
-/// `PwControl` is the same for Python). A call that waits for PipeWire gives up after five seconds.
+/// Sluice's control connection to PipeWire (see the module comment). A call that waits for PipeWire gives up after five seconds.
 pub struct ControlCore {
     sender: Mutex<Option<pw::channel::Sender<Cmd>>>,
     graph: Arc<Mutex<Graph>>,
@@ -549,7 +548,7 @@ impl ControlCore {
     }
 
     /// The whole graph as JSON: {"nodes": [{"id", props...}], "ports": [{"id", "node", props...}], "links": [{"id",
-    /// "out_node", "out_port", "in_node", "in_port"}], "generation"} (the same as Python's snapshot()).
+    /// "out_node", "out_port", "in_node", "in_port"}], "generation"}.
     pub fn snapshot(&self) -> serde_json::Value {
         use serde_json::{json, Map, Value};
         let Ok(g) = self.graph.lock() else {

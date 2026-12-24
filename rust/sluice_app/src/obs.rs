@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The connection to OBS (obs_ws.py in the Python window): OBS's WebSocket server, found from OBS's own settings
+//! The connection to OBS: OBS's WebSocket server, found from OBS's own settings
 //! (installed normally, as a Flatpak or as a Snap), so you type nothing. The password is read from OBS's file each time
 //! and passed on to OBS; Sluice keeps it nowhere: not in its settings, its log or a report.
 //!
@@ -173,7 +173,7 @@ pub struct State {
     pub sources: std::collections::BTreeMap<String, Source>,
 }
 
-/// One of OBS's sound sources (0.15.0-beta.21: its fader, its sound and whether you hear it, as the Python window had).
+/// One of OBS's sound sources (0.15.0-beta.21: its fader, its sound and whether you hear it).
 #[derive(Clone, Debug, Default)]
 pub struct Source {
     pub kind: String,
@@ -661,7 +661,7 @@ fn session(
                             s.recording = e["outputActive"].as_bool().unwrap_or(false)
                         }),
                         // a media or browser source just added in OBS is set to Monitor and Output, once: your stream
-                        // gets it and you hear it (the Python window did the same)
+                        // gets it and you hear it
                         "InputCreated"
                             if {
                                 let kind = e["inputKind"].as_str().unwrap_or("");

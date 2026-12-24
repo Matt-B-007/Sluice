@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `sluice --uninstall`: removes Sluice in steps you see first (uninstall.py in the Python window).
+//! `sluice --uninstall`: removes Sluice in steps you see first.
 //!
 //! * keep my settings (--keep-settings): the program and everything it left around go; your settings folder (channels,
 //!   effects, presets) and your logs stay, in case you install Sluice again;

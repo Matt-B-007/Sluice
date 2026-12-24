@@ -80,6 +80,7 @@ impl Engine {
                     .filter(|c| c.separate)
                     .map(|c| format!("{}_mic", c.solo_sink_name())),
             )
+            .chain([MIC_FEED_SOURCE.to_string()])
             .collect();
         let mut channels = Vec::new();
         for c in &settings.channels {
@@ -111,6 +112,10 @@ impl Engine {
             .collect();
         let mut feeds = vec![json!({"node": FEED_SINK,
             "out_ports": [format!("{CLIENT}:out_{FEED}_L"), format!("{CLIENT}:out_{FEED}_R")], "required": false})];
+        if settings.voice_mic().is_some() {
+            feeds.push(json!({"node": MIC_FEED_SOURCE,
+                "out_ports": [format!("{CLIENT}:out_{MIC_FEED}_L"), format!("{CLIENT}:out_{MIC_FEED}_R")], "required": false}));
+        }
         for c in settings.channels.iter().filter(|c| c.separate) {
             feeds.push(json!({"node": format!("{}_mic", c.solo_sink_name()),
                 "out_ports": [format!("{CLIENT}:out_solo_{}_L", c.id), format!("{CLIENT}:out_solo_{}_R", c.id)],

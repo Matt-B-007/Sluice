@@ -45,6 +45,7 @@ game's settings.
 |---|---|---|
 | Your desktop's sound settings, every app | **Sluice: Desktop** | the default output while Sluice runs: every app on no other channel plays here |
 | Every *microphone* list (Discord, games, browsers) | **Sluice: Mic** | the default microphone while Sluice runs: your microphone after its effects |
+| The same lists, for OBS | **Sluice: Mic for OBS** | your microphone as your stream gets it, with its Stream level and mute; OBS is given this one by itself |
 | OBS *Audio Input Capture* | **Sluice: Stream** | the stream mix: what your audience hears (called Sluice: Broadcast until 0.16) |
 | OBS *Audio Input Capture* | **Sluice: Game for OBS**, **Sluice: Music for OBS**, ... | just that one channel, after its effects, following its Stream ring and mute |
 | Nowhere (hidden) | Play to Sluice (Game), ... | where a channel's apps play in; Sluice puts each app there itself |
@@ -459,7 +460,10 @@ a Solo included. **Play back 5 s** (called *Hear myself* before 0.16.0-beta.6, w
 five seconds of your microphone after its effects, then plays them on your headphones; with the microphone muted it says so instead of playing silence, and if recording or playing fails it says
 why (0.16.0-beta.2).
 
-**Listen** (0.16.0-beta.6), under the mic's dial beside its Stream level, is the white outer ring: what you hear of your own
+**Stream …%** (0.16.0-beta.8), under the mic's dial, is your level on the stream and the button that mutes you there: your
+viewers no longer hear you, a voice chat still does (Shift+M does the same). *Mute mic* is for everyone.
+
+**Listen** (0.16.0-beta.6), under the mic's dial beside it, is the white outer ring: what you hear of your own
 voice in your headphones, live. It is off unless you turn it on (a new install starts with it off), and stays as you leave
 it. On, the white ring moves with your voice. You hear yourself a little late, as the sound goes through Sluice first; the
 first time, Sluice says so. While the microphone is muted the switch is greyed out. (Before 0.16.0-beta.6 the mic card had
@@ -590,8 +594,10 @@ lists them). In OBS, set Desktop Audio and Mic/Auxiliary Audio to *Disabled* fir
 Don't also record Sluice: Stream, or those channels are in the recording twice (Sluice warns).
 
 Each one carries only that channel, after its effects, and follows the channel's Stream ring and mute (and the whole
-Stream's), so muting Stream mutes it in OBS too. Sluice: Mic is the exception: it is the default microphone, so voice
-chats keep working when Stream is muted; *Mute my microphone* (Ctrl+M) mutes it. The devices exist only while Sluice is
+Stream's), so muting Stream mutes it in OBS too. That goes for your microphone as well (0.16.0-beta.8): *Sluice: Mic* itself stays
+at full level, because voice chats hear it, so Sluice gives OBS its own copy, **Sluice: Mic for OBS**, which follows the
+microphone's Stream. You need not change anything in OBS: with Sluice: Mic (or *Default*) chosen there, Sluice switches it
+over within half a second. *Mute my microphone* (Ctrl+M) mutes you everywhere. The devices exist only while Sluice is
 running.
 
 ## Circles and meters

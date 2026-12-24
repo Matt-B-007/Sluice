@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The mixer as the window sees it: the settings (channels, mixes, choices) as JSON for QML, and the changes the window
-//! makes, written back to the same settings file the Python window uses. Unknown keys are kept as they are.
+//! makes, written back to the settings file. Unknown keys are kept as they are.
 
 use std::path::PathBuf;
 use std::pin::Pin;

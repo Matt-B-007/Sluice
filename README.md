@@ -1,14 +1,15 @@
 # Sluice
 
-An open-source virtual audio mixer for Linux (PipeWire). Put your mic, games, music and chat on separate
+An open-source virtual audio mixer for **CachyOS** (PipeWire). Put your mic, games, music and chat on separate
 **channels**, decide what *you* hear and what your *audience* hears, and clean up your voice with built-in effects.
 
 
 ![Sluice's mixer in demo mode: the mic card with its voice dials, the channels' circles and Output](docs/screenshot.png)
 
-> **Beta, on its way to 1.0.** Sluice works on the system it was developed on (CachyOS, PipeWire, an Elgato Wave XLR Pro)
-> and has automated tests, but it has had little testing elsewhere: [help test it](docs/TESTING.md). Please report
-> problems: run `sluice --report` and open an [issue](https://github.com/Matt-B-007/Sluice/issues) with the file. The newest version is on the
+> **Beta, on its way to 1.0, and for CachyOS only for now.** It is made and used every day on CachyOS (KDE Plasma on
+> Wayland, PipeWire, an Elgato Wave XLR Pro) and has automated tests. Other systems may come after 1.0; they are not
+> tested or supported today. Please report problems: run `sluice --report` and open an
+> [issue](https://github.com/Matt-B-007/Sluice/issues) with the file. The newest version is on the
 > [releases page](https://github.com/Matt-B-007/Sluice/releases).
 >
 > **Questions, chat or a problem you are not sure is a bug?** Join the [Discord server](https://discord.gg/awDvJ5Vj2S)
@@ -65,7 +66,17 @@ A narrow window becomes a strip, one row for each channel, with **System** at th
 
 ![The strip: a row for each channel with a small circle, its two levels, Link and M](docs/strip.png)
 
-## What's new in 0.16.0-beta.7
+## What's new in 0.16.0-beta.8
+**Muting your microphone on the stream now really mutes it in OBS.**
+- **The microphone's Stream mute and level reach OBS.** They were shown, but OBS kept hearing your microphone at full
+  level. Voice chats such as Discord are not touched by it: *Mute mic* is still the one for everyone.
+- **A button for it on the mic card**: the Stream level under the dial. Before, only Shift+M did it.
+- **On air** says when your microphone is muted on the stream only, and no longer says that OBS records nothing when it
+  records your channels one by one.
+- **Your own voice presets can be deleted** (Advanced › Your own).
+- **Sluice is for CachyOS only for now**: the installer, the tests and the guide no longer cover other systems.
+
+### In beta.7
 Bug fixes, most of them from a search through the code.
 - **A game that closes its sound and opens it again stays on Game**: No Asteroids, Halo and Shred a Billion went back to
   Desktop.
@@ -75,45 +86,26 @@ Bug fixes, most of them from a search through the code.
 - **Reset all settings** asks about your apps again; a question about a new app waits until you open the window.
 - The silent-microphone warning no longer counts a very quiet microphone, and *Play back 5 s* is no longer cut off.
 
-### In beta.6
-- **Listen**, under the mic's dial: hear yourself live, and turn it off again. It is the white ring, which had no button
-  on the mic card. Off unless you turn it on; greyed out while the microphone is muted.
-- **Play back 5 s** is the new name of *Hear myself* (it records five seconds and plays them back; it never listened live).
-- **The rings go clear in silence**: a microphone's hiss or a hum no longer keeps a sliver lit.
-- **The bug report** gives each channel's level as it was made.
-
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 
 ## Status: please read
 
 Sluice is in beta, on its way to 1.0 ([what is left](docs/ROAD-TO-1.0.md)). The mixing engine, effects, routing, the PipeWire
 connection and the interface are covered by automated tests (Rust tests, script tests, and runs against a real PipeWire),
-and every part of the window is drawn, at three sizes, on every change. Day to day it is used on CachyOS with KDE on Wayland (PipeWire 1.6, WirePlumber 0.5).
-**Not yet confirmed elsewhere**: other distributions, GNOME, X11, Stream Deck buttons, and recording devices on channels
-other than Mic. If you can try one of those, [docs/TESTING.md](docs/TESTING.md) says how. If something does not work, use
-**System › Report a problem** (or `sluice --report`) and send the file: see [Logs and bug reports](docs/GUIDE.md#logs-and-bug-reports).
+and every part of the window is drawn, at five sizes, on every change. Day to day it is used on CachyOS with KDE on Wayland
+(PipeWire 1.6, WirePlumber 0.5). **Not yet confirmed**: CachyOS with another desktop or X11, a microphone other than the
+Wave XLR Pro, Stream Deck buttons, and recording devices on channels other than Mic. If you can try one of those,
+[docs/TESTING.md](docs/TESTING.md) says how. If something does not work, use **System › Report a problem** (or
+`sluice --report`) and send the file: see [Logs and bug reports](docs/GUIDE.md#logs-and-bug-reports).
 System › Updates › Go back returns to the version before in one click.
 
 ## Install
 
-Sluice needs a Linux desktop that runs **PipeWire** with **WirePlumber** (and pipewire-pulse, which most apps use) and
-**Qt 6's Qt Quick**. Most current distributions qualify. It does **not** work on systems that still use plain PulseAudio
-(Sluice says so). The release zip carries Sluice's two programs ready-built for x86_64, for Arch, Fedora 40+, Ubuntu
-24.04+, Debian 13 and newer (glibc 2.39 or later); on another CPU or an older system, `install.sh` builds them, which needs
-Rust, clang and PipeWire's and Qt 6's development files (it says which packages).
+Sluice is for **CachyOS**, which comes with what it needs: PipeWire with WirePlumber and pipewire-pulse, and Qt 6's Qt
+Quick. The release zip carries Sluice's two programs ready-built for x86_64. (Another system made from Arch has the same
+packages and may work, but nobody has tested it. On anything else the installer says that Sluice is only for CachyOS.)
 
-### On Arch, CachyOS, EndeavourOS or Manjaro: from the AUR
-
-```bash
-yay -S sluice        # or: paru -S sluice
-```
-
-The package builds Sluice's two programs on your computer, puts Sluice in your applications menu and installs what it
-needs from Arch's own repositories. It is updated with the rest of your system (`yay -Syu`); Sluice's own updater says so
-and leaves it to your package manager. (Settings stay in `~/.config/sluice` either way. If you used `install.sh` before,
-uninstall that copy first (**System › Backup › Uninstall**), so there is one Sluice.)
-
-### The easiest way on any distribution: one command
+### The easy way: one command
 
 Open a terminal and paste this line:
 
@@ -127,8 +119,8 @@ standard asks. The line above works in fish, zsh and bash alike.) Options go aft
 has no checksum) and `--uninstall` (remove Sluice).
 
 It finds the newest release on GitHub, downloads its zip, checks it against the release's `.sha256` file (and stops if
-they do not match), installs it with `install.sh` (below) and deletes the download. It shows the package command for your
-distribution and asks before running it. **Run the same line again at any time to update or repair Sluice**; your settings
+they do not match), installs it with `install.sh` (below) and deletes the download. It shows the package command and asks
+before running it. **Run the same line again at any time to update or repair Sluice**; your settings
 stay. Add `-s -- --beta` after `bash` for the newest test version, or `-s -- --version 0.12.1` for a particular one.
 No `curl`? Use `wget -qO- <the same address> | bash`.
 
@@ -138,7 +130,7 @@ Open the [latest release](https://github.com/Matt-B-007/Sluice/releases) and dow
 
 ```bash
 unzip sluice-v0.12.2.zip && cd sluice
-./install.sh              # shows the package command for your distribution and asks before running it
+./install.sh              # shows the package command and asks before running it
 ./install.sh --dry-run    # only shows what it would do
 ```
 
@@ -155,23 +147,16 @@ Options: `--yes` skips the questions (and keeps the download folder), `--no-syst
 **Installed before 0.12.0?** Sluice then runs from the folder you downloaded: run `install.sh` from a new release zip,
 which puts it in its own folder (your settings stay), then delete the old folder.
 
-### Supported distributions
+### The packages
 
-| Family | System packages |
-|---|---|
-| Arch, CachyOS, Manjaro, EndeavourOS | `sudo pacman -S --needed pipewire pipewire-pulse wireplumber libpulse xcb-util-cursor qt6-declarative qt6-base` |
-| Debian, Ubuntu (24.04+), Linux Mint, Pop!_OS | `sudo apt install pipewire pipewire-pulse wireplumber pulseaudio-utils libxcb-cursor0 libgl1 libegl1 libxkbcommon-x11-0 libfontconfig1 qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtqml-workerscript qml6-module-qt-labs-platform libqt6widgets6` |
-| Fedora, Nobara | `sudo dnf install pipewire pipewire-pulseaudio wireplumber pulseaudio-utils xcb-util-cursor mesa-libGL mesa-libEGL libxkbcommon-x11 fontconfig qt6-qtdeclarative qt6-qtbase-gui` |
-| openSUSE | `sudo zypper install pipewire pipewire-pulseaudio wireplumber pulseaudio-utils libxcb-cursor0 Mesa-libGL1 Mesa-libEGL1 libxkbcommon-x11-0 fontconfig qt6-declarative-imports libQt6Widgets6` |
+`sudo pacman -S --needed pipewire pipewire-pulse wireplumber libpulse xcb-util-cursor qt6-declarative qt6-base`
 
-Only the Arch family has been run for real. The others use each distribution's documented package names and are
-covered by the script tests, but if one is wrong for your release, tell me with `sluice --report`.
-`sluice --diagnose` prints the right command for *your* distribution next to anything that is missing.
+CachyOS usually has all of these. The installer shows this command and asks before running it.
 
 #### The setup check
 
 `sluice --diagnose` (or **System › Check my setup**) lists everything Sluice uses from your system: whether each part is
-here, and the command that installs it on your distribution. Sluice never installs anything itself. When the window
+here, and the command that installs it. Sluice never installs anything itself. When the window
 cannot start because Qt Quick is missing, `sluice` prints the command that installs it (and shows it as a notification).
 The bug report and `install.sh` run the same check.
 
@@ -183,17 +168,17 @@ The bug report and `install.sh` run the same check.
 | pipewire-pulse | needed | how your apps reach PipeWire |
 | a system tray | optional | keeping Sluice in the tray when its window is closed |
 
-#### Other distributions, or building it yourself
+#### Building it yourself
 
-You need PipeWire with WirePlumber (and pipewire-pulse for your apps) running as your user and Qt 6's Qt Quick; to build
-the programs: Rust, clang, and PipeWire's and Qt 6's development files. Then, in the unpacked folder (or a git clone):
+You need Rust, clang, and PipeWire's and Qt 6's development files:
+`sudo pacman -S --needed rust clang pipewire qt6-base qt6-declarative`. Then, in a git clone:
 
 ```bash
 ./install.sh --no-system     # builds bin/sluice-window and bin/sluice-cli when the folder has no ready-made ones
 sluice --diagnose
 ```
 
-- `pipewire-jack` is not needed by Sluice (0.15.0); keep it if other programs use it.
+- `packaging/aur` has a recipe for an Arch package. It is not on the AUR yet, so `yay -S sluice` does not work.
 
 ## First run, step by step
 

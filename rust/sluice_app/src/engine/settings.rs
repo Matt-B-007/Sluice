@@ -230,12 +230,19 @@ impl Settings {
     pub fn default_mic(&self) -> Option<&Channel> {
         self.channels.iter().find(|c| !c.devices.is_empty())
     }
+    /// The microphone voice chats hear (Sluice: Mic, the default microphone while Sluice runs).
+    pub fn voice_mic(&self) -> Option<&Channel> {
+        self.default_mic().filter(|c| c.separate)
+    }
     pub fn mix(&self, id: &str) -> Option<&Mix> {
         self.mixes.iter().find(|m| m.id == id)
     }
-    /// The gain of a channel's own device: an app channel's follows Broadcast; a microphone's stays at full level.
+    /// The gain of a channel's own device: it follows Stream, except Sluice: Mic's, which stays at full level for voice
+    /// chats (OBS has its own copy of that one: MIC_FEED). (0.16.0-beta.8: a second microphone's or a capture card's stayed at
+    /// full level too, so muting its Stream did not mute it in OBS.)
     pub fn own_device_gain(&self, channel: &Channel) -> f64 {
-        if !channel.devices.is_empty() || !self.devices_follow_broadcast {
+        let voice = self.voice_mic().is_some_and(|m| m.id == channel.id);
+        if voice || !self.devices_follow_broadcast {
             return 1.0;
         }
         match self.mix(STREAM) {
@@ -277,6 +284,11 @@ impl Settings {
             FEED_SINK.into(),
             sink(FEED_DESCRIPTION, HIDDEN_CLASS),
         ));
+        if let Some(mic) = self.voice_mic() {
+            // (in the lists as the other channels' devices for OBS are, so it can be picked there too)
+            let d = format!("Sluice: {} for OBS", mic.label);
+            out.push((d.clone(), MIC_FEED_SOURCE.into(), source(&d)));
+        }
         for c in &self.channels {
             let class = if c.is_desktop() {
                 SINK_CLASS
@@ -305,10 +317,13 @@ impl Settings {
             .collect()
     }
 
-    /// The node's outputs: every mix, the feed for OBS's Desktop Audio, each channel's own device.
+    /// The node's outputs: every mix, the feeds for OBS (Desktop Audio, your microphone), each channel's own device.
     pub fn output_ids(&self) -> Vec<String> {
         let mut ids: Vec<String> = self.mixes.iter().map(|m| m.id.clone()).collect();
         ids.push(FEED.into());
+        if self.voice_mic().is_some() {
+            ids.push(MIC_FEED.into());
+        }
         ids.extend(
             self.channels
                 .iter()

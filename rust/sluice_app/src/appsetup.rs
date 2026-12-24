@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! 0.15.0-beta.17: what Help › Set up your apps shows (app_setup.py in the Python window): a card per app (Discord, OBS,
+//! 0.15.0-beta.17: what Help › Set up your apps shows: a card per app (Discord, OBS,
 //! games, browsers and music, calls), each with numbered steps in the app's own words and live checks that tick themselves,
 //! and the things that need a look at the top. It only reads what the engine already knows: what plays, what records,
 //! and what the settings say.
@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 
 use serde_json::{json, Value};
 
-use crate::engine::{Live, Recording, FEED_SINK, RECORDERS, VOICE_APPS};
+use crate::engine::{Live, Recording, FEED_SINK, MIC_FEED_SOURCE, RECORDERS, VOICE_APPS};
 
 const DISCORD: [&str; 7] = [
     "discord",
@@ -363,11 +363,21 @@ fn obs_card(
         .channels
         .iter()
         .filter(|c| c.separate && stream.as_ref().is_none_or(|m| c.route_gain(m) > 0.0))
-        .map(|c| (format!("{}_mic", c.solo_sink_name()), c.solo_description()))
+        .map(|c| {
+            if parsed.voice_mic().is_some_and(|m| m.id == c.id) {
+                // (0.16.0-beta.8: OBS's own copy of your microphone, which follows its Stream level and mute)
+                let name = format!("Sluice: {} for OBS", c.label);
+                (MIC_FEED_SOURCE.to_string(), name)
+            } else {
+                (format!("{}_mic", c.solo_sink_name()), c.solo_description())
+            }
+        })
         .collect();
+    // (Sluice: Mic itself for a moment, until Sluice gives OBS its own copy of it)
+    let has_mic = nodes.contains(mic_target) || nodes.contains(MIC_FEED_SOURCE);
     let per = nodes
         .iter()
-        .any(|n| *n != mic_target && wanted.iter().any(|(w, _)| w == n));
+        .any(|n| *n != MIC_FEED_SOURCE && wanted.iter().any(|(w, _)| w == n));
     let auto = settings["obs_desktop_auto"].as_bool() != Some(false);
     let one_checks = vec![
         check(
@@ -382,11 +392,7 @@ fn obs_card(
             None,
         ),
         check(
-            if nodes.contains(mic_target) {
-                Some(true)
-            } else {
-                None
-            },
+            if has_mic { Some(true) } else { None },
             "Mic/Aux is Sluice: Mic",
             None,
         ),
@@ -439,7 +445,7 @@ fn obs_card(
     let status = if obs_recs.is_empty() {
         json!({"ok": null, "text": if running { "OBS is open, not recording from Sluice yet" } else { "Not open now" }})
     } else if nodes.contains(FEED_SINK) {
-        json!({"ok": true, "text": format!("Records all your channels{}", if nodes.contains(mic_target) { " and Sluice: Mic" } else { "" })})
+        json!({"ok": true, "text": format!("Records all your channels{}", if has_mic { " and your microphone" } else { "" })})
     } else if per {
         let got: Vec<String> = wanted
             .iter()
@@ -507,7 +513,7 @@ fn obs_card(
             None,
         )
     }];
-    // OBS's own sound on a channel of its own, muted in Broadcast (0.15.0-beta.21, as the Python window had)
+    // OBS's own sound on a channel of its own, muted in Broadcast (0.15.0-beta.21)
     let obs_channel = parsed.channels.iter().find(|c| {
         c.apps
             .iter()
@@ -675,7 +681,7 @@ mod tests {
         );
         assert_eq!(
             s["cards"][1]["status"]["text"],
-            "Records all your channels and Sluice: Mic"
+            "Records all your channels and your microphone"
         );
         let apps = s["cards"][2]["checks"].to_string();
         assert!(

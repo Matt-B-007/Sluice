@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `sluice --diagnose` (and its old name, --self-test): checks every moving part and says what is missing, with the command that
-//! installs it on your distribution (diagnose.py and setup_check.py in the Python window). Each line starts with
+//! installs it. Each line starts with
 //! OK, FAIL (Sluice needs it), MISS (optional, missing) or -- (not checked here).
 
 use std::path::{Path, PathBuf};
@@ -55,7 +55,7 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).to_string())
 }
 
-/// The command that installs what is named on this distribution (bin/sluice-distro, the installer's list).
+/// The command that installs what is named (bin/sluice-distro, the installer's list).
 pub fn install_command(needs: &[&str]) -> String {
     let script = beside("sluice-distro");
     let mut args: Vec<String> = vec![];
@@ -73,9 +73,7 @@ pub fn install_command(needs: &[&str]) -> String {
         .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| {
-            "install the equivalent packages for your distribution (see the README)".into()
-        })
+        .unwrap_or_else(|| "see the README for the packages Sluice needs".into())
 }
 
 /// Can the window start here? (Its program loads only when Qt 6's libraries are there.)

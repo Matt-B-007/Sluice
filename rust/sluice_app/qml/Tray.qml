@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Sluice in the system tray (ui_tray in the Python window): the logo, lit while you talk, red while your microphone is
+// Sluice in the system tray: the logo, lit while you talk, red while your microphone is
 // muted, grey while the audio is not running, with a status dot; a click shows or hides the window. Loaded at run time:
 // without Qt's platform module (or a tray), Sluice runs without it.
 import QtQuick

@@ -61,8 +61,7 @@ impl qobject::Mixer {
         let data = &self.rust().data;
         let parsed = crate::engine::Settings::from_json(data);
         let mic_target = parsed
-            .default_mic()
-            .filter(|c| c.separate)
+            .voice_mic()
             .map(|c| format!("{}_mic", c.solo_sink_name()))
             .unwrap_or_default();
         let real =

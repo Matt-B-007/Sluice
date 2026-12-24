@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Remote control (control_socket.py in the Python window): other programs and devices drive the mixer through a Unix
+//! Remote control: other programs and devices drive the mixer through a Unix
 //! socket in your private runtime folder. The service's listener (sluice_dsp::service::control) accepts connections,
 //! hangs up on any other user and reads each request; this answers them, and is also the `sluice ctl` client.
 //!

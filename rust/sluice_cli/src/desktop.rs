@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Sluice in the desktop's applications menu, and starting it at login (launcher.py in the Python window).
+//! Sluice in the desktop's applications menu, and starting it at login.
 //!
 //! Everything goes in your own folders, nothing needs root: the menu entry in ~/.local/share/applications, the icons in
 //! ~/.local/share/icons, and a small start script in ~/.local/share/sluice (it keeps what went wrong in launcher.log,

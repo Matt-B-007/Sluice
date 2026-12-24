@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Help › Uninstall Sluice (0.15.0-beta.17; ui_uninstall in the Python window): the list of what goes first, then Sluice
+// Help › Uninstall Sluice (0.15.0-beta.17): the list of what goes first, then Sluice
 // closes and the command-line program removes it (sluice --uninstall --yes), checking that nothing is left.
 import QtQuick
 import Sluice

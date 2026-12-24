@@ -289,6 +289,47 @@ done
 kill "$obs" "$zoom" 2>/dev/null || true
 "$routed" || fail "OBS's Desktop Audio was not given the feed, or the call app was not given Sluice: Mic: $(pw-metadata -n default 2>/dev/null | grep target.object)"
 
+doing "your microphone muted on the stream is muted in OBS, and not in a voice chat"
+# (0.16.0-beta.8) OBS and a call app both pick Sluice: Mic. It stays at full level for the call, so OBS is given its own copy,
+# which follows the microphone's Stream. A tone goes into the pretend microphone, and what each of the two hears is measured.
+# (the tone is linked by hand: an app cannot be told to play into a microphone)
+long_tone="$XDG_RUNTIME_DIR/long.wav"
+python3 -c "import wave,sys; r=wave.open(sys.argv[1]); d=r.readframes(r.getnframes()); w=wave.open(sys.argv[2],'wb'); w.setparams(r.getparams()); w.writeframes(d*8)" \
+    "$XDG_RUNTIME_DIR/tone.wav" "$long_tone"
+pw-cat --playback -P '{ node.name = "mic_tone" node.autoconnect = false application.name = "mic_tone" node.link-group = "mic_tone" }' "$long_tone" >/dev/null 2>&1 &
+player=$!
+for _ in $(seq 1 30); do
+    if pw-link mic_tone:output_FL fake_mic:input_FL 2>/dev/null && pw-link mic_tone:output_FR fake_mic:input_FR 2>/dev/null; then break; fi
+    sleep 0.2
+done
+pw-link -l 2>/dev/null | grep -A1 'mic_tone:output_FL' | grep -q fake_mic || fail "the tone could not be linked into the pretend microphone"
+# hears APP: the loudest thing APP hears of Sluice: Mic in a second and a half (after it has had half a second to be moved)
+hears() {
+    local file="$XDG_RUNTIME_DIR/hears-$1.wav"
+    timeout 3 pw-record -P "{ application.name = \"$1\" application.process.binary = \"$1\" }" --target sluice_solo_mic_mic \
+        --rate 48000 --channels 2 --format s16 "$file" >/dev/null 2>&1 || true
+    python3 - "$file" <<'PY'
+import struct, sys, wave
+w = wave.open(sys.argv[1])
+data = w.readframes(w.getnframes())
+v = struct.unpack("<%dh" % (len(data) // 2), data)[-96000:]  # (the last second)
+print(max((abs(x) for x in v), default=0))
+PY
+}
+ctl mute mic --mix stream off >/dev/null || fail "sluice ctl could not unmute the microphone's Stream"
+obs_on="$(hears obs)"
+grep -q "obs's recording (obs-mic): sluice_solo_mic_mic -> sluice_obs_mic" "$XDG_RUNTIME_DIR/window.log" ||
+    fail "OBS was not given its own copy of the microphone: $(grep 'recording (' "$XDG_RUNTIME_DIR/window.log" | tail -n 3)"
+ctl mute mic --mix stream on >/dev/null || fail "sluice ctl could not mute the microphone's Stream"
+obs_off="$(hears obs)"
+call_off="$(hears zoom)"
+echo "      heard: OBS $obs_on, and with the microphone's Stream muted $obs_off; the call app then $call_off" >&2
+[ "$obs_on" -gt 300 ] || fail "OBS did not hear the microphone at all ($obs_on)"
+[ "$obs_off" -le 2 ] || fail "OBS still hears the microphone with its Stream muted ($obs_off)"
+[ "$call_off" -gt 300 ] || fail "a voice chat no longer hears the microphone when only its Stream is muted ($call_off)"
+ctl mute mic --mix stream off >/dev/null || true
+kill "$player" 2>/dev/null || true
+
 doing "OBS recording a channel twice is said"
 # (0.15.0-beta.21) OBS recording Sluice: Stream (Sluice: Broadcast before 0.16.0-beta.1) and the Music channel's own device has Music in it twice
 pw-record -P '{ application.name = "OBS" application.process.binary = "obs" }' --target sluice_stream_mic \

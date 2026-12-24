@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// On Air (ui_popover in the Python window): what your stream gets right now, at a glance, and the two mutes that matter
+// On Air: what your stream gets right now, at a glance, and the two mutes that matter
 // while live: your microphone, and the whole Stream.
 import QtQuick
 import QtQuick.Controls
@@ -13,6 +13,9 @@ SluiceDialog {
     signal hearChanged(bool on)
     readonly property var stream: (settings.mixes || []).find(function(m) { return m.id === "stream" }) || null
     readonly property bool micMuted: !!live.mic_muted
+    // (0.16.0-beta.8) muted for your audience only: the panel said your microphone was live
+    readonly property var mic: (settings.channels || []).find(function(c) { return (c.devices || []).length > 0 }) || null
+    readonly property bool micOffStream: !!(mic && mic.mutes && mic.mutes.stream) || !!(stream && stream.mute)
     property var obs: ({})
     // OBS's state, five times a second while the panel is open (its sources' levels move). The rows are made from the
     // sources' names, which change only when a source is added, removed or renamed: made from the state itself, a fader
@@ -36,19 +39,21 @@ SluiceDialog {
     property string obsText: ""
     property var obsNames: []
     function source(name) { return (obs.sources || []).find(function(x) { return x.name === name }) || ({ name: name, device: "", level_db: -90, volume_db: 0 }) }
-    readonly property bool obsRecordsBroadcast: (obs.sources || []).some(function(x) { return (x.device || "").indexOf("sluice_stream") === 0 && !x.muted })
+    // (0.16.0-beta.8: any of Sluice's devices, or OBS's own Desktop Audio and Mic/Aux on Default, which is Sluice: with a
+    // source per channel, or as a fresh OBS comes, it said that no source records the stream)
+    readonly property bool obsRecordsBroadcast: (obs.sources || []).some(function(x) { return /^(sluice_|default$)/.test(x.device || "") && !x.muted })
     readonly property string broadcastText: stream && stream.mute ? "Stream is muted: your stream hears nothing"
         : obs.status !== "connected" ? "Stream is on. OBS is not connected yet"
         : obsRecordsBroadcast ? "Stream is on, and OBS records it"
-        : "Stream is on, but no OBS source records Sluice: Stream"
+        : "Stream is on, but no OBS source records from Sluice"
     title: "On air"
     dialogWidth: 520
     Column {
         spacing: 12
         Row {
             spacing: 10
-            Rectangle { width: 12; height: 12; radius: 6; anchors.verticalCenter: parent.verticalCenter; color: root.micMuted ? Theme.mute : Theme.live }
-            Text { text: root.micMuted ? "Your microphone is muted" : "Your microphone is live"; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(14) }
+            Rectangle { width: 12; height: 12; radius: 6; anchors.verticalCenter: parent.verticalCenter; color: root.micMuted || root.micOffStream ? Theme.mute : Theme.live }
+            Text { text: root.micMuted ? "Your microphone is muted" : root.micOffStream ? "Your microphone is muted on the stream; voice chats hear you" : "Your microphone is live"; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(14) }
         }
         Row {
             spacing: 10
@@ -75,7 +80,7 @@ SluiceDialog {
             text: root.obs.status === "connected" ? "OBS " + root.obs.version + (root.obs.streaming ? " · streaming" : "") + (root.obs.recording ? " · recording" : "") : "OBS: " + (root.obs.detail || root.obs.status || "")
             color: root.obs.status === "connected" ? Theme.text : Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
         }
-        // each sound source in OBS (0.15.0-beta.21: with its fader, its level and "I hear it", as the Python window had):
+        // each sound source in OBS (0.15.0-beta.21: with its fader, its level and "I hear it"):
         // the fader is the level on your stream; "I hear it" is OBS's Monitor and Output
         Repeater {
             model: root.obs.status === "connected" ? root.obsNames : []

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Measure my room, Measure my room's echo, Check my voice level (0.15.0-beta.17; ui_room in the Python window): what to
+// Measure my room, Measure my room's echo, Check my voice level (0.15.0-beta.17): what to
 // do, then listening (a bar fills), then what was found, with a button to use it.
 import QtQuick
 import Sluice

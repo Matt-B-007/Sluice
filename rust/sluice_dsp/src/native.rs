@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Sluice's built-in effects, written to behave like the pedalboard (JUCE) ones they replace: same parameters, same
-//! maths. Each is checked against pedalboard on real signals in `tests/test_rust_effects.py`.
+//! maths. Each is checked on real signals in `tests/effects.rs`.
 //!
 //! Effects process two channels in place. `prepare` is called whenever the sample rate or a setting changes.
 
