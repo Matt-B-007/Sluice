@@ -306,6 +306,20 @@ pub fn handle(
             switches.mic_muted = state(request, switches.mic_muted)?;
             Ok(json!({"mic_muted": switches.mic_muted}))
         }
+        // (0.16.0-beta.10) the microphone in voice chats only
+        "chat-mute" => {
+            let parsed = crate::engine::Settings::from_json(data);
+            let Some(mic) = parsed.voice_mic().map(|m| m.id.clone()) else {
+                return Err("there is no microphone channel".into());
+            };
+            let current = channel(data, &mic)["mutes"]
+                .get("chat")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let muted = state(request, current)?;
+            edit::set_mute(data, &mic, "chat", muted);
+            Ok(json!({"channel": mic, "chat_muted": muted}))
+        }
         "assign" => {
             let app = request.get("app").and_then(Value::as_str).map(str::trim).unwrap_or("");
             if app.is_empty() {
@@ -325,7 +339,7 @@ pub fn handle(
         }
         "show" | "on-air" => Ok(json!({})),
         _ => Err(format!(
-            "unknown command '{cmd}'; try: status, level, mute, master, master-mute, assign, hear-broadcast, mic-mute, meters, watch, show, on-air"
+            "unknown command '{cmd}'; try: status, level, mute, master, master-mute, assign, hear-broadcast, mic-mute, chat-mute, meters, watch, show, on-air"
         )),
     }
     })();
@@ -429,6 +443,7 @@ Control a running sluice (for Stream Deck buttons, scripts and other devices).
   master-mute MIX [on|off|toggle]
   hear-broadcast [on|off|toggle]
   mic-mute [on|off|toggle]
+  chat-mute [on|off|toggle]
   assign APP CHANNEL                       (CHANNEL 'none' releases it)
 
 examples:
@@ -521,7 +536,7 @@ pub fn run_cli(args: &[String]) -> i32 {
                 return 2;
             }
         }
-        "hear-broadcast" | "mic-mute" => {
+        "hear-broadcast" | "mic-mute" | "chat-mute" => {
             if !stateful(&mut request, rest.first()) {
                 return 2;
             }
@@ -637,6 +652,14 @@ mod tests {
         let r = ask(&mut d, &mut sw, json!({"cmd": "mic-mute"}));
         assert_eq!(r["mic_muted"], json!(true));
         assert!(sw.mic_muted);
+        // (0.16.0-beta.10) in voice chats only: saved with the microphone's other mutes, which stay as they are
+        let was = channel(&d, "mic")["mutes"].clone();
+        let r = ask(&mut d, &mut sw, json!({"cmd": "chat-mute", "state": "on"}));
+        assert_eq!(r["chat_muted"], json!(true));
+        assert_eq!(channel(&d, "mic")["mutes"]["chat"], json!(true));
+        assert_eq!(channel(&d, "mic")["mutes"]["stream"], was["stream"]);
+        let r = ask(&mut d, &mut sw, json!({"cmd": "chat-mute"}));
+        assert_eq!(r["chat_muted"], json!(false));
     }
 
     #[test]

@@ -223,7 +223,7 @@ impl qobject::Mixer {
             live.status
         );
         QString::from(
-            "Marked in the log. If it happens again, System › Report a problem includes these marks.",
+            "Marked in the log. If it happens again, Settings › Help › Report a problem includes these marks.",
         )
     }
 

@@ -1,23 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A button (0.16.0-beta.1): a quiet filled block with sentence-case words. On (checked): filled in its colour with dark
-// words; a red tone that is on is a mute. `tone` other than the text colour colours the words while it is off.
+// A button (0.16.0-beta.10): dark and slightly raised. The one to press (or one that is on) is white; with a coral `tone` it
+// is coral when on (muted on the stream) and has coral words when off (what cannot be undone). `flat` is words alone.
 import QtQuick
 import Sluice
 
 Item {
     id: root
     property string text: ""
-    property string sub: ""                 // a second, small line (the big buttons: "talk for 10 seconds")
+    property string icon: ""
+    property string sub: ""                 // a second, small line
     property color tone: Theme.text
     property bool checkable: false
     property bool checked: false
-    property bool accent: false              // (kept for the dialogs that set it)
-    property real fontSize: 12
+    property bool flat: false
+    property real fontSize: 13
     signal clicked()
-    implicitWidth: Math.max(measure.advanceWidth, sub !== "" ? subMeasure.advanceWidth : 0) + 28
-    TextMetrics { id: measure; font: label.font; text: root.text }
-    TextMetrics { id: subMeasure; font: subLabel.font; text: root.sub }
-    implicitHeight: sub !== "" ? 44 : 28
+    readonly property real wanted: (icon !== "" ? picture.width : 0) + (icon !== "" && text !== "" ? 7 : 0) + (text !== "" ? Math.ceil(label.implicitWidth) : 0)
+    implicitWidth: Math.max(wanted, sub !== "" ? subWords.implicitWidth : 0) + (flat ? 14 : 26)
+    implicitHeight: sub !== "" ? Theme.px(44) : Theme.px(30)
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.name: root.text
@@ -28,40 +28,49 @@ Item {
     function activate() { if (enabled) clicked() }  // (the owner changes `checked`, from the mixer)
     readonly property bool hovered: mouse.containsMouse
     readonly property bool plain: Qt.colorEqual(tone, Theme.text)
+    readonly property color ink: checked ? Theme.ink : plain ? (flat && !hovered ? Theme.dim : Theme.text) : Qt.colorEqual(tone, Theme.stream) ? Theme.streamText : tone
     opacity: enabled ? 1 : 0.45
 
     Rectangle {
         anchors.fill: parent
-        radius: 2
-        color: root.checked ? root.tone : (mouse.pressed ? "#2ad4eef6" : root.hovered ? Theme.fillHi : Theme.fill)
-        border.color: root.activeFocus && root.focusByKeys ? Theme.you : (!root.plain && !root.checked ? Qt.rgba(Qt.color(root.tone).r, Qt.color(root.tone).g, Qt.color(root.tone).b, 0.5) : "transparent")
-        border.width: 1
+        visible: !root.flat
+        radius: 8
+        color: root.tone
+        border.color: root.activeFocus && root.focusByKeys ? (root.checked ? Theme.yellow : Theme.text) : root.checked ? "transparent" : "#050506"
+        border.width: root.activeFocus && root.focusByKeys ? 2 : 1
+        gradient: root.checked ? null : raised
+        Gradient { id: raised
+            GradientStop { position: 0; color: mouse.pressed ? "#1a1b1e" : root.hovered ? "#323338" : "#282a2d" }
+            GradientStop { position: 1; color: mouse.pressed ? "#1a1b1e" : root.hovered ? "#26272b" : "#1b1c1f" }
+        }
+        Rectangle { visible: !root.checked; x: 7; y: 1; width: parent.width - 14; height: 1; color: "#18ffffff" }
+        Rectangle { visible: root.checked && root.hovered; anchors.fill: parent; radius: 8; color: "#18000000" }
     }
-    Text {
-        id: label
+    Rectangle { visible: root.flat && root.activeFocus && root.focusByKeys; anchors.fill: parent; radius: 7; color: "transparent"; border.color: Theme.text }
+    Row {
+        id: line
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
         anchors.verticalCenterOffset: root.sub !== "" ? -7 : 0
-        width: Math.min(Math.ceil(measure.advanceWidth * 1.04) + 4, root.width - 12)
-        horizontalAlignment: Text.AlignHCenter
-        elide: Text.ElideRight
-        text: root.text
-        color: root.checked ? Theme.bg : (root.plain ? Theme.text : root.tone)
-        font.family: Theme.textFamily
-        font.pixelSize: Theme.px(root.fontSize)
+        spacing: 7
+        Icon { id: picture; visible: root.icon !== ""; name: root.icon; size: root.fontSize + 2; color: root.ink; anchors.verticalCenter: parent.verticalCenter }
+        Words {
+            id: label
+            readonly property real room: root.width - (root.flat ? 8 : 12) - (picture.visible ? picture.width + 7 : 0)
+            visible: root.text !== ""
+            width: root.width > 0 && implicitWidth > room ? Math.max(0, room) : implicitWidth
+            elide: Text.ElideRight
+            text: root.text; size: root.fontSize; weight: root.checked ? 1 : 0
+            color: root.ink
+            anchors.verticalCenter: parent.verticalCenter
+        }
     }
-    Text {
-        id: subLabel
+    Words {
+        id: subWords
         visible: root.sub !== ""
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: label.bottom
-        width: Math.min(Math.ceil(subMeasure.advanceWidth * 1.04) + 4, root.width - 12)
-        horizontalAlignment: Text.AlignHCenter
-        elide: Text.ElideRight
-        text: root.sub
-        color: root.checked ? "#2b3a40" : Theme.dim
-        font.family: Theme.textFamily
-        font.pixelSize: Theme.px(9.5)
+        anchors.top: line.bottom
+        text: root.sub; size: 11; color: root.checked ? "#4a4b50" : Theme.dim
     }
     property bool focusByKeys: false
     property bool byMouse: false

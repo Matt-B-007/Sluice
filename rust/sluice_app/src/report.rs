@@ -766,6 +766,10 @@ fn levels_and_mutes(c: &Value) -> String {
             if muted { " muted" } else { "" }
         ));
     }
+    // (0.16.0-beta.10) the microphone's third mute
+    if c["mutes"][crate::engine::CHAT].as_bool() == Some(true) {
+        parts.push("voice chats muted".into());
+    }
     parts.push(
         if c["linked"].as_bool().unwrap_or(false) {
             "linked"

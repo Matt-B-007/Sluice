@@ -106,6 +106,9 @@ pub struct Settings {
     pub duck_music: bool,
 }
 
+/// The microphone's mute for voice chats (0.16.0-beta.10), kept with its mutes for You and Stream; not a mix.
+pub const CHAT: &str = "chat";
+
 /// How far music goes down while you talk (0.15.0-beta.29).
 pub const DUCK_DB: f64 = -12.0;
 
@@ -242,6 +245,10 @@ impl Settings {
     /// full level too, so muting its Stream did not mute it in OBS.)
     pub fn own_device_gain(&self, channel: &Channel) -> f64 {
         let voice = self.voice_mic().is_some_and(|m| m.id == channel.id);
+        // (0.16.0-beta.10) the microphone's own mute for voice chats, apart from your stream's and your headphones'
+        if voice && channel.mutes.get(CHAT).copied().unwrap_or(false) {
+            return 0.0;
+        }
         if voice || !self.devices_follow_broadcast {
             return 1.0;
         }

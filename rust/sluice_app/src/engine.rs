@@ -218,10 +218,7 @@ fn run(mut settings: Settings, rx: Receiver<Cmd>, live: Arc<Mutex<Live>>) {
             Ok(Cmd::Refresh) => {
                 if let Some(e) = engine.as_mut() {
                     // (a program installed since: found again)
-                    e.catalog = crate::catalog::scan(
-                        &crate::catalog::desktop_dirs(),
-                        &crate::catalog::steam_roots(),
-                    );
+                    e.catalog = crate::catalog::here();
                     e.make_devices(&settings);
                     e.relink(&settings);
                     e.route_apps(&settings);
@@ -418,10 +415,7 @@ impl Engine {
             routing_state: json!({"history": {}, "sent_to": {}, "backoff": [], "recent": []}),
             checks: Vec::new(),
             born: HashMap::new(),
-            catalog: crate::catalog::scan(
-                &crate::catalog::desktop_dirs(),
-                &crate::catalog::steam_roots(),
-            ),
+            catalog: crate::catalog::here(),
             epoch: Instant::now(),
             defaults_epoch: 0,
             frames: 0,
@@ -1227,6 +1221,37 @@ mod tests {
         // Mute my microphone: everywhere
         data["mic_muted"] = json!(true);
         assert_eq!(heard(&data), (0.0, 0.0));
+    }
+
+    /// (0.16.0-beta.10) the microphone's third mute: voice chats do not hear you, your stream and you do
+    #[test]
+    fn muting_the_microphone_in_voice_chats_leaves_the_stream_and_the_others_alone() {
+        let mut data: Value = serde_json::from_str(include_str!("fresh.json")).unwrap();
+        crate::edit::set_mute(&mut data, "mic", "chat", true);
+        crate::edit::set_mute(&mut data, "mic", MONITOR, false);
+        let mut g = GraphCore::new(
+            48000,
+            &[MONITOR.into(), STREAM.into(), FEED.into(), MIC_FEED.into()],
+        );
+        let s = Settings::from_json(&data);
+        g.set_channels(&s.channels.iter().map(|c| c.id.clone()).collect::<Vec<_>>());
+        set_gains(&mut g, &s, false);
+        let c = g.channel_mut("mic").unwrap();
+        assert_eq!(c.solo_gain, Some(0.0), "what voice chats record");
+        assert_eq!(c.gains[MIC_FEED], 1.0, "OBS's copy");
+        assert_eq!((c.gains[MONITOR], c.gains[STREAM]), (1.0, 1.0));
+        crate::edit::set_mute(&mut data, "mic", "chat", false);
+        set_gains(&mut g, &Settings::from_json(&data), false);
+        assert_eq!(g.channel_mut("mic").unwrap().solo_gain, Some(1.0));
+        // on a channel that is not the voice microphone it means nothing
+        let gain = |data: &Value| {
+            let s = Settings::from_json(data);
+            let game = s.channels.iter().find(|c| c.id == "game").unwrap();
+            s.own_device_gain(game)
+        };
+        let was = gain(&data);
+        crate::edit::set_mute(&mut data, "game", "chat", true);
+        assert!(was > 0.0 && gain(&data) == was);
     }
 
     /// (0.16.0-beta.8) a second microphone or a capture card is not the one voice chats hear, so its own device follows Stream

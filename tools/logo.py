@@ -1,108 +1,65 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Sluice's logo, drawn (0.16.0-beta.1): the framed ring. A small ring of six chunky blocks inside four corner ticks, with an
-orange level bar in the middle; cyan-white and orange on nothing (no badge behind it), with a thin dark edge so it holds on a
-light background too. tools/make-logo.py writes the files from it (sluice.svg, the launcher icon, the PNGs and the tray's
-pictures).
+"""Sluice's logo, drawn (0.16.0-beta.10): an S made of a meter's blocks. The upper hook is white (You, what you hear), the
+lower one coral (Stream, what OBS gets), and they lock into each other. tools/make-logo.py writes the files from it
+(sluice.svg, the launcher icon, the PNGs and the tray's pictures); the window draws the same in Mark.qml.
 
-The tray: the logo itself, in its own colours and with its dark edge (0.16.0-beta.5: it was one colour that followed the
-panel's theme, so it did not look like Sluice's logo), which holds on a dark panel and a light one alike. The frame changes
-with the microphone, as the old ring did: green while you talk, red while it is muted (the level bar becomes a red minus,
-so it reads without colour too), faded when Sluice is not connected; a warning or a problem takes the bottom-right corner
-as a dot."""
+The app's icon has the window's near-black behind it, so it holds on a light desktop too. The tray's has nothing behind it:
+its white blocks are dark on a light panel (tray/dark/). It changes with the microphone: the upper hook green while you talk,
+the whole S coral with a gap through it while you are muted (so it reads without colour too), faded while no sound runs. A
+warning or a problem takes the bottom-right corner as a dot."""
 
 from __future__ import annotations
 
-import math
-from typing import Optional
-
-YOU = "#d4eef6"
-STREAM = "#ff8a2a"
-EDGE = "#0b1216"
-SIZES = (32, 256)
+YOU = "#f4f4f5"
+STREAM = "#ff6b61"
+INK = "#1b1c1f"  # the white blocks, on a light panel
+SIZES = (16, 24, 32, 48, 64, 128, 256)
 TRAY_STATES = ("idle", "talking", "muted", "disconnected")
-TRAY_DOTS = {"warning": "#ffc21a", "problem": "#ff4d3d"}
+TRAY_DOTS = {"warning": "#ffc94d", "problem": "#ff4d3d"}
 TRAY_PX = 128  # (drawn large and shrunk by the panel: it stays sharp on high-resolution screens and large panels)
-TALKING = "#3ddc84"
-MUTED = "#ff4d3d"
+TALKING = {"light": "#59d499", "dark": "#1f9d62"}
+MUTED = {"light": STREAM, "dark": "#e0473d"}
 
-CORNERS = ("M8 30 V8 H30", "M70 8 H92 V30", "M8 70 V92 H30", "M92 70 V92 H70")
-
-
-def _sector(cx: float, cy: float, r0: float, r1: float, a0: float, a1: float) -> str:
-    """A ring block from angle a0 to a1 (degrees, 0 at the top, clockwise)."""
-
-    def p(r: float, a: float) -> tuple[float, float]:
-        t = math.radians(a)
-        return cx + r * math.sin(t), cy - r * math.cos(t)
-
-    (x0, y0), (x1, y1), (x2, y2), (x3, y3) = p(r1, a0), p(r1, a1), p(r0, a1), p(r0, a0)
-    large = 1 if a1 - a0 > 180 else 0
-    return (
-        f"M{x0:.2f} {y0:.2f} A{r1} {r1} 0 {large} 1 {x1:.2f} {y1:.2f} L{x2:.2f} {y2:.2f} "
-        f"A{r0} {r0} 0 {large} 0 {x3:.2f} {y3:.2f} Z"
-    )
+# the blocks in a 24-unit square: x, row (0 to 4), width, which hook (0 You, 1 Stream)
+BLOCKS = ((3.2, 0, 17.6, 0), (3.2, 1, 7.2, 0), (3.2, 2, 7.2, 0), (11.6, 2, 9.2, 1), (13.6, 3, 7.2, 1), (3.2, 4, 17.6, 1))
 
 
-def ring_blocks(r0: float, r1: float, fill: str, blocks: int = 6, gap: float = 10.0, extra: str = "") -> str:
-    step = 300.0 / blocks
+def mark(you: str = YOU, stream: str = STREAM, skip: tuple[int, ...] = ()) -> str:
+    """The S in a 24-unit square (no <svg> around it), without the blocks in `skip`."""
     return "".join(
-        f'<path d="{_sector(50, 52, r0, r1, -150 + k * step + gap / 2, -150 + (k + 1) * step - gap / 2)}" fill="{fill}"{extra}/>'
-        for k in range(blocks)
+        f'<rect x="{x}" y="{1.6 + row * 4.6:.1f}" width="{width}" height="3.5" rx="1" fill="{stream if hook else you}"/>'
+        for k, (x, row, width, hook) in enumerate(BLOCKS)
+        if k not in skip
     )
 
 
-def mark(
-    main: str = YOU,
-    accent: str = STREAM,
-    frame: Optional[str] = None,
-    edge: Optional[str] = EDGE,
-    bar: str = "level",
-    ring_opacity: float = 1.0,
-    corners: tuple[str, ...] = CORNERS,
-    stroke: float = 6.0,
-) -> str:
-    """The framed ring's drawing in a 100-unit square (no <svg> around it)."""
-    frame = frame or main
-    out = []
-    if edge:
-        out += [
-            f'<path d="{d}" fill="none" stroke="{edge}" stroke-width="{stroke + 2.2}" stroke-linecap="square"/>' for d in corners
-        ]
-        out.append(ring_blocks(19, 33, edge, extra=f' stroke="{edge}" stroke-width="2.2" stroke-linejoin="round"'))
-        if bar == "level":
-            out.append(f'<rect x="44.5" y="42.5" width="11" height="19" fill="{edge}"/>')
-        elif bar == "minus":
-            out.append(f'<rect x="36.5" y="44.5" width="27" height="14" fill="{edge}"/>')
-    out += [f'<path d="{d}" fill="none" stroke="{frame}" stroke-width="{stroke}" stroke-linecap="square"/>' for d in corners]
-    out.append(f'<g opacity="{ring_opacity}">{ring_blocks(20, 32, main)}</g>')
-    if bar == "level":
-        out.append(f'<rect x="46" y="44" width="8" height="16" fill="{accent}"/>')
-    elif bar == "minus":
-        out.append(f'<rect x="38" y="46" width="24" height="11" fill="{accent}"/>')
-    return "".join(out)
-
-
-def svg(edge: bool = True) -> str:
-    """The app's icon: the framed ring on nothing, with its thin dark edge."""
+def svg(small: bool = False) -> str:
+    """The app's icon: the S on a dark rounded square; `small` (up to 32 pixels) fills more of it."""
+    inside = 0.76 if small else 0.62
+    at = 50 - 50 * inside
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="128" height="128">\n'
         "<title>Sluice</title>\n"
-        "<!-- 0.16.0-beta.1: the framed ring (tools/logo.py). Cyan-white is what you hear, orange what your stream gets. -->\n"
-        f"{mark(edge=EDGE if edge else None)}\n</svg>\n"
+        "<!-- 0.16.0-beta.10: the S of meter blocks (tools/logo.py). White is what you hear, coral what your stream gets. -->\n"
+        '<defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2b30"/>'
+        '<stop offset="1" stop-color="#141517"/></linearGradient></defs>\n'
+        '<rect x="3" y="3" width="94" height="94" rx="22" fill="url(#b)" stroke="#3a3b41" stroke-width="1.2"/>\n'
+        f'<g transform="translate({at:.1f} {at:.1f}) scale({inside * 100 / 24:.4f})">{mark()}</g>\n</svg>\n'
     )
 
 
-def tray_svg(state: str, style: str = "light", dot: Optional[str] = None) -> str:
-    """The tray picture for one state, as SVG text in a 100-unit square. (0.16.0-beta.5: the same on a dark panel and a
-    light one; style is kept so the window's folders, tray/light/ and tray/dark/, still hold a picture each.)"""
-    del style
-    corners = CORNERS if dot is None else CORNERS[:3]
+def tray_svg(state: str, style: str = "light", dot: str | None = None) -> str:
+    """The tray picture for one state, as SVG text. `style` is "light" (white blocks, for a dark panel) or "dark"."""
+    you = YOU if style == "light" else INK
     body = {
-        "idle": mark(YOU, STREAM, corners=corners),
-        "talking": mark(YOU, STREAM, frame=TALKING, corners=corners),
-        "muted": mark(YOU, MUTED, frame=MUTED, bar="minus", ring_opacity=0.55, corners=corners),
-        "disconnected": f'<g opacity="0.5">{mark(YOU, STREAM, bar="none", corners=corners)}</g>',
+        "idle": mark(you, STREAM),
+        "talking": mark(TALKING[style], STREAM),
+        "muted": mark(MUTED[style], MUTED[style], skip=(2, 3)),
+        "disconnected": f'<g opacity="0.45">{mark(you, you)}</g>',
     }[state]
+    if state == "muted":  # the middle row is a line through it: muted without its colour, too
+        body += f'<rect x="1.2" y="11.2" width="21.6" height="2.6" rx="1.3" fill="{MUTED[style]}"/>'
     if dot is not None:
-        body += f'<circle cx="82" cy="82" r="15" fill="{TRAY_DOTS[dot]}" stroke="{EDGE}" stroke-width="2.2"/>'
-    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="128" height="128">{body}</svg>\n'
+        panel = "#17181b" if style == "light" else "#eceded"
+        body += f'<circle cx="19.4" cy="19.4" r="4.4" fill="{TRAY_DOTS[dot]}" stroke="{panel}" stroke-width="1"/>'
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="128" height="128">{body}</svg>\n'

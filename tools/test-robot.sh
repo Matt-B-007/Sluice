@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # 0.16.0-beta.2: the robot. On the demo mixer it presses every button the window shows, then every button that opened, drags
-# every slider, scrolls, types into and resets every circle, types into every text field and presses the shortcuts, as a
+# every slider, scrolls, types into and resets every level, types into every text field and presses the shortcuts, as a
 # person would (real mouse and key events, sent by the window itself when SLUICE_TEST_ROBOT=1; see app.cpp). Fails on any
 # QML error while it does (tools/test-window.sh only draws each part), and on any of its checks: the typing box closes after
-# Enter, Escape closes Advanced, the wheel leaves a slider not chosen alone, the narrow window reaches System and comes back.
+# Enter, Escape closes Fine-tune, the wheel leaves a slider not chosen alone, the narrow window reaches Settings and comes back,
+# the search finds every setting.
 # A bug hunt on 0.16.0-beta.1 found 33 bugs this way that drawing alone had not.
 #   bash tools/test-robot.sh [path/to/sluice-window]
 set -euo pipefail
@@ -54,13 +55,15 @@ one_screen() {
 }
 export -f one_screen
 export out window
-# (each: the view, then what the robot does there (SLUICE_ROBOT_DO): the circles on the mixer at each size, the sliders in
-# Voice › Advanced (which covers the channels' circles), buttons and typing everywhere)
-all="buttons,typing,circles,keys"
+# (each: the view, then what the robot does there (SLUICE_ROBOT_DO): the faders on the mixer at each size and in the side
+# panel, the sliders in Fine-tune, buttons and typing everywhere; 0.16.0-beta.10: the new window's parts)
+all="buttons,typing,faders,keys"
 light="buttons,typing"
-runs=(":$all" "advanced:buttons,typing,sliders" "@1000x640:$all" "@600x760:$all" "system:$light" "system@600x760:$light"
-    "menu:$light" "add:$light" "apps:$light" "inputs:$light" "rename:$light" "newapp:$light" "onair:$light" "firstrun:$light"
-    "firstrun2:$light" "firstrun3:$light" "firstrun4:$light" "whatsnew:$light" "appsetup:$light" "uninstall:$light" "report:$light")
+runs=(":$all" "tune:buttons,typing,sliders" "effects:$light" "channel:$light,faders" "output:$light,faders"
+    "@760x480:$all" "@380x680:$all" "many:faders"
+    "settings1:$light" "settings2:$light" "settings3:$light" "settings4:$light" "settings5:$light" "settings6:$light"
+    "search:$light" "menu:$light" "add:$light" "apps:$light" "inputs:$light" "rename:$light" "newapp:$light" "onair:$light,sliders"
+    "firstrun:$light" "firstrun2:$light" "firstrun3:$light" "firstrun4:$light" "whatsnew:$light" "appsetup:$light" "uninstall:$light" "report:$light")
 # shellcheck disable=SC2016  # ($1 is the inner bash's, so the single quotes are meant)
 printf '%s\n' "${runs[@]}" | xargs -P "$lanes" -I{} bash -c 'one_screen "$1"' _ {}
 failed=0
@@ -75,7 +78,7 @@ for run in "${runs[@]}"; do
     if [ -n "$problems" ]; then
         echo "FAILED: $name"
         # the action before each problem, so it can be found again
-        grep -nE "^ROBOT: (click|  click|type into|slide|circle)|TypeError|ReferenceError|Error:|CHECK .* FAIL" "$log" \
+        grep -nE "^ROBOT: (click|  click|type into|slide|fader)|TypeError|ReferenceError|Error:|CHECK .* FAIL" "$log" \
             | grep -B1 -E "TypeError|ReferenceError|Error:|FAIL" | head -n 12 | sed 's/^/    /'
         failed=1
     elif ! grep -q "^ROBOT: done" "$log"; then

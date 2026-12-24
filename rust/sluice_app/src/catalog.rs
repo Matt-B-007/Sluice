@@ -24,6 +24,8 @@ pub struct Entry {
     pub key: String,
     /// "app" or "game"
     pub kind: String,
+    /// where it was installed from: "steam", "epic", "lutris", "bottles", or "" for a program of the system's own
+    pub from: &'static str,
     /// every lower-case name that means this program, the key included
     pub aliases: BTreeSet<String>,
 }
@@ -62,8 +64,14 @@ pub fn steam_roots() -> Vec<PathBuf> {
     ]
 }
 
+/// This computer's programs and games.
+pub fn here() -> Vec<Entry> {
+    let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    scan(&desktop_dirs(), &steam_roots(), &home)
+}
+
 /// Everything installed, sorted by name, one entry per key (a Steam game found twice is listed once).
-pub fn scan(desktop: &[PathBuf], steam: &[PathBuf]) -> Vec<Entry> {
+pub fn scan(desktop: &[PathBuf], steam: &[PathBuf], home: &Path) -> Vec<Entry> {
     let mut out: Vec<Entry> = vec![];
     let mut keys = BTreeSet::new();
     for dir in desktop {
@@ -83,7 +91,11 @@ pub fn scan(desktop: &[PathBuf], steam: &[PathBuf]) -> Vec<Entry> {
             }
         }
     }
-    for e in steam_games(steam) {
+    let launchers = lutris_games(home)
+        .into_iter()
+        .chain(epic_games(home))
+        .chain(bottles_programs(home));
+    for e in steam_games(steam).into_iter().chain(launchers) {
         if keys.insert(e.key.clone()) {
             out.push(e);
         }
@@ -202,6 +214,7 @@ pub fn desktop_entry(path: &Path) -> Option<Entry> {
                     aliases: [key.clone(), name.to_lowercase()].into_iter().collect(),
                     key,
                     kind: "game".into(),
+                    from: "steam",
                 });
             }
         }
@@ -223,6 +236,7 @@ pub fn desktop_entry(path: &Path) -> Option<Entry> {
         name: name.into(),
         key: binary,
         kind: if game { "game" } else { "app" }.into(),
+        from: "",
         aliases,
     })
 }
@@ -302,7 +316,212 @@ pub fn steam_games(roots: &[PathBuf]) -> Vec<Entry> {
                     .collect(),
                 key,
                 kind: "game".into(),
+                from: "steam",
             });
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- games from Lutris, Epic (Heroic) and Bottles
+// (0.16.0-beta.10) The Python Sluice listed these; they were left out when the window was written anew in Rust
+// (0.15.0-beta.17), while the guide still said they were listed.
+
+/// A Windows program from a launcher. It plays under its program file's name ("hades.exe", or "hades" without the ending),
+/// so those are its other names.
+fn launcher_entry(
+    from: &'static str,
+    key: &str,
+    name: &str,
+    exe: &str,
+    kind: &str,
+) -> Option<Entry> {
+    let name = name.trim();
+    let file = exe
+        .trim()
+        .trim_matches(|c| c == '"' || c == '\'')
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
+    if name.is_empty() || file.is_empty() {
+        return None; // (without a program file it could never be told apart when it plays)
+    }
+    let key = key.to_lowercase();
+    let mut aliases: BTreeSet<String> = [key.clone(), name.to_lowercase()].into_iter().collect();
+    if let Some(stem) = file.strip_suffix(".exe").filter(|s| !s.is_empty()) {
+        aliases.insert(stem.to_string());
+    }
+    aliases.insert(file);
+    Some(Entry {
+        name: name.into(),
+        key,
+        kind: kind.into(),
+        from,
+        aliases,
+    })
+}
+
+/// `name: value` on a line of a launcher's YAML file, the value without its quotes.
+fn yaml_line(line: &str) -> Option<(&str, &str)> {
+    let (k, v) = line.trim().split_once(':')?;
+    let v = v.trim().trim_matches(|c| c == '"' || c == '\'');
+    Some((k.trim().trim_start_matches("- "), v))
+}
+
+/// "deep-rock-galactic-1712345678" is Deep Rock Galactic: Lutris names a game's file by its short name and when it was made.
+fn lutris_title(stem: &str) -> (String, String) {
+    let slug = match stem.rsplit_once('-') {
+        Some((s, n)) if n.len() >= 9 && n.chars().all(|c| c.is_ascii_digit()) => s,
+        _ => stem,
+    };
+    let title: Vec<String> = slug
+        .split('-')
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut c = w.chars();
+            c.next()
+                .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                .unwrap_or_default()
+        })
+        .collect();
+    (slug.to_string(), title.join(" "))
+}
+
+/// Lutris's games: a file for each, which names its program. (Its list proper is a database; the files say enough, and it
+/// deletes a game's file with the game.)
+pub fn lutris_games(home: &Path) -> Vec<Entry> {
+    let mut out = vec![];
+    for dir in [
+        ".local/share/lutris/games",
+        ".config/lutris/games",
+        ".var/app/net.lutris.Lutris/data/lutris/games",
+        ".var/app/net.lutris.Lutris/config/lutris/games",
+    ] {
+        for file in files_in(&home.join(dir), "yml") {
+            let Ok(text) = std::fs::read_to_string(&file) else {
+                continue;
+            };
+            let stem = file
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let (slug, mut title) = lutris_title(&stem);
+            let mut exe = String::new();
+            for line in text.lines() {
+                match yaml_line(line) {
+                    Some(("exe", v)) if exe.is_empty() => exe = v.to_string(),
+                    // (some files carry the game's own name)
+                    Some(("name", v)) if !line.starts_with(' ') && !v.is_empty() => {
+                        title = v.to_string()
+                    }
+                    _ => {}
+                }
+            }
+            out.extend(launcher_entry(
+                "lutris",
+                &format!("lutris:{slug}"),
+                &title,
+                &exe,
+                "game",
+            ));
+        }
+    }
+    out
+}
+
+/// The files with this ending in a folder, in order.
+fn files_in(dir: &Path, ending: &str) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == ending))
+        .collect();
+    files.sort();
+    files
+}
+
+/// Epic's installed games, from the list Heroic and Legendary keep (installed.json).
+pub fn epic_games(home: &Path) -> Vec<Entry> {
+    let mut out = vec![];
+    for file in [
+        ".config/heroic/legendaryConfig/legendary/installed.json",
+        ".var/app/com.heroicgameslauncher.hgl/config/heroic/legendaryConfig/legendary/installed.json",
+        ".config/legendary/installed.json",
+    ] {
+        let list = std::fs::read_to_string(home.join(file))
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+        for (id, game) in list
+            .as_ref()
+            .and_then(serde_json::Value::as_object)
+            .into_iter()
+            .flatten()
+        {
+            out.extend(launcher_entry(
+                "epic",
+                &format!("epic:{id}"),
+                game["title"].as_str().unwrap_or(""),
+                game["executable"].as_str().unwrap_or(""),
+                "game",
+            ));
+        }
+    }
+    out
+}
+
+/// The programs in Bottles' bottles: each bottle's bottle.yml lists them under External_Programs, with a name and a file.
+pub fn bottles_programs(home: &Path) -> Vec<Entry> {
+    let mut out = vec![];
+    for root in [
+        ".local/share/bottles/bottles",
+        ".var/app/com.usebottles.bottles/data/bottles/bottles",
+    ] {
+        let mut bottles: Vec<PathBuf> = std::fs::read_dir(home.join(root))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+        bottles.sort();
+        for bottle in bottles {
+            let Ok(text) = std::fs::read_to_string(bottle.join("bottle.yml")) else {
+                continue;
+            };
+            let label = bottle
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let mut inside = false;
+            // a program is a line of its own two spaces in ("  abc-123:"), its name and file under it further in
+            let (mut name, mut exe) = (String::new(), String::new());
+            let mut done = |name: &mut String, exe: &mut String| {
+                let key = format!("bottles:{label}:{name}");
+                out.extend(launcher_entry("bottles", &key, name, exe, "game"));
+                name.clear();
+                exe.clear();
+            };
+            for line in text.lines() {
+                let depth = line.len() - line.trim_start().len();
+                if depth == 0 && !line.trim().is_empty() {
+                    inside = line.starts_with("External_Programs");
+                    done(&mut name, &mut exe);
+                    continue;
+                }
+                let Some((k, v)) = yaml_line(line).filter(|_| inside) else {
+                    continue;
+                };
+                match k {
+                    _ if v.is_empty() && depth <= 2 => done(&mut name, &mut exe),
+                    "name" => name = v.to_string(),
+                    "executable" => exe = v.to_string(),
+                    "path" if exe.is_empty() => exe = v.to_string(),
+                    _ => {}
+                }
+            }
+            done(&mut name, &mut exe);
         }
     }
     out
@@ -535,7 +754,11 @@ mod tests {
         )
         .unwrap();
         std::fs::write(steam.join("steamapps/appmanifest_1493710.acf"), "\"AppState\"\n{\n\t\"appid\"\t\t\"1493710\"\n\t\"name\"\t\t\"Proton Experimental\"\n}\n").unwrap();
-        let found = scan(std::slice::from_ref(&apps), std::slice::from_ref(&steam));
+        let found = scan(
+            std::slice::from_ref(&apps),
+            std::slice::from_ref(&steam),
+            Path::new("/nowhere"),
+        );
         let keys: Vec<&str> = found.iter().map(|e| e.key.as_str()).collect();
         assert_eq!(
             keys,
@@ -549,6 +772,54 @@ mod tests {
         for d in [apps, steam, other] {
             let _ = std::fs::remove_dir_all(d);
         }
+    }
+
+    /// (0.16.0-beta.10) the games of Lutris, Epic (Heroic) and Bottles, known by the program file they play as
+    #[test]
+    fn games_from_other_launchers_are_found_by_name_and_program() {
+        let home = temp("launchers");
+        let put = |path: &str, text: &str| {
+            let file = home.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        };
+        put(
+            ".local/share/lutris/games/deep-rock-1712345678.yml",
+            "game:\n  exe: /games/DRG/FSD-Win64-Shipping.exe\n  prefix: /games/drg\nwine: {}\n",
+        );
+        put(
+            ".local/share/lutris/games/steam-one-1712345679.yml",
+            "game:\n  appid: 730\n",
+        );
+        put(
+            ".config/heroic/legendaryConfig/legendary/installed.json",
+            r#"{"Sugar": {"title": "Rocket League", "executable": "Binaries/Win64/RocketLeague.exe"}, "X": 3}"#,
+        );
+        put(".config/legendary/installed.json", "{ not json");
+        put(
+            ".local/share/bottles/bottles/Gaming/bottle.yml",
+            "Name: Gaming\nExternal_Programs:\n  abc-1:\n    executable: notepad++.exe\n    name: Notepad++\n    path: C:\\\\Notepad++\\\\notepad++.exe\n  abc-2:\n    name: 'Old Game'\n    path: C:\\Old\\OLD.EXE\nLatencyFleX: ''\n",
+        );
+        let found = scan(&[], &[], &home);
+        let seen: Vec<(&str, &str, &str)> = found
+            .iter()
+            .map(|e| (e.name.as_str(), e.key.as_str(), e.from))
+            .collect();
+        assert_eq!(
+            seen,
+            vec![
+                ("Deep Rock", "lutris:deep-rock", "lutris"),
+                ("Notepad++", "bottles:gaming:notepad++", "bottles"),
+                ("Old Game", "bottles:gaming:old game", "bottles"),
+                ("Rocket League", "epic:sugar", "epic"),
+            ]
+        );
+        // what plays is called by its program file, with .exe or without
+        assert!(expand(&found, "epic:sugar").contains("rocketleague.exe"));
+        assert!(expand(&found, "epic:sugar").contains("rocketleague"));
+        assert!(expand(&found, "lutris:deep-rock").contains("fsd-win64-shipping.exe"));
+        assert!(expand(&found, "bottles:gaming:old game").contains("old.exe"));
+        let _ = std::fs::remove_dir_all(home);
     }
 
     #[test]

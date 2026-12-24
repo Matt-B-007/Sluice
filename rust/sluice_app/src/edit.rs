@@ -281,6 +281,42 @@ fn canonical_order(effects: &mut [Value]) {
     }
 }
 
+fn is_builtin(e: &Value, kind: &str) -> bool {
+    e.get("kind").and_then(Value::as_str).unwrap_or("builtin") == "builtin"
+        && e.get("type").and_then(Value::as_str) == Some(kind)
+}
+
+/// Takes off the second and later of each built-in effect on a channel (0.16.0-beta.10: see add_effect), keeping the first,
+/// which is the one the window shows. How many went, by channel.
+pub fn single_effects(data: &mut Value) -> Vec<(String, usize)> {
+    let mut out = vec![];
+    for c in channels(data).into_iter().flatten() {
+        let id = c["id"].as_str().unwrap_or("?").to_string();
+        let Some(effects) = c.get_mut("effects").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        let before = effects.len();
+        let mut seen: Vec<String> = vec![];
+        effects.retain(|e| {
+            let kind = e
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if !is_builtin(e, &kind) || builtin_name(&kind).is_empty() {
+                return true;
+            }
+            let new = !seen.contains(&kind);
+            seen.push(kind);
+            new
+        });
+        if effects.len() != before {
+            out.push((id, before - effects.len()));
+        }
+    }
+    out
+}
+
 /// Adds a built-in effect where it usually runs in the chain (before the first effect that usually runs after it);
 /// returns its id. (0.15.0-beta.24: the other effects stay where you put them. Until beta.23 adding one put the whole
 /// chain back in the usual order, undoing any effect you had moved.)
@@ -289,6 +325,11 @@ pub fn add_effect(data: &mut Value, channel_id: &str, kind: &str) -> Option<Stri
         return None;
     }
     let effects = effects_mut(data, channel_id)?;
+    // (0.16.0-beta.10) one of each: dragging the slider of a part that was off added another at every step of the drag, since
+    // the window sees the settings again only when it is let go
+    if let Some(e) = effects.iter().find(|e| is_builtin(e, kind)) {
+        return e["id"].as_str().map(str::to_string);
+    }
     let rank = |k: &str| {
         BUILTIN_ORDER
             .iter()
@@ -620,6 +661,46 @@ mod tests {
 
     fn demo() -> Value {
         serde_json::from_str(include_str!("demo.json")).unwrap()
+    }
+
+    /// (0.16.0-beta.10) dragging the slider of a part that was off made a new effect at every step
+    #[test]
+    fn a_channel_has_one_of_each_effect() {
+        let mut d = demo();
+        let first = add_effect(&mut d, "game", "gain").unwrap();
+        for _ in 0..5 {
+            assert_eq!(add_effect(&mut d, "game", "gain"), Some(first.clone()));
+        }
+        let count = |d: &Value, kind: &str| {
+            d["channels"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["id"] == "game")
+                .unwrap()["effects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|e| e["type"] == kind)
+                .count()
+        };
+        assert_eq!(count(&d, "gain"), 1);
+        // settings that already have copies: the first stays
+        let copy =
+            json!({"id": "x1", "kind": "builtin", "type": "gain", "params": {"gain_db": 6.0}});
+        for _ in 0..3 {
+            channel_mut(&mut d, "game").unwrap()["effects"]
+                .as_array_mut()
+                .unwrap()
+                .push(copy.clone());
+        }
+        let compressors = count(&d, "compressor");
+        assert_eq!(single_effects(&mut d), vec![("game".to_string(), 3)]);
+        assert_eq!(
+            (count(&d, "gain"), count(&d, "compressor")),
+            (1, compressors)
+        );
+        assert!(single_effects(&mut d).is_empty());
     }
 
     #[test]

@@ -4,7 +4,7 @@ An open-source virtual audio mixer for **CachyOS** (PipeWire). Put your mic, gam
 **channels**, decide what *you* hear and what your *audience* hears, and clean up your voice with built-in effects.
 
 
-![Sluice's mixer in demo mode: the mic card with its voice dials, the channels' circles and Output](docs/screenshot.png)
+![Sluice's mixer in demo mode: a strip for each channel with its two sliders, and the microphone's panel beside it](docs/screenshot.png)
 
 > **Beta, on its way to 1.0, and for CachyOS only for now.** It is made and used every day on CachyOS (KDE Plasma on
 > Wayland, PipeWire, an Elgato Wave XLR Pro) and has automated tests. Other systems may come after 1.0; they are not
@@ -21,64 +21,64 @@ An open-source virtual audio mixer for **CachyOS** (PipeWire). Put your mic, gam
 - **Channels** (a new install starts with Mic, Game, Chat, Music, Browser and Desktop; add as many more as you like). Each
   channel has a list of **sources**: capture devices (microphones, capture cards) and **apps**. Every app plays on **Desktop**
   until you put it on a channel of its own, and when a new one starts there, Sluice asks once which channel it belongs on,
-  with its best guess lit. A card's **⋯** menu renames it, shows its apps (✕ takes one off), adds apps or chooses its inputs,
-  and has Link and *Remove channel*. **+ Channel** adds one: a name, then the apps and games (or inputs) it gets, with a
-  preview of the card. Steam games are found in all your Steam libraries and recognised by their game id, so they work
-  through Proton and before the game has started.
-- **Two mixes on one circle**: each card's circle has **You** outside (what you hear, cyan-white) and **Stream** inside (what
-  your audience hears, orange). **Link** (the chain under the circle) moves both by the same amount, so a difference you set
-  is kept: listen to music that never reaches the stream, or the other way round. Drag a circle, scroll it, or double-click
-  its number and type a level. **Output** shows the two mixes the same way: your headphones outside, OBS inside.
+  with its best guess lit. The **⋯** menu of a channel renames it, adds apps, chooses its inputs, and has *Move together* and
+  *Remove channel*. **Add channel** makes a new one: a name, then the apps and games (or inputs) it gets. Games are found in
+  Steam (all your libraries, recognised by their game id, so they work through Proton and before the game has started) and in
+  the lists of Epic (through Heroic or Legendary), Lutris and Bottles.
+- **Two levels for each channel, each with its own mute**: **You** (white, what you hear) and **Stream** (coral, what your
+  audience hears), side by side with the sound moving in them. Music you hear and your viewers do not, or the other way
+  round, is one click. *Move together* moves both by the same amount, so a difference you set is kept. Drag a slider, scroll
+  it, or double-click its number and type a level. **Output**, on the right, is everything mixed: your headphones and OBS.
 - **Stream goes to OBS**: the Stream mix is a device called **Sluice: Stream** (it was *Sluice: Broadcast*; OBS finds it as
-  before). Sluice connects to OBS by itself, and the top bar shows **On air** while OBS streams or records.
+  before). Sluice connects to OBS by itself, and the top right says **On air** while OBS streams or records.
 - **Sluice is your default output and microphone while it runs**: **Sluice: Desktop** and **Sluice: Mic** (your microphone
   after its voice settings), so every app goes through Sluice and Discord and games get your cleaned-up voice by themselves.
   Your own devices are the defaults again when Sluice quits. Every other channel has its own device too ("Sluice: Game for
   OBS", ...), so a recorder can capture it on its own track. See *What the devices are called*.
 - **Apps set themselves up**: leave every app's speaker and microphone on *Default*. Sluice puts each app on its channel,
   switches voice apps (Discord, Zoom, Teams, browser calls) that use your microphone directly to Sluice: Mic, and gives OBS's
-  Desktop Audio all your channels except your mic. *Set up your apps* (System › Audio health › Apps) shows how each app is
-  set up right now.
-- **Your voice, on the mic card**: a style (Natural, Broadcast, Game chat, Recording) and three dials, **Noise** (Off, Low,
-  High), **Tone** (warmer or brighter) and **Steady** (even out loud and quiet), each saying what it is doing right now.
-  **Tune my mic** listens to your room, its echo and your voice and sets them for you, with Undo. **Hold to compare** hears it
-  all off; **Play back 5 s** plays your last five seconds back. **Listen**, under the dial, lets you hear yourself live
-  (off unless you turn it on). **Advanced** has every value behind the dials (gate, noise
-  removal, room echo, a tone curve, soften S sounds, even out, the limit, input level), each part with a switch and Solo.
-  The starting values suit an ordinary, noisy, echoing room, not a studio. See *Effects*.
-- **Lower music while I talk** (*System › Sound*, or Music's ⋯ menu): the Music channel goes down 12 dB while your
+  Desktop Audio all your channels except your mic. *Set up your apps* (Settings › Streaming and calls) shows how each
+  app is set up right now.
+- **Who hears you, one by one**: your microphone's panel has a mute for **you**, for **your stream** and for **voice chats**
+  (Discord, games), and one button that mutes you for all of them (Ctrl+M).
+- **Your voice**, on the same panel: a style (Natural, Broadcast, Game chat, Recording), **Noise removal** (Off, Low, High),
+  **Tone** (warmer or brighter) and **Steady level**, each saying what it is doing right now. **Tune my mic** listens to your
+  room, its echo and your voice and sets them for you, with Undo; **Play back 5 s** plays your last five seconds back.
+  **Fine-tune my voice** has every value behind them (gate, noise removal, room echo, a tone curve, soften S sounds, even
+  out, the limit, input level), each part with a switch and an ear to hear it alone, and **Hold to compare**. The starting
+  values suit an ordinary, noisy, echoing room, not a studio. See *Effects*.
+- **Search and do anything with Ctrl+K**: mute something, go to a channel, find a setting.
+- **Lower music while I talk** (*Settings › Sound*, or Music's ⋯ menu): the Music channel goes down 12 dB while your
   microphone hears you. And when you talk while your microphone is muted, Sluice says so.
-- **One calm, dark look** that adapts to the window: the full mixer, a compact one, or a strip of rows when the window is
-  narrow. Only the meters move.
+- **One calm, dark look** that adapts to the window: the mixer with its side panel, the mixer alone, or a row for each
+  channel when the window is narrow. Only the meters move.
 - **In your applications menu**: the installer puts Sluice there (`sluice --install-desktop` repairs the entry).
 - **Hardware control**: drive faders and mutes from a **Stream Deck**, or any button or script that can run a command
   (`sluice ctl`). See [Controllers](docs/GUIDE.md#controllers-stream-deck).
-- **Hear what your audience hears**: **Hear my stream** on the Output card (Ctrl+H) plays the Stream mix in your
+- **Hear what your audience hears**: **Hear my stream** on Output's panel (Ctrl+H) plays the Stream mix in your
   headphones so you can check it. It always starts off.
 - Peak meters everywhere, a limiter on each mix, and your layout is saved to `~/.config/sluice/config.json`.
 
-Voice › Advanced, and the System tab (Audio health and every setting):
+Fine-tune my voice, and Settings:
 
-![Voice › Advanced beside the mic card: every part with a switch, a slider and Solo](docs/advanced.png)
-![The System tab: Audio health on the left, six cards of settings on the right](docs/system.png)
+![Fine-tune my voice: every part with a switch, a slider and an ear, the microphone's panel beside it](docs/finetune.png)
+![Settings: six sections in a list on the left, Sound open with how the sound is at the top](docs/settings.png)
 
-A narrow window becomes a strip, one row for each channel, with **System** at the top right:
+A narrow window becomes rows, one for each channel:
 
-![The strip: a row for each channel with a small circle, its two levels, Link and M](docs/strip.png)
+![A narrow window: a row for each channel with its two sliders and its two mutes](docs/rows.png)
 
-## What's new in 0.16.0-beta.9
-- **Security updates**: the libraries that unpack an update, check its signature and read the settings are at versions with no
-  known flaws. None of the flaws could be used against Sluice, as far as the code shows. Nothing else changed.
+## What's new in 0.16.0-beta.10
+**A whole new look**, on every screen, with a new logo.
+- **A mute for you and one for your stream on every channel**, and three for your microphone: you, your stream, voice chats.
+- **Two sliders per channel** with the sound moving in them, in place of the circles. Everything about the chosen channel is in
+  one panel on the right.
+- **Ctrl+K** finds and does things: mute, go to a channel, change a setting.
+- **Settings** in six plain sections, where the System tab was.
+- **Games from Epic (Heroic), Lutris and Bottles** are in the list again when you add an app.
 
-### In beta.8
-**Muting your microphone on the stream now really mutes it in OBS.**
-- **The microphone's Stream mute and level reach OBS.** They were shown, but OBS kept hearing your microphone at full
-  level. Voice chats such as Discord are not touched by it: *Mute mic* is still the one for everyone.
-- **A button for it on the mic card**: the Stream level under the dial. Before, only Shift+M did it.
-- **On air** says when your microphone is muted on the stream only, and no longer says that OBS records nothing when it
-  records your channels one by one.
-- **Your own voice presets can be deleted** (Advanced › Your own).
-- **Sluice is for CachyOS only for now**: the installer, the tests and the guide no longer cover other systems.
+### In beta.9
+- **Security updates** for the libraries that unpack an update, check its signature and read the settings.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 
@@ -89,9 +89,9 @@ connection and the interface are covered by automated tests (Rust tests, script 
 and every part of the window is drawn, at five sizes, on every change. Day to day it is used on CachyOS with KDE on Wayland
 (PipeWire 1.6, WirePlumber 0.5). **Not yet confirmed**: CachyOS with another desktop or X11, a microphone other than the
 Wave XLR Pro, Stream Deck buttons, and recording devices on channels other than Mic. If you can try one of those,
-[docs/TESTING.md](docs/TESTING.md) says how. If something does not work, use **System › Report a problem** (or
+[docs/TESTING.md](docs/TESTING.md) says how. If something does not work, use **Settings › Help › Report a problem** (or
 `sluice --report`) and send the file: see [Logs and bug reports](docs/GUIDE.md#logs-and-bug-reports).
-System › Updates › Go back returns to the version before in one click.
+Settings › Updates › Go back returns to the version before in one click.
 
 ## Install
 
@@ -149,7 +149,7 @@ CachyOS usually has all of these. The installer shows this command and asks befo
 
 #### The setup check
 
-`sluice --diagnose` (or **System › Check my setup**) lists everything Sluice uses from your system: whether each part is
+`sluice --diagnose` (or **Settings › Sound › Check my setup**) lists everything Sluice uses from your system: whether each part is
 here, and the command that installs it. Sluice never installs anything itself. When the window
 cannot start because Qt Quick is missing, `sluice` prints the command that installs it (and shows it as a notification).
 The bug report and `install.sh` run the same check.
@@ -176,7 +176,7 @@ sluice --diagnose
 
 ## First run, step by step
 
-The first time, Sluice walks you through four short steps (System › Help › *Set up Sluice again* brings them back):
+The first time, Sluice walks you through four short steps (Settings › Help › *Set up Sluice again* brings them back):
 
 1. **Check**: Sluice looks at what is on this computer (PipeWire, WirePlumber, your microphone and headphones, OBS) and
    says what, if anything, needs doing. Nothing is changed yet.
@@ -189,16 +189,16 @@ The first time, Sluice walks you through four short steps (System › Help › *
    becomes everything but your mic, so nothing is recorded twice.
 
 Then, on the mixer: play some music; it plays on **Desktop** until you answer Sluice's question (or add the player from
-Music's ⋯ menu). To have it quiet on the stream but loud for you, switch Link off (the chain under its circle) and drag
-the inner, orange ring down. Discord and games already use **Sluice: Mic** (your microphone with its voice settings), the
+Music's ⋯ menu). To have it quiet on the stream but loud for you, switch *Move together* off (L) and drag
+its coral slider down. Discord and games already use **Sluice: Mic** (your microphone with its voice settings), the
 default microphone while Sluice runs.
 
 ## Uninstalling
 
-**System › Backup › Uninstall** lists exactly what it will remove: the applications-menu entry and its icons, the
+**Settings › Backup and reset › Uninstall** lists exactly what it will remove: the applications-menu entry and its icons, the
 start-at-login entry, the `sluice` command (only the one Sluice's installer wrote), your settings and logs, the lock and
 socket files, and the install folder (`~/.local/share/sluice/program`); anything Sluice still had changed (your default
-devices, PipeWire's buffer, WirePlumber's memory) is put back. Tick *Keep my settings...* to keep your settings and logs.
+devices, PipeWire's buffer, WirePlumber's memory) is put back. Tick *Keep my settings* to keep your settings and logs.
 Sluice closes, removes itself a moment later and checks that nothing was missed (`~/.local/state/sluice/uninstall.log`
 says what it did, when you kept your logs). If the install folder is a git clone it stays, unless you remove it from a
 terminal with `--remove-git-folder`. What stays: system packages you installed (PipeWire, WirePlumber, Qt), shared
@@ -208,7 +208,7 @@ From a terminal: `sluice --uninstall [--keep-settings] [--clear-caches] [--remov
 
 ## The guide
 
-Everything else (setting up your apps, the effects, the circles and meters, Stream Deck buttons, updates, privacy, what to do when
+Everything else (setting up your apps, the effects, the sliders and meters, Stream Deck buttons, updates, privacy, what to do when
 something is wrong) is in [the guide](docs/GUIDE.md):
 
 - [Microphones](docs/GUIDE.md#microphones)
@@ -219,9 +219,9 @@ something is wrong) is in [the guide](docs/GUIDE.md):
 - [Running in the background](docs/GUIDE.md#running-in-the-background)
 - [Testing it safely](docs/GUIDE.md#testing-it-safely)
 - [Undoing everything](docs/GUIDE.md#undoing-everything)
-- [The System tab](docs/GUIDE.md#the-system-tab)
+- [Settings](docs/GUIDE.md#settings)
 - [How it looks](docs/GUIDE.md#how-it-looks)
-- [Crackles (Audio health)](docs/GUIDE.md#crackles-audio-health)
+- [Crackles](docs/GUIDE.md#crackles)
 - [OBS levels](docs/GUIDE.md#obs-levels)
 - [Tune my mic](docs/GUIDE.md#tune-my-mic)
 - [Version and updates](docs/GUIDE.md#version-and-updates)
@@ -230,7 +230,7 @@ something is wrong) is in [the guide](docs/GUIDE.md):
 - [Controllers (Stream Deck)](docs/GUIDE.md#controllers-stream-deck)
 - [Effects](docs/GUIDE.md#effects)
 - [Recording one channel on its own](docs/GUIDE.md#recording-one-channel-on-its-own)
-- [Circles and meters](docs/GUIDE.md#circles-and-meters)
+- [Sliders and meters](docs/GUIDE.md#sliders-and-meters)
 - [VST3 plugins](docs/GUIDE.md#vst3-plugins)
 - [How it works](docs/GUIDE.md#how-it-works)
 - [Known limitations](docs/GUIDE.md#known-limitations)
@@ -242,7 +242,7 @@ something is wrong) is in [the guide](docs/GUIDE.md):
 **Questions, chat, or a problem you are not sure is a bug:** the [Discord server](https://discord.gg/awDvJ5Vj2S)'s Sluice
 support forum.
 
-**A bug:** save a bug report first, with **System › Report a problem** or `sluice --report`, then either open a
+**A bug:** save a bug report first, with **Settings › Help › Report a problem** or `sluice --report`, then either open a
 **private ticket** on the Discord server and attach it there (only you and the maintainer see it), or open an
 [issue on GitHub](https://github.com/Matt-B-007/Sluice/issues). Issues are **public**: attach the report there only if
 you are happy for anyone to read it. Sluice replaces your user name, computer name, home folder, addresses, serial numbers
@@ -252,12 +252,12 @@ happened (silence, crackling, the wrong output...).
 **A security problem:** see [SECURITY.md](SECURITY.md); please do not report it in public.
 
 Sluice is maintained by one person in spare time. Only the newest release is supported: update with
-**System › Updates** before reporting.
+**Settings › Updates** before reporting.
 
 ## Contributing and development
 
 `bash scripts/check.sh` runs every check GitHub runs, in the same order: the Rust code (the engine, the window and the
-command line), the window drawn in every part and at three sizes, and the script tests. `bash scripts/check.sh pipewire` runs Sluice against a
+command line), the window drawn in every part and at every size, and the script tests. `bash scripts/check.sh pipewire` runs Sluice against a
 private PipeWire it starts (never your desktop's). How the code is laid out and built is in
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md); releasing is in [RELEASING.md](RELEASING.md).
 

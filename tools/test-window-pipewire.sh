@@ -328,6 +328,14 @@ echo "      heard: OBS $obs_on, and with the microphone's Stream muted $obs_off;
 [ "$obs_off" -le 2 ] || fail "OBS still hears the microphone with its Stream muted ($obs_off)"
 [ "$call_off" -gt 300 ] || fail "a voice chat no longer hears the microphone when only its Stream is muted ($call_off)"
 ctl mute mic --mix stream off >/dev/null || true
+# (0.16.0-beta.10) and the other way round: muted in voice chats only
+ctl chat-mute on >/dev/null || fail "sluice ctl could not mute the microphone in voice chats"
+call_muted="$(hears zoom)"
+obs_still="$(hears obs)"
+ctl chat-mute off >/dev/null || fail "sluice ctl could not unmute the microphone in voice chats"
+echo "      heard: muted in voice chats, the call app $call_muted and OBS $obs_still" >&2
+[ "$call_muted" -le 2 ] || fail "a voice chat still hears the microphone when it is muted there ($call_muted)"
+[ "$obs_still" -gt 300 ] || fail "OBS no longer hears the microphone when only voice chats are muted ($obs_still)"
 kill "$player" 2>/dev/null || true
 
 doing "OBS recording a channel twice is said"

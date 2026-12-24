@@ -1,56 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// First run (0.16.0-beta.1; the tour went): four short steps. 1 the setup check, with a radar that finds what is on this
-// computer (the same check as System › Check my setup); 2 your microphone and headphones, with Tune my mic; 3 your
-// apps; 4 OBS. Nothing changes until you choose it. Skip setup, or Done, and it is not shown again (System › Help ›
-// Set up Sluice again brings it back).
+// First run (0.16.0-beta.1; its new look in 0.16.0-beta.10): four short steps on one card. 1 the setup check (the same as
+// Settings › Check my setup); 2 your microphone and headphones, with Tune my mic; 3 your apps; 4 OBS. Nothing changes until
+// you choose it. Skip setup, or the last button, and it is not shown again (Settings › Help › Set up Sluice again).
 import QtQuick
 import Sluice
 
 FocusScope {
     id: root
-    property var mixer: null
-    property var micChannel: null
-    property var channels: []
-    property var mixes: []
-    property var sourceList: []
-    property var sinkList: []
-    property var levels: ({})
-    property var obs: ({})
-    property int appsAttention: 0
+    property var win: null
+    readonly property var mixer: win.mixer
     property int step: 0
-    readonly property bool narrow: width < 640
-    // (for the window test) each step's content inside the window
-    readonly property bool fits: page.contentX + 120 <= page.width
-    property var appNames: ({})
-    function appText(apps) {
-        var parts = [], unknown = 0
-        for (var i = 0; i < apps.length; i++) {
-            if (appNames[apps[i]]) parts.push(appNames[apps[i]])
-            else if (apps[i].indexOf("steam:") === 0) unknown++
-            else parts.push(apps[i])
-        }
-        if (unknown) parts.push(unknown === 1 ? "a Steam game" : unknown + " Steam games")
-        return parts.join(" · ")
-    }
+    readonly property bool narrow: width < 700
+    // (for the window test) each step's content inside the card, or scrolling in it
+    readonly property bool fits: page.width >= 220 && buttons.y >= page.y
     property var checks: []          // [[mark "OK" | "FAIL" | "MISS" | "--", name, words], …]
     property bool checking: false
-    property string hearState: "idle"
     signal finished()
-    signal tuneRequested()
-    signal appsRequested()
-    signal hearRequested()
     anchors.fill: parent
     visible: false
+    onVisibleChanged: Theme.openDialogs += visible ? 1 : -1
     z: 95
     function open() { step = 0; visible = true; forceActiveFocus(); runCheck() }
-    function done() { visible = false; if (mixer) mixer.edit("mark_seen", JSON.stringify(["firstrun"])); finished() }
+    function done() { visible = false; parent.forceActiveFocus(); mixer.edit("mark_seen", JSON.stringify(["firstrun"])); finished() }
     Keys.onEscapePressed: done()
     function runCheck() { checking = true; checks = []; checkTimer.restart() }
     Timer {
-        id: checkTimer; interval: 900
+        id: checkTimer; interval: 700
         onTriggered: {
-            var raw = root.mixer && !root.mixer.demo ? root.mixer.cli(JSON.stringify(["--diagnose"]))
-                : "OK   PipeWire: running (1.2.7)\nOK   WirePlumber: running\nOK   Microphone: Elgato Wave XLR\nOK   Headphones: Sony WH-1000XM5\nOK   Sample rate: 48 kHz\n--   OBS: not running yet"
+            var raw = !root.mixer.demo ? root.mixer.cli(JSON.stringify(["--diagnose"]))
+                : "OK   PipeWire: running (1.6.12)\nOK   WirePlumber: running\nOK   Microphone: Elgato Wave XLR Pro\nOK   Headphones: Sony WH-1000XM5\nOK   Sample rate: 48 kHz\n--   OBS: not running yet"
             var out = []
             raw.split("\n").forEach(function(l) {
                 var m = /^(OK|FAIL|MISS|--)\s+(.*)$/.exec(l)
@@ -58,208 +36,168 @@ FocusScope {
                 var parts = m[2].split(/: (.*)/)
                 out.push([m[1], parts[0], parts[1] || ""])
             })
-            root.checks = out
+            // (what needs doing first)
+            function bad(x) { return x[0] === "FAIL" || x[0] === "MISS" }
+            root.checks = out.filter(bad).concat(out.filter(function(x) { return !bad(x) }))
             root.checking = false
         }
     }
     readonly property bool allGood: checks.length > 0 && !checks.some(function(c) { return c[0] === "FAIL" || c[0] === "MISS" })
-    readonly property var monitorMix: mixes.find(function(m) { return m.id === "monitor" }) || ({})
+    component Title: Words { width: parent.width; wrapMode: Text.WordWrap; size: root.narrow ? 19 : 22; weight: 2 }
+    component Say: Words { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; bottomPadding: 12 }
 
     Rectangle { anchors.fill: parent; color: Theme.bg; MouseArea { anchors.fill: parent } }
-    Item {
-        id: page
-        anchors.fill: parent; anchors.leftMargin: root.narrow ? 20 : 32; anchors.rightMargin: root.narrow ? 20 : 32
-        // (0.16.0-beta.2) narrow, the step list and the radar step aside (the footer says which step), and each step's
-        // content takes the width: in the smallest window the step list took it all and the content was off the edge
-        readonly property real contentX: root.narrow ? 0 : Math.max(260, width * 0.24)
-        Text { y: 19; text: "SLUICE"; color: Theme.you; font.family: Theme.textFamily; font.pixelSize: Theme.px(14); font.letterSpacing: 5.9 }
-        Text {
-            anchors.right: parent.right; y: 21
-            text: "Skip setup"; color: skipMouse.containsMouse ? Theme.you : Theme.dim
-            font.family: Theme.textFamily; font.pixelSize: Theme.px(11)
-            MouseArea { id: skipMouse; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.done() }
-            Accessible.role: Accessible.Button; Accessible.name: "Skip setup"
-        }
-        Rectangle { y: 56; width: parent.width; height: 1; color: "#33d4eef6" }
-        // the steps
-        Column {
-            y: 96
+    Rectangle {
+        id: card
+        anchors.centerIn: parent
+        width: root.narrow ? parent.width : Math.min(860, parent.width - 40); height: root.narrow ? parent.height : Math.min(560, parent.height - 40)
+        radius: root.narrow ? 0 : 14; color: Theme.sheet; border.color: root.narrow ? "transparent" : Theme.edge
+        Item {   // the steps
+            id: side
             visible: !root.narrow
-            spacing: 26
-            Repeater {
-                model: ["Check", "Mic and headphones", "Your apps", "OBS"]
-                Row {
-                    required property string modelData
-                    required property int index
-                    spacing: 14
-                    Rectangle {
-                        width: 28; height: 28; radius: 2
-                        color: root.step === index ? Theme.you : "transparent"
-                        border.color: root.step >= index ? Theme.you : Theme.dim
-                        Text { anchors.centerIn: parent; text: root.step > index ? "✓" : String(index + 1); color: root.step === index ? Theme.bg : (root.step > index ? Theme.you : Theme.dim); font.family: Theme.monoFamily; font.pixelSize: Theme.px(11) }
+            width: visible ? 236 : 0; height: parent.height
+            Rectangle { x: 1; y: 1; width: parent.width - 1; height: parent.height - 2; radius: 13; color: Theme.panel }
+            Rectangle { x: parent.width - 14; y: 1; width: 14; height: parent.height - 2; color: Theme.panel }
+            Rectangle { x: parent.width; width: 1; height: parent.height; color: "#12ffffff" }
+            Mark { id: logo; x: 22; y: 26; width: 28; height: 28 }
+            Words { x: 60; anchors.verticalCenter: logo.verticalCenter; text: "Sluice"; size: 15; weight: 2 }
+            Column {
+                x: 22; y: 84
+                Repeater {
+                    model: ["Check", "Mic and headphones", "Your apps", "OBS"]
+                    Item {
+                        id: stepLine
+                        required property string modelData
+                        required property int index
+                        width: 200; height: 42
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; radius: 7
+                            color: root.step === stepLine.index ? Theme.text : root.step > stepLine.index ? "#2659d499" : "#26272b"
+                            Words { visible: root.step <= stepLine.index; anchors.centerIn: parent; text: String(stepLine.index + 1); size: 12; color: root.step === stepLine.index ? Theme.ink : Theme.dim }
+                            Icon { visible: root.step > stepLine.index; anchors.centerIn: parent; name: "check"; size: 14; color: Theme.green }
+                        }
+                        Words { x: 36; anchors.verticalCenter: parent.verticalCenter; text: stepLine.modelData; weight: root.step === stepLine.index ? 2 : 0; color: root.step === stepLine.index ? Theme.text : Theme.dim }
                     }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: modelData.toUpperCase(); color: root.step === index ? Theme.you : Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(11); font.letterSpacing: 2.4 }
                 }
             }
         }
-        // ------------------------------------------------------------------------------------ 1 the check
+        Flickable {
+            id: page
+            x: side.width + (root.narrow ? 20 : 38); y: root.narrow ? 22 : 34
+            width: card.width - side.width - (root.narrow ? 40 : 76); height: buttons.y - y - 14
+            contentHeight: steps.height; clip: contentHeight > height
+            boundsBehavior: Flickable.StopAtBounds
+            Rectangle { visible: page.contentHeight > page.height; x: page.width - 3; y: page.contentY + page.height * page.visibleArea.yPosition; width: 3; radius: 2; height: page.height * page.visibleArea.heightRatio; color: "#33ffffff" }
+            Column {
+                id: steps
+                width: page.width - (page.contentHeight > page.height ? 10 : 0)
+                // ------------------------------------------------------------------------------- 1 the check
+                Column {
+                    visible: root.step === 0; width: parent.width; spacing: 6
+                    Title { text: root.checking ? "Checking this computer…" : root.allGood ? "Everything Sluice needs is here" : "Some things need a look" }
+                    Say { text: "Nothing is changed yet." }
+                    SettingsGroup {
+                        visible: root.checks.length > 0
+                        Repeater {
+                            model: root.checks
+                            Item {
+                                id: checkRow
+                                required property var modelData
+                                required property int index
+                                readonly property bool bad: modelData[0] === "FAIL" || modelData[0] === "MISS"
+                                width: parent ? parent.width : 0; height: Math.max(42, said.height + 20)
+                                Rectangle { visible: checkRow.index > 0; width: parent.width; height: 1; color: Theme.line }
+                                Icon { anchors.verticalCenter: parent.verticalCenter; size: 17; name: checkRow.bad ? "circle-alert" : checkRow.modelData[0] === "OK" ? "circle-check" : "circle"; color: checkRow.bad ? Theme.yellow : checkRow.modelData[0] === "OK" ? Theme.green : Theme.dim }
+                                Words { x: 28; anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.36; elide: Text.ElideRight; text: checkRow.modelData[1] }
+                                Words { id: said; x: 28 + parent.width * 0.38; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x; wrapMode: Text.WordWrap; text: checkRow.modelData[2]; size: 12; color: Theme.dim }
+                            }
+                        }
+                    }
+                }
+                // -------------------------------------------------------------------- 2 mic and headphones
+                Column {
+                    visible: root.step === 1; width: parent.width; spacing: 6
+                    Title { text: "Your microphone and headphones" }
+                    Say { text: "Say something. The bar should move." }
+                    SettingsGroup {
+                        SettingRow { isSetting: false; first: true; name: "Microphone"; DevicePick { width: Math.min(270, page.width - 40); win: root.win; kind: "input" } }
+                        SettingRow { isSetting: false; name: "Headphones"; DevicePick { width: Math.min(270, page.width - 40); win: root.win; kind: "output" } }
+                    }
+                    Item { width: 1; height: 8 }
+                    SettingsGroup {
+                        Item {
+                            id: voiceBox
+                            width: parent ? parent.width : 0; height: 118
+                            readonly property real db: root.win.levels.__in !== undefined ? root.win.levels.__in : -90
+                            MeterFall { id: voiceFall; live: Math.max(0, Math.min(1, (voiceBox.db + 60) / 60)) }
+                            Words { y: 14; text: "Your voice" }
+                            Words { y: 14; anchors.right: parent.right; text: voiceBox.db > -45 ? "We hear you" : voiceBox.db <= -89 ? "No sound yet" : "Quiet"; color: voiceBox.db > -45 ? Theme.green : Theme.dim }
+                            Rectangle { y: 41; width: parent.width; height: 16; radius: 4; color: Theme.well; border.color: "#1cffffff"; clip: true
+                                Rectangle { x: 1; y: 1; width: (parent.width - 2) * voiceFall.shown; height: 14; radius: 3; color: Theme.text }
+                                Row { Repeater { model: Math.max(0, Math.ceil(voiceBox.width / 9)); Item { width: 9; height: 16; Rectangle { x: 6; width: 3; height: 16; color: Theme.well } } } } }
+                            Row { y: 72; spacing: 8
+                                HudButton { icon: voiceBox.width < 280 ? "" : "wand-sparkles"; text: "Tune my mic"; onClicked: root.win.tuneMic() }
+                                HudButton { icon: voiceBox.width < 280 ? "" : "rotate-ccw"; text: root.win.hearState === "recording" ? "Talk now…" : root.win.hearState === "playing" ? "Playing…" : "Play back 5 s"; onClicked: root.win.hearMyself() } }
+                        }
+                    }
+                    Words { topPadding: 8; width: parent.width; wrapMode: Text.WordWrap; size: 12; color: Theme.dim; text: "Noise removal starts off. If your room has a fan, traffic or echo, Tune my mic turns it on." }
+                }
+                // ----------------------------------------------------------------------------- 3 your apps
+                Column {
+                    visible: root.step === 2; width: parent.width; spacing: 6
+                    Title { text: "Your apps" }
+                    Say { text: "Each app plays on a channel. What is on no channel plays on Desktop, and a new app asks you once where it belongs." }
+                    SettingsGroup {
+                        Repeater {
+                            model: root.win.channels.filter(function(c) { return (c.devices || []).length === 0 })
+                            Item {
+                                id: appRow
+                                required property var modelData
+                                required property int index
+                                width: parent ? parent.width : 0; height: 38
+                                Rectangle { visible: appRow.index > 0; width: parent.width; height: 1; color: Theme.line }
+                                Words { anchors.verticalCenter: parent.verticalCenter; text: appRow.modelData.label }
+                                // (0.16.0-beta.2: by name; it showed "steam:1240440")
+                                Words { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.68; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight; color: Theme.dim
+                                    text: appRow.modelData.id === "desktop" ? "Everything else" : root.win.appsOf(appRow.modelData).map(function(a) { return a.name }).join(", ") || "Nothing yet" }
+                            }
+                        }
+                    }
+                    Item { width: 1; height: 6 }
+                    HudButton { text: root.win.appsAttention > 0 ? "Set up your apps (" + root.win.appsAttention + " to look at)" : "Set up your apps"; onClicked: root.win.act("apps") }
+                }
+                // ----------------------------------------------------------------------------------- 4 OBS
+                Column {
+                    visible: root.step === 3; width: parent.width; spacing: 6
+                    readonly property bool up: root.win.obs.status === "connected"
+                    Title { text: "OBS" }
+                    Say { text: parent.up ? "Your stream always goes to OBS. There is nothing to set up." : "Open OBS whenever you like: Sluice finds it and connects by itself. You can go on." }
+                    SettingsGroup {
+                        Repeater {
+                            model: [[root.win.obs.status === "connected" ? "Connected" + (root.win.obs.version ? " to OBS " + root.win.obs.version : "") : root.win.obs.status === "wrong-password" ? "OBS did not take the password in its own settings" : "Waiting for OBS", root.win.obs.status === "connected"],
+                                    ["OBS gets your mic, with its mutes", root.win.obs.status === "connected"], ["OBS gets everything you play, and nothing twice", root.win.obs.status === "connected"]]
+                            Item {
+                                id: obsRow
+                                required property var modelData
+                                required property int index
+                                width: parent ? parent.width : 0; height: Math.max(42, obsWords.height + 18)
+                                Rectangle { visible: obsRow.index > 0; width: parent.width; height: 1; color: Theme.line }
+                                Icon { anchors.verticalCenter: parent.verticalCenter; size: 17; name: obsRow.modelData[1] ? "circle-check" : "circle"; color: obsRow.modelData[1] ? Theme.green : Theme.dim }
+                                Words { id: obsWords; x: 28; width: parent.width - x; wrapMode: Text.WordWrap; anchors.verticalCenter: parent.verticalCenter; text: obsRow.modelData[0] }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Item {
-            id: radar
-            visible: root.step === 0 && !root.narrow
-            x: page.contentX; y: 100
-            width: Math.min(360, page.height - 190); height: width
-            Repeater {
-                model: 3
-                Rectangle { required property int index; anchors.centerIn: parent; width: radar.width * (index + 1) / 3; height: width; radius: width / 2; color: "transparent"; border.color: "#24d4eef6" }
-            }
-            Canvas {
-                id: sweep
-                anchors.fill: parent
-                visible: root.checking || !Theme.reduce
-                onPaint: {
-                    var g = getContext("2d"); g.reset()
-                    var c = width / 2
-                    var grad = g.createConicalGradient(c, c, Math.PI / 2)
-                    grad.addColorStop(0, "rgba(212,238,246,0.28)"); grad.addColorStop(0.14, "rgba(212,238,246,0)"); grad.addColorStop(1, "rgba(212,238,246,0)")
-                    g.fillStyle = grad; g.beginPath(); g.moveTo(c, c); g.arc(c, c, c, 0, 2 * Math.PI); g.fill()
-                }
-                RotationAnimation on rotation { from: 0; to: 360; duration: 5000; loops: Animation.Infinite; running: root.visible && root.step === 0 && !Theme.reduce }
-            }
-            Repeater {
-                model: root.checks
-                Item {
-                    required property var modelData
-                    required property int index
-                    readonly property real a: (index * 73 + 20) * Math.PI / 180
-                    readonly property real d: radar.width * (0.22 + 0.24 * ((index * 37) % 3) / 2)
-                    readonly property color c: modelData[0] === "OK" ? Theme.you : modelData[0] === "--" ? Theme.stream : Theme.red
-                    x: radar.width / 2 + d * Math.sin(a) - 4; y: radar.height / 2 - d * Math.cos(a) - 4
-                    Rectangle { width: 8; height: 8; radius: 4; color: parent.c }
-                    Text { x: 12; y: -4; text: parent.modelData[1]; color: parent.c; font.family: Theme.monoFamily; font.pixelSize: Theme.px(9.5) }
-                }
-            }
-            Text { anchors.centerIn: parent; text: root.checking ? "LOOKING…" : (root.allGood ? "FOUND" : "LOOK BELOW"); color: Theme.you; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); font.letterSpacing: 3.2 }
-        }
-        Column {
-            visible: root.step === 0
-            x: root.narrow ? 0 : radar.x + radar.width + 48; y: root.narrow ? 76 : 96
-            width: page.width - x
-            spacing: 6
-            Text { text: root.checking ? "Checking this computer" : root.allGood ? "Everything Sluice needs is here" : "Some things need a look"; color: Theme.you; font.family: Theme.lightFamily; font.pixelSize: Theme.px(24); width: parent.width; wrapMode: Text.WordWrap }
-            Text { text: "Nothing is changed yet. This takes a few seconds."; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(11); bottomPadding: 12 }
-            Repeater {
-                model: root.checks
-                Item {
-                    required property var modelData
-                    width: parent.width; height: Math.max(30, said.height + 12)
-                    Text { y: 7; width: parent.width * 0.42; elide: Text.ElideRight; text: modelData[1]; color: Theme.you; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
-                    Text {
-                        id: said
-                        x: parent.width * 0.44; y: 7; width: parent.width * 0.5
-                        wrapMode: Text.WordWrap
-                        text: modelData[2]; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(11)
-                    }
-                    Text { anchors.right: parent.right; y: 7; text: modelData[0] === "OK" ? "✓" : modelData[0] === "--" ? "…" : "✗"; color: modelData[0] === "OK" ? Theme.you : modelData[0] === "--" ? Theme.stream : Theme.red; font.family: Theme.monoFamily; font.pixelSize: Theme.px(12) }
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.line }
-                }
-            }
-            // (0.16.0-beta.2: not in a narrow window, where it ran under the Next button; the OBS step says it too)
-            Text { visible: !root.checking && !root.narrow; width: parent.width; wrapMode: Text.WordWrap; topPadding: 10; text: "If OBS is closed, Sluice connects by itself when it opens. You can go on."; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(11) }
-        }
-        // ------------------------------------------------------------------------- 2 mic and headphones
-        Column {
-            visible: root.step === 1
-            x: page.contentX; y: root.narrow ? 76 : 96
-            width: Math.min(560, page.width - x)
-            spacing: 14
-            Text { text: "Your microphone and headphones"; color: Theme.you; font.family: Theme.lightFamily; font.pixelSize: Theme.px(24) }
-            Text { width: parent.width; wrapMode: Text.WordWrap; text: "Pick them, say something, then let Sluice tune your mic: talk for a few seconds and it sets the noise, tone and level for you. Noise removal starts off: if your room has a fan, traffic or echo, Tune my mic turns it on."; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
-            SettingRow {
-                name: "Microphone"; controlWidth: 280
-                SluiceCombo {
-                    anchors.right: parent.right; width: 280; height: 26
-                    model: [["", "Your default microphone"]].concat(root.sourceList.filter(function(s) { return s[0].indexOf(".monitor") < 0 }))
-                    textRole: "1"
-                    selected: { var d = root.micChannel ? ((root.micChannel.devices || [])[0] || "") : ""; for (var i = 0; i < model.length; i++) if (model[i][0] === d) return i; return -1 }
-                    onActivated: function(i) { if (root.micChannel) root.mixer.edit("set_devices", JSON.stringify([root.micChannel.id, [model[i][0]]])) }
-                    Accessible.name: "Microphone"
-                }
-            }
-            SettingRow {
-                name: "Say something"; controlWidth: 280
-                Rectangle {
-                    anchors.right: parent.right; width: 280; height: 6; radius: 3; color: "#1fd4eef6"
-                    Rectangle { width: parent.width * Math.max(0, Math.min(1, ((root.levels.__in !== undefined ? root.levels.__in : -90) + 60) / 60)); height: 6; radius: 3; color: Theme.you }
-                }
-            }
-            SettingRow {
-                name: "Headphones"; controlWidth: 280
-                SluiceCombo {
-                    anchors.right: parent.right; width: 280; height: 26
-                    model: [["", "Your default output"]].concat(root.sinkList)
-                    textRole: "1"
-                    selected: { for (var i = 0; i < model.length; i++) if (model[i][0] === (root.monitorMix.device || "")) return i; return -1 }
-                    onActivated: function(i) { root.mixer.edit("set_mix_device", JSON.stringify(["monitor", model[i][0]])) }
-                    Accessible.name: "Headphones"
-                }
-            }
+            id: buttons
+            x: page.x; width: page.width; height: 32; y: card.height - height - (root.narrow ? 16 : 26)
+            HudButton { x: -6; flat: true; text: "Skip setup"; onClicked: root.done(); visible: root.step < 3 }
             Row {
-                spacing: 10
-                HudButton { height: 44; width: 150; text: "Tune my mic"; sub: "talk for 10 seconds"; checked: true; onClicked: root.tuneRequested() }
-                HudButton { height: 44; width: 150; text: root.hearState === "recording" ? "● Talk now…" : root.hearState === "playing" ? "▶ Playing…" : "▶ Play back 5 s"; sub: "talk, then hear it back"; onClicked: root.hearRequested() }
-            }
-        }
-        // ---------------------------------------------------------------------------------- 3 your apps
-        Column {
-            visible: root.step === 2
-            x: page.contentX; y: root.narrow ? 76 : 96
-            width: Math.min(560, page.width - x)
-            spacing: 8
-            Text { text: "Your apps"; color: Theme.you; font.family: Theme.lightFamily; font.pixelSize: Theme.px(24) }
-            Text { width: parent.width; wrapMode: Text.WordWrap; bottomPadding: 6; text: "Each app plays on a channel. Anything on no channel plays on Desktop, and a new app asks you once where it belongs."; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
-            Repeater {
-                model: root.channels.filter(function(c) { return (c.devices || []).length === 0 })
-                SettingRow {
-                    required property var modelData
-                    name: modelData.label; controlWidth: 340
-                    Text { anchors.right: parent.right; width: 340; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight; // (0.16.0-beta.2: by name; it showed "steam:1240440")
-                    text: (modelData.apps || []).length ? root.appText(modelData.apps) : (modelData.id === "desktop" ? "everything else" : "nothing yet"); color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(11) }
-                }
-            }
-            Text { visible: root.appsAttention > 0; text: root.appsAttention + " need a look"; color: Theme.yellow; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); topPadding: 6 }
-            HudButton { height: 28; text: "Set up your apps…"; onClicked: root.appsRequested() }
-        }
-        // -------------------------------------------------------------------------------------- 4 OBS
-        Column {
-            visible: root.step === 3
-            x: page.contentX; y: root.narrow ? 76 : 96
-            width: Math.min(560, page.width - x)
-            spacing: 10
-            Text { text: "OBS"; color: Theme.you; font.family: Theme.lightFamily; font.pixelSize: Theme.px(24) }
-            Text {
-                text: root.obs.status === "connected" ? "● Connected" + (root.obs.version ? " · OBS " + root.obs.version : "") : root.obs.status === "wrong-password" ? "OBS asks for its password" : "○ Waiting for OBS"
-                color: root.obs.status === "connected" ? Theme.stream : Theme.dim; font.family: Theme.monoFamily; font.pixelSize: Theme.px(13)
-            }
-            Text {
-                width: parent.width; wrapMode: Text.WordWrap
-                text: root.obs.status === "connected"
-                      ? "Stream always goes to OBS. Your mic and channels reach it through Sluice: Stream, and OBS's Desktop Audio becomes everything but your mic, so nothing is recorded twice."
-                      : "Open OBS whenever you like: Sluice finds it and connects by itself. If OBS's WebSocket has a password, the On Air panel asks for it once (it is kept by OBS, never saved by Sluice)."
-                color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
-            }
-        }
-        // the way through
-        Rectangle { y: page.height - 40; width: page.width; height: 1; color: "#22d4eef6" }
-        Text { y: page.height - 28; text: "> SETUP " + (root.step + 1) + " OF 4"; color: Theme.you; font.family: Theme.monoFamily; font.pixelSize: Theme.px(11) }
-        Row {
-            anchors.right: parent.right; y: page.height - 88
-            spacing: 8
-            HudButton { visible: root.step > 0; height: 30; width: 90; text: "‹ Back"; onClicked: root.step-- }
-            HudButton {
-                height: 30; width: root.step === 3 ? 180 : 96
-                text: root.step === 3 ? "Done · open the mixer" : "Next ›"
-                checked: true
-                onClicked: { if (root.step === 3) root.done(); else root.step++ }
+                anchors.right: parent.right; spacing: 10
+                HudButton { visible: root.step > 0; text: "Back"; onClicked: root.step-- }
+                HudButton { width: root.step === 3 ? implicitWidth : 110; text: root.step === 3 ? "Open the mixer" : "Next"; checked: true; onClicked: { if (root.step === 3) root.done(); else root.step++ } }
             }
         }
     }

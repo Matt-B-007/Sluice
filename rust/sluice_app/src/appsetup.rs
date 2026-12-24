@@ -433,7 +433,7 @@ fn obs_card(
         ],
         [
             "Set the levels in Sluice",
-            "The inner (Stream) ring of each channel's circle",
+            "Each channel's Stream slider (the coral one)",
         ],
     ];
     let per_steps = vec![
@@ -536,7 +536,7 @@ fn obs_card(
         ["Open the source's audio settings in OBS", "Edit › Advanced Audio Properties"],
         ["Set its Audio Monitoring to Monitor and Output", "Your stream gets it and OBS plays it for you. (Monitor Only: you hear it, your stream does not)"],
         ["Leave OBS's Monitoring Device on Default", "File › Settings › Audio › Advanced › Monitoring Device"],
-        ["Set how loud you hear it in Sluice", "The outer (You) ring of the OBS channel's circle"],
+        ["Set how loud you hear it in Sluice", "The You slider of the OBS channel (the white one)"],
     ];
     let (steps, checks, mode) = if per {
         (per_steps, per_checks, "per")

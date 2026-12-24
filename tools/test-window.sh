@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# 0.15.0-beta.16: Sluice's Rust window, drawn in every part (0.16.0-beta.1: the mixer, System, Advanced, the menus and
-# dialogs, first run, a compact window and the strip), on the demo mixer with no sound. Fails on any QML error or warning (a type that did not
+# 0.15.0-beta.16: Sluice's Rust window, drawn in every part (the mixer, its panels, Settings, Fine-tune, the search, the
+# menus and dialogs, first run, and each size of window), on the demo mixer with no sound. Fails on any QML error or warning (a type that did not
 # load, a binding loop, a property that could not be set, a script error) and on a picture that did not come out.
 #   bash tools/test-window.sh [path/to/sluice-window]
 # With SLUICE_QT_LIBS (a folder of another Qt 6's libraries; its plugins and qml beside it), the same against that Qt.
@@ -23,16 +23,15 @@ if [ -n "${SLUICE_QT_LIBS:-}" ]; then
 fi
 failed=0
 count=0
-# (0.16.0-beta.2: and the smallest window, 300 × 480, and short ones, where the window says "Sluice layout Error:" if the mic
-# card's buttons overlap its dials or first run does not fit; a bug hunt found both)
-# (0.16.0-beta.1: one look, so each part once; the parts are the new window's: the mixer, a selected card, System, Voice ›
-# Advanced and Solo, the ⋯ menu, Add a channel, the new-app question, first run's four steps, and the window compact and
-# as a strip)
-for view in "" selected muted system advanced solo menu add newapp notice tuned inputs apps rename onair firstrun firstrun2 \
-    firstrun3 firstrun4 uninstall setup measure appsetup shortcuts whatsnew report "@1000x640" "@600x760" "system@1000x640" \
-    "advanced@1000x640" "system@600x760" \
-    "@300x480" "system@300x480" "firstrun@300x480" "firstrun2@300x480" "add@300x480" "@1100x600" "system@1100x600" \
-    "@760x480" "advanced@760x480"; do
+# (0.16.0-beta.2: and the smallest window and short ones, where the window says "Sluice layout Error:" if first run does not
+# fit; a bug hunt found that)
+# (0.16.0-beta.10: the new window's parts: the side panels, Fine-tune, the search, Settings' six sections, more channels
+# than fit, the largest text, and the window over the mixer, as rows and at its smallest)
+for view in "" muted channel output many large tune effects solo search menu add newapp notice tuned inputs apps rename onair \
+    firstrun firstrun2 firstrun3 firstrun4 uninstall setup measure appsetup shortcuts whatsnew report \
+    settings1 settings2 settings3 settings4 settings5 settings6 "@1920x1080" "@1000x640" "@1100x600" "tune@1000x640" "settings1@1000x640" \
+    "@760x480" "mic@760x480" "tune@760x480" "search@760x480" "onair@760x480" "@380x680" "channel@380x680" "tune@380x680" \
+    "settings1@380x680" "@300x440" "settings3@300x440" "firstrun@300x440" "firstrun2@300x440" "add@300x440" "apps@300x440" "search@300x440"; do
     name="${view:-main}"
     name="${name//@/-}"
     log="$out/$name.log"
@@ -65,16 +64,15 @@ for view in "" selected muted system advanced solo menu add newapp notice tuned 
     fi
     count=$((count + 1))
 done
-# 0.15.0-beta.20: drag a circle with real mouse events, in a window small enough that the cards' page scrolls. Beta.16 to 19
+# 0.15.0-beta.20: drag a level with real mouse events, in a window small enough that the cards' page scrolls. Beta.16 to 19
 # made every card again on each change, so a dragged dial was destroyed after its first step and stopped moving.
-# (0.16.0-beta.1: one circle for both levels; dragging its middle moves your level, the mic's here)
 log="$out/drag.log"
-if ! env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS SLUICE_SNAPSHOT_VIEW="@1000x640" SLUICE_TEST_DRAG=dial-mic \
+if ! env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS SLUICE_SNAPSHOT_VIEW="@1000x640" SLUICE_TEST_DRAG=fader-mic-monitor \
     timeout -s KILL 30 "$window" --demo >"$log" 2>&1 </dev/null; then
-    echo "FAILED: dragging a circle: $(grep "sluice-test" "$log" || tail -n 3 "$log")"
+    echo "FAILED: dragging a fader: $(grep "sluice-test" "$log" || tail -n 3 "$log")"
     failed=1
 fi
 if [ "$failed" = 0 ]; then
-    echo "The Rust window drew all $count parts without a QML error, and a dragged circle follows the drag${SLUICE_QT_LIBS:+ (with the Qt in $SLUICE_QT_LIBS)}."
+    echo "The Rust window drew all $count parts without a QML error, and a dragged fader follows the drag${SLUICE_QT_LIBS:+ (with the Qt in $SLUICE_QT_LIBS)}."
 fi
 exit "$failed"

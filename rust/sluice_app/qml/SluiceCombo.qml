@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A dropdown in Sluice's look (0.15.0-beta.20; Qt's own was a plain grey box): a rounded field with an arrow, and a list in
+// A dropdown in Sluice's look (0.15.0-beta.20): a rounded field, and a list in
 // the window's colours whose long entries wrap. `model` is a list of words, or of [value, words] pairs with textRole "1".
 import QtQuick
 import QtQuick.Controls
@@ -20,38 +20,38 @@ ComboBox {
     // (lists of [value, words]: Qt's own text for them came out empty, 0.16.0-beta.1)
     displayText: currentIndex >= 0 ? words(currentIndex) : ""
     background: Rectangle {
-        radius: 2
-        color: combo.down || combo.popup.visible ? "#2ad4eef6" : combo.hovered ? Theme.fillHi : Theme.fill
-        border.color: combo.visualFocus ? Theme.you : "transparent"
+        radius: 8
+        border.color: combo.visualFocus ? Theme.text : "#050506"
         opacity: combo.enabled ? 1 : 0.5
+        gradient: Gradient {
+            GradientStop { position: 0; color: combo.hovered || combo.popup.visible ? "#323338" : "#282a2d" }
+            GradientStop { position: 1; color: combo.hovered || combo.popup.visible ? "#26272b" : "#1b1c1f" }
+        }
     }
     contentItem: Text {
         text: combo.displayText
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
-        color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
+        color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
     }
-    indicator: Text {
-        x: combo.width - width - 12; y: (combo.height - height) / 2
-        text: "⌄"; color: Theme.dim; font.pixelSize: 13
-    }
+    indicator: Icon { x: combo.width - width - 9; y: (combo.height - height) / 2; name: "chevrons-up-down"; size: 14; color: Theme.dim }
     delegate: ItemDelegate {
         required property int index
-        width: combo.popup.width - 8
+        width: combo.popup.width - 10
         highlighted: combo.highlightedIndex === index
         contentItem: Text {
             text: combo.words(index)
             wrapMode: Text.Wrap
-            color: index === combo.currentIndex ? Theme.listenText : Theme.text
-            font.family: index === combo.currentIndex ? Theme.mediumFamily : Theme.textFamily; font.pixelSize: Theme.px(12)
+            color: index === combo.currentIndex ? "#ffffff" : Theme.text
+            font.family: index === combo.currentIndex ? Theme.mediumFamily : Theme.textFamily; font.pixelSize: Theme.px(13)
         }
-        background: Rectangle { radius: 2; color: parent.highlighted ? Theme.fillHi : "transparent" }
+        background: Rectangle { radius: 7; color: parent.highlighted ? Theme.chosen : "transparent" }
     }
     popup: Popup {
         y: combo.height + 4
         width: Math.max(combo.width, 220)
-        implicitHeight: Math.min(contentItem.implicitHeight + 8, 360)
-        padding: 4
+        implicitHeight: Math.min(contentItem.implicitHeight + 10, 360)
+        padding: 5
         contentItem: ListView {
             clip: true
             implicitHeight: contentHeight
@@ -61,7 +61,7 @@ ComboBox {
             ScrollIndicator.vertical: ScrollIndicator {}
         }
         background: Rectangle {
-            radius: 2
+            radius: 11
             color: Theme.sheet
             border.color: Theme.edge
         }

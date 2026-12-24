@@ -1,164 +1,108 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The mixer (0.16.0-beta.1): sound comes in on the left (the mic card), is mixed in the middle (the channels' cards, one
-// size, on an 8 px grid) and goes out on the right (Output). In a compact window everything is the same, smaller: cards
-// 144 × 210, gaps 12. More channels than fit scroll.
+// The mixer (0.16.0-beta.10): a strip for each channel, the microphone first and Output last. When there are more channels than
+// fit, those between the two scroll sideways, so your microphone and Output are always there.
 import QtQuick
 import QtQuick.Controls
 import Sluice
 
 Item {
     id: root
-    property var win: null                  // Main: channels, levels, the mixer and the dialogs
-    property bool compact: false
-    property string selected: ""
-    property bool advancedOpen: false
-    property string hearState: "idle"
-    property bool hearing: false
-    property var obs: ({})
-    signal chooseChannel(string id)
-    signal menuAsked(var channel, Item from)
-    readonly property real gap: compact ? 12 : 16
-    // (0.16.0-beta.4) in a full window too short for every card, the cards (and Output, which is as wide) shrink, down to
-    // a compact card's size, until another column fits and every card shows: at 1280 × 720 one of seven was out of sight
-    readonly property int tileCount: cardRepeater.count + 1   // (the cards and "+ Channel")
-    readonly property var fit: {
-        if (compact || height <= 0) return { k: 1, rows: 2 }
-        for (var k = 1.0; k >= 0.715; k -= 0.005) {
-            var w = 192 * k, room = width - micW - w - 2 * gap
-            var cols = Math.max(1, Math.floor((room + gap) / (w + gap)))
-            var rows = Math.ceil(tileCount / cols)
-            if ((height - (rows - 1) * gap) / rows >= 260 * Math.max(k, 0.85)) return { k: k, rows: rows }
+    property var win: null
+    readonly property bool low: height < 470          // (no second line under the names, no words under the mutes)
+    readonly property bool narrow: width < 860        // (no scale beside the sliders)
+    readonly property string micId: win.micChannel ? win.micChannel.id : ""
+    readonly property var between: win.channelIds.filter(function(id) { return id !== root.micId })
+    readonly property int count: between.length
+    readonly property real scaleW: narrow ? 0 : 34
+    readonly property real room: width - scaleW - 20
+    readonly property int pinned: (micId ? 1 : 0) + 1
+    // (as wide as fit, at most 240; at least 82, then they scroll)
+    readonly property real stripW: Math.max(82, Math.min(240, Math.floor((room - 3) / (count + pinned))))
+    readonly property bool scrolls: count * stripW > width - scaleW - 6 - pinned * stripW - 17 + 1
+    // (for the bug report) how many of the channels between show without scrolling
+    readonly property int showing: Math.min(count, Math.max(0, Math.floor((middle.width + 1) / stripW)))
+    readonly property real stripsTop: head.height
+    signal opened()
+
+    Item {
+        id: head
+        visible: !root.low
+        width: parent.width; height: root.low ? 8 : 46
+        Row {
+            x: 28; anchors.verticalCenter: parent.verticalCenter; spacing: 18
+            Repeater {
+                model: [["You", Theme.text, Theme.text], ["Stream", Theme.stream, Theme.streamText]]
+                Row {
+                    required property var modelData
+                    spacing: 7
+                    Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 2; color: parent.modelData[1] }
+                    Words { text: parent.modelData[0]; size: 12; color: parent.modelData[2] }
+                }
+            }
         }
-        return { k: 1, rows: 2 }   // (more than fit even so: full size, and they scroll)
+        HudButton {
+            anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
+            flat: true; icon: "plus"; text: "Add channel"; tone: Theme.text2
+            onClicked: root.win.addSheet.start()
+        }
     }
-    readonly property real fitK: fit.k
-    readonly property real cardW: compact ? 144 : Math.floor(192 * fitK)
-    // (for the bug report, 0.16.0-beta.2) how many channel cards there are, and how many show without scrolling
-    readonly property int cardCount: cardRepeater.count
-    readonly property int cardsShown: Math.min(cardCount, grid.cols * Math.max(1, Math.floor((cards.height + gap) / (cardH + gap))))
-    readonly property real micSize: mic.s
-    readonly property bool micOverlaps: mic.overlaps
-    readonly property real cardH: compact ? Math.max(196, Math.min(230, (height - gap) / 2))
-        : fitK < 1 ? Math.min(300, (height - (fit.rows - 1) * gap) / fit.rows) : Math.max(260, Math.min(300, (height - gap) / 2))
-    // (0.16.0-beta.4) narrower when the cards must shrink to fit, so the mic stays a little bigger than they are, not
-    // three times their width; Main lines the tabs, System's first column and the panels up with it
-    readonly property real micW: compact ? 256 : squeezed ? 336 : 384
-    readonly property bool squeezed: {
-        // (not in a short window: there the mic card has no room for its buttons in two rows)
-        if (compact || height < 540) return false
-        var w = 192, room = width - 384 - w - 2 * gap
-        var cols = Math.max(1, Math.floor((room + gap) / (w + gap)))
-        var rows = Math.ceil(tileCount / cols)
-        return (height - (rows - 1) * gap) / rows < 260
+    // the scale, beside the first strip
+    Item {
+        visible: !root.narrow
+        x: 0; width: root.scaleW; y: root.stripsTop
+        readonly property var first: micStrip.active ? micStrip.item : outStrip
+        Repeater {
+            model: [Math.round(Theme.topPct), 100, 75, 50, 25, 0]
+            Words {
+                required property int modelData
+                readonly property real pos: modelData <= 100 ? Theme.normalAt * modelData / 100 : 1
+                width: 30; horizontalAlignment: Text.AlignRight
+                y: parent.first ? parent.first.laneTop + parent.first.laneHeight * (1 - pos) - height / 2 : 0
+                text: modelData; size: 11; color: Theme.faint
+            }
+        }
     }
-    readonly property real outW: cardW
-    readonly property alias micCard: mic
-    readonly property var micLevels: {
-        var l = win.micChannel ? (win.levels[win.micChannel.id] || {}) : {}
-        return { monitor: l.monitor || 0, stream: l.stream || 0, __in: win.levels.__in, __out: win.levels.__out }
-    }
-    readonly property alias output: out
-    MicCard {
-        id: mic
-        width: root.micW; height: root.height
-        compact: root.compact
-        channel: root.win.micChannel
-        mixer: root.win.mixer
-        previewAfter: root.win.solo !== "" && root.win.advancedPanel.forChannel && root.win.micChannel && root.win.advancedPanel.forChannel.id === root.win.micChannel.id ? "solo:" + root.win.solo : ""
-        levels: root.micLevels
-        micMuted: root.win.micMuted
-        activity: root.win.engineLive.activity || ({})
-        sourceList: root.win.sourceList
-        advancedOpen: root.advancedOpen
-        voiceTick: root.win.settingsTick
-        noiseNoteSeen: { root.win.settingsTick; return (root.win.settings.hints_seen || []).indexOf("noise-chosen") >= 0 }
-        hearState: root.hearState
-        onAdvancedRequested: root.win.toggleAdvanced(root.win.micChannel)
-        onInputsRequested: if (root.win.micChannel) root.win.dialogs.openInputs(root.win.micChannel)
-        onTuneRequested: root.win.tuneMic()
-        onHearRequested: root.win.hearMyself()
-        onListenTurnedOn: root.win.listenTurnedOn()
+    Loader {
+        id: micStrip
+        active: root.micId !== ""
+        x: root.scaleW + 6; y: root.stripsTop
+        width: active ? root.stripW : 0; height: root.height - y - (root.low ? 6 : 14) - (root.scrolls ? 8 : 0)
+        sourceComponent: Strip { win: root.win; channel: root.micId; small: root.low; onOpened: root.opened() }
     }
     Flickable {
-        id: cards
-        x: root.micW + root.gap
-        width: root.width - root.micW - root.outW - 2 * root.gap
-        height: root.height
-        contentHeight: grid.height
-        clip: true
+        id: middle
+        x: micStrip.x + micStrip.width; y: root.stripsTop
+        width: Math.min(root.count * root.stripW, root.width - x - root.stripW - 17); height: (micStrip.active ? micStrip.height : outStrip.height) + (root.scrolls ? 10 : 0)
+        contentWidth: root.count * root.stripW
+        clip: root.scrolls
+        flickableDirection: Flickable.HorizontalFlick
         boundsBehavior: Flickable.StopAtBounds
-        // (0.16.0-beta.2) shown whenever there are more cards below, with a word at the bottom: in a short window Music and
-        // System were below the edge and nothing said so
-        ScrollBar.vertical: ScrollBar { policy: cards.contentHeight > cards.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded }
-        Grid {
-            id: grid
-            readonly property int cols: Math.max(1, Math.floor((cards.width + root.gap) / (root.cardW + root.gap)))
-            columns: cols
-            spacing: root.gap
+        interactive: root.scrolls
+        ScrollBar.horizontal: ScrollBar { policy: root.scrolls ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff; height: 7 }
+        Row {
             Repeater {
-                id: cardRepeater
-                model: root.win.channelIds.filter(function(id) { return !root.win.micChannel || id !== root.win.micChannel.id })
-                ChannelCard {
+                model: root.between
+                Strip {
                     required property string modelData
-                    required property int index
-                    width: root.cardW; height: root.cardH
-                    channel: root.win.channelById(modelData)
-                    number: index + 1
-                    levels: root.win.levels[modelData] || ({})
-                    mixer: root.win.mixer
-                    sourceList: root.win.sourceList
-                    appNames: root.win.appNames
-                    selected: root.selected === modelData
-                    alwaysDetail: root.compact
-                    onChosen: root.chooseChannel(modelData)
-                    onMenuRequested: function(from) { root.menuAsked(channel, from) }
-                    onWhatRequested: root.win.dialogs.openWhat(channel)
-                    onRenameRequested: root.win.dialogs.openRename(channel)
+                    width: root.stripW; height: micStrip.active ? micStrip.height : outStrip.height
+                    win: root.win; channel: modelData; small: root.low
+                    onOpened: root.opened()
+                    onActiveFocusChanged: if (activeFocus) root.show(x)
                 }
             }
-            Card {
-                width: root.cardW; height: root.cardH
-                dashed: true
-                Text {
-                    anchors.centerIn: parent
-                    text: "+ Channel"
-                    color: addMouse.containsMouse ? Theme.you : Theme.text2
-                    font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
-                }
-                MouseArea { id: addMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.win.addSheet.open() }
-                Accessible.role: Accessible.Button
-                Accessible.name: "Add a channel"
-            }
         }
+        // (the wheel over the space around the strips scrolls them; over a slider it moves the slider)
+        WheelHandler { enabled: root.scrolls; onWheel: function(e) { middle.contentX = Math.max(0, Math.min(middle.contentWidth - middle.width, middle.contentX - (e.angleDelta.y || e.angleDelta.x))) } }
     }
-    OutputCard {
-        id: out
-        x: root.width - root.outW
-        width: root.outW
-        height: Math.min(root.height, 2 * root.cardH + root.gap)
-        compact: root.compact
-        you: root.win.mixById("monitor")
-        stream: root.win.mixById("stream")
-        mixer: root.win.mixer
-        sinks: root.win.sinkList
-        hearing: root.hearing
-        obsConnected: root.obs.status === "connected"
-        youLive: root.win.mixLive("monitor")
-        streamLive: root.win.mixLive("stream")
-        onHearToggled: root.win.toggleHear()
-    }
-    // "more below": while cards are hidden under the bottom edge
-    Rectangle {
-        visible: cards.contentHeight > cards.height + 1 && cards.contentY + cards.height < cards.contentHeight - 4
-        x: cards.x; width: cards.width - 12; height: 26
-        y: cards.y + cards.height - height
-        gradient: Gradient {
-            GradientStop { position: 0; color: "transparent" }
-            GradientStop { position: 1; color: Theme.bg }
-        }
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 2
-            text: "more below ⌄"; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(10.5)
-        }
+    // a strip out of sight comes into view when it is chosen (Tab, or the search)
+    function show(at) { middle.contentX = Math.max(at + stripW - middle.width, Math.min(at, middle.contentX)) }
+    function reveal(id) { var k = between.indexOf(id); if (k >= 0) show(k * stripW) }
+    Rectangle { x: middle.x + middle.width + 1; y: root.stripsTop + 14; width: 1; height: outStrip.height - 28; color: "#1cffffff" }
+    Strip {
+        id: outStrip
+        x: middle.x + middle.width + 3; y: root.stripsTop
+        width: root.stripW; height: root.height - y - (root.low ? 6 : 14) - (root.scrolls ? 8 : 0)
+        win: root.win; channel: "output"; small: root.low
+        onOpened: root.opened()
     }
 }

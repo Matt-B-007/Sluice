@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Sluice in the system tray: the logo, lit while you talk, red while your microphone is
-// muted, grey while the audio is not running, with a status dot; a click shows or hides the window. Loaded at run time:
-// without Qt's platform module (or a tray), Sluice runs without it.
+// Sluice in the system tray: the logo, its upper hook green while you talk, coral with a line through it while your
+// microphone is muted, faded while the audio is not running, with a status dot; a click shows or hides the window. Loaded at
+// run time: without Qt's platform module (or a tray), Sluice runs without it.
 import QtQuick
 import Qt.labs.platform as Platform
 
@@ -39,10 +39,10 @@ Item {
         menu: Platform.Menu {
             Platform.MenuItem { text: root.window && root.window.visible ? "Hide Sluice" : "Show Sluice"; onTriggered: root.toggleWindow() }
             Platform.MenuItem {
-                text: root.state === "muted" ? "Unmute my microphone" : "Mute my microphone"
+                text: root.state === "muted" ? "Unmute me" : "Mute me everywhere"
                 onTriggered: if (root.mixer) root.mixer.set_mic_muted(!root.mixer.mic_muted())
             }
-            Platform.MenuItem { text: "On Air"; onTriggered: root.openOnAir() }
+            Platform.MenuItem { text: "On air"; onTriggered: root.openOnAir() }
             Platform.MenuSeparator {}
             Platform.MenuItem { text: "Quit Sluice"; onTriggered: root.quitSluice() }
         }

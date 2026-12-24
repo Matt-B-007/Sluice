@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Help › Report a problem: the whole report, shown before anything is saved, cleaned of your name, computer name, home
+// Settings › Help › Report a problem: the whole report, shown before anything is saved, cleaned of your name, computer name, home
 // folder and addresses. Save it, or copy it, and send it to the developer (the Discord, or an issue on GitHub).
 import QtQuick
 import QtQuick.Controls
@@ -15,7 +15,7 @@ SluiceDialog {
     dialogWidth: Math.min(760, parent ? parent.width - 80 : 760)
     // (0.16.0-beta.2: the window's lines go in before the log; they came after it, at the very end)
     function start() { saved = ""; text = mixer.report_text(extra); open() }
-    Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); text: "This is everything the report holds. Your user name, computer name, home folder and addresses are already taken out. OBS's password is never in it." }
+    Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(13); text: "This is everything it holds. Your user name, computer name, home folder and addresses are taken out, and OBS's password is never in it." }
     ScrollView {
         width: parent.width; height: Math.min(area.implicitHeight + 4, Math.max(160, root.height - 260))
         clip: true
@@ -27,11 +27,11 @@ SluiceDialog {
             wrapMode: TextEdit.NoWrap
             font.family: Theme.monoFamily; font.pixelSize: Theme.px(11)
             color: Theme.text2
-            background: Rectangle { color: Theme.bg }
+            background: Rectangle { color: Theme.well; radius: 8; border.color: "#26272b" }
             Accessible.name: "The report"
         }
     }
-    Text { visible: root.saved !== ""; text: root.saved; color: Theme.live; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); width: parent.width; wrapMode: Text.WordWrap }
+    Text { visible: root.saved !== ""; text: root.saved; color: Theme.green; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); width: parent.width; wrapMode: Text.WordWrap }
     buttons: [
         HudButton { text: "Close"; onClicked: root.close() },
         HudButton { text: "Copy"; onClicked: { area.selectAll(); area.copy(); area.deselect(); root.saved = "Copied." } },

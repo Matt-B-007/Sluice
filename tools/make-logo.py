@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Make Sluice's logo files (0.16.0-beta.1: the framed ring, tools/logo.py): the SVG, the launcher's SVG, the PNGs and the
+"""Make Sluice's logo files (tools/logo.py): the SVG, the launcher's SVG, the PNGs and the
 tray's pictures, every one drawn from the same SVG.
 
     QT_QPA_PLATFORM=offscreen python3 tools/make-logo.py     (a developer tool: it draws with PySide6, pip install PySide6)
@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from logo import SIZES, TRAY_DOTS, TRAY_PX, TRAY_STATES, svg, tray_svg  # noqa: E402
+from logo import SIZES, TRAY_DOTS, TRAY_PX, TRAY_STATES, svg, tray_svg
 
 
 def main() -> None:
@@ -41,7 +41,7 @@ def main() -> None:
     (data / "sluice.svg").write_text(text, encoding="utf-8")
     (data / "sluice-launcher.svg").write_text(text, encoding="utf-8")
     for size in SIZES:
-        draw(text, size).save(str(data / "png" / f"sluice-{size}.png"))
+        draw(svg(small=size <= 32), size).save(str(data / "png" / f"sluice-{size}.png"))
     # the tray's pictures: tray/light/ for a dark desktop theme and tray/dark/ for a light one; the window picks by the theme
     tray = data / "tray"
     for style in ("light", "dark"):

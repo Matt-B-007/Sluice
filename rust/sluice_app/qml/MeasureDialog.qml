@@ -20,9 +20,8 @@ SluiceDialog {
     property var queue: []
     property int stepNo: 0
     property int steps: 0
-    title: (steps > 1 ? "Tune my mic · " + stepNo + " of " + steps + ": " : "")
-           + (kind === "echo" ? "Your room's echo" : kind === "voice" ? "Your voice level" : "Your room's noise")
-           + (channel ? " — " + channel.label : "")
+    readonly property string what: kind === "echo" ? "Your room's echo" : kind === "voice" ? "Your voice" : "Your room's noise"
+    title: steps > 1 ? "Tune my mic, " + stepNo + " of " + steps + ": " + what.charAt(0).toLowerCase() + what.slice(1) : what
 
     function begin(k, ch) { kind = k; channel = ch; step = "intro"; found = ({}); text = introText(); open() }
     function tune(ch) {
@@ -52,12 +51,11 @@ SluiceDialog {
         if (kind === "voice")
             return "Press Start, then talk in your normal voice, as if you were on a call, for 6 seconds. Read something out " +
                    "loud if you like.\n\nSluice measures how loud your voice is at the microphone, before any effect, and " +
-                   "tells you how much to raise or lower the level. Too quiet a voice leaves the Compressor and Limiter " +
-                   "with nothing to do, and the noise is relatively louder."
+                   "tells you how much to raise or lower the level. With too quiet a voice, Steady level has nothing " +
+                   "to do, and the noise is relatively louder."
         return "Leave your usual background noise on (the fan, the air conditioner, the TV) and stay quiet, with no talking, " +
-               "while Sluice listens to this microphone for 5 seconds.\n\nIt then sets the Noise Gate threshold just above " +
-               "that noise, so the room is quieted between your words. The Noise Reducer also starts from this noise, if " +
-               "it is on this channel."
+               "while Sluice listens to this microphone for 5 seconds.\n\nIt then sets the gate just above that noise, so the " +
+               "room is quiet between your words, and noise removal starts from it too."
     }
     function listeningText() {
         return kind === "echo" ? "Listening… clap once, then stay quiet." : kind === "voice" ? "Listening… please keep talking."
@@ -67,8 +65,8 @@ SluiceDialog {
         if (kind === "echo") return "\nRoom echo time is now " + Number(param(effect("echo_reducer"), "reverb_time", 0.6)).toFixed(1) +
                                     " s. Set it to " + r.value.toFixed(1) + " s?"
         if (kind === "voice") return "\n" + (r.value > 0 ? "Add " : "Take off ") + Math.abs(r.value).toFixed(0) +
-                                     " dB now, using the Gain effect on this channel?"
-        return "\nThe threshold is now " + Number(param(effect("noise_gate"), "threshold_db", -40)).toFixed(1) + " dB. Set it to " +
+                                     " dB now? (It is Input level in Fine-tune.)"
+        return "\nThe gate now opens above " + Number(param(effect("noise_gate"), "threshold_db", -40)).toFixed(1) + " dB. Set it to " +
                r.value.toFixed(1) + " dB?"
     }
     function useLabel(r) {
@@ -110,10 +108,10 @@ SluiceDialog {
     }
     Rectangle {   // the bar, while listening
         visible: root.step === "listening"
-        width: root.availableWidth; height: 8
-        radius: Theme.clean ? 4 : 0
-        color: Theme.segOff
-        Rectangle { width: parent.width * root.progress; height: parent.height; radius: parent.radius; color: Theme.listen }
+        width: root.availableWidth; height: 16
+        radius: 4; color: Theme.well; border.color: "#1cffffff"
+        Rectangle { x: 1; y: 1; width: (parent.width - 2) * root.progress; height: 14; radius: 3; color: Theme.text }
+        Row { anchors.fill: parent; clip: true; Repeater { model: Math.max(0, Math.ceil(parent.width / 9)); Item { width: 9; height: 16; Rectangle { x: 6; width: 3; height: 16; color: Theme.well } } } }
         Accessible.role: Accessible.ProgressBar
         Accessible.name: "Listening, " + Math.round(root.progress * 100) + "%"
     }
@@ -121,13 +119,13 @@ SluiceDialog {
         HudButton {
             visible: root.step === "intro" || root.step === "message" || (root.step === "result" && !!root.found.quiet_fallback)
             text: root.step === "intro" ? "Start listening" : "Try again"
-            tone: root.step === "intro" ? Theme.listen : Theme.text
+            checked: root.step === "intro"
             onClicked: root.start()
         },
         HudButton {
             visible: root.step === "result"
             text: root.step === "result" ? root.useLabel(root.found) : ""
-            tone: Theme.listen
+            checked: true
             onClicked: { var said = root.mixer.measure_use(); if (said) root.used(said); root.next() }
         },
         HudButton {

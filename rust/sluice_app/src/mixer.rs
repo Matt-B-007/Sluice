@@ -302,7 +302,7 @@ pub(crate) fn friendly_update_error(doing: &str, e: &str) -> String {
     } else if low.contains("space") || low.contains("permission") || low.contains("read-only") {
         "Sluice could not write the update to its folder (no room, or not allowed). Nothing changed."
     } else {
-        "Something went wrong; the log has the details (System › Report a problem includes it). Nothing changed."
+        "Something went wrong; the log has the details (Settings › Help › Report a problem includes it). Nothing changed."
     };
     format!("Could not {doing}. {why}")
 }
@@ -604,6 +604,12 @@ impl cxx_qt::Initialize for qobject::Mixer {
             }
             // (0.16.0-beta.2) settings from before: where each voice started (the nearest style and room), kept once
             if !start.demo {
+                for (channel, n) in crate::edit::single_effects(&mut data) {
+                    crate::note!(
+                        "sluice: {channel}: {n} extra copies of its effects taken off (made by a drag before 0.16.0-beta.10)"
+                    );
+                    tidied = true;
+                }
                 for what in crate::presets::tidy(
                     &mut data,
                     &crate::presets::load_mine(&Self::presets_file()),

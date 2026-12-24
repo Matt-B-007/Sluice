@@ -8,39 +8,53 @@ const QML: &[&str] = &[
     "qml/Theme.qml",
     "qml/AddChannelSheet.qml",
     "qml/AppSetupDialog.qml",
-    "qml/BlockRing.qml",
-    "qml/Card.qml",
-    "qml/ChannelCard.qml",
     "qml/ChannelDialogs.qml",
     "qml/ChannelMenu.qml",
+    "qml/ChannelPanel.qml",
+    "qml/DevicePick.qml",
+    "qml/Fader.qml",
+    "qml/FineTune.qml",
     "qml/FirstRun.qml",
     "qml/HudButton.qml",
-    "qml/LevelDial.qml",
-    "qml/LinkGlyph.qml",
+    "qml/Icon.qml",
+    "qml/Key.qml",
+    "qml/LevelNumber.qml",
+    "qml/Mark.qml",
     "qml/MeasureDialog.qml",
-    "qml/MicCard.qml",
+    "qml/MeterFall.qml",
+    "qml/MicPanel.qml",
     "qml/MixerPage.qml",
+    "qml/MutePair.qml",
+    "qml/Notice.qml",
     "qml/OnAirPanel.qml",
-    "qml/OutputCard.qml",
+    "qml/OutputPanel.qml",
+    "qml/PanelHead.qml",
+    "qml/PanelLine.qml",
+    "qml/PlainSlider.qml",
     "qml/ReportDialog.qml",
+    "qml/RowPage.qml",
+    "qml/SearchBox.qml",
     "qml/SegButtons.qml",
     "qml/SettingRow.qml",
-    "qml/SettingsCard.qml",
+    "qml/SettingsGroup.qml",
+    "qml/SettingsPage.qml",
+    "qml/ShortcutsDialog.qml",
+    "qml/SidePanel.qml",
     "qml/SluiceCheck.qml",
     "qml/SluiceCombo.qml",
     "qml/SluiceDialog.qml",
     "qml/SluiceMenu.qml",
     "qml/SluiceMenuItem.qml",
     "qml/SluiceSwitch.qml",
-    "qml/StripPage.qml",
-    "qml/SystemPage.qml",
+    "qml/StatusBar.qml",
+    "qml/Strip.qml",
+    "qml/TextBox.qml",
     "qml/TextDialog.qml",
     "qml/TopBar.qml",
     "qml/UninstallDialog.qml",
     "qml/ValueSlider.qml",
-    "qml/VoiceAdvanced.qml",
-    "qml/VoiceKnob.qml",
     "qml/WhatsNew.qml",
+    "qml/Words.qml",
 ];
 
 fn sluice_version() -> String {
@@ -71,9 +85,10 @@ fn main() {
         .cpp_file("src/app.cpp")
         .files(["src/mixer.rs"])
         // loaded at run time: the tray (Qt.labs.platform), so Sluice runs where that module is missing
-        .qrc_resources(["qml/Tray.qml", "qml/qmldir"])
+        .qrc_resources(["qml/Tray.qml", "qml/qmldir", "qml/gaps.png"])
         .build();
     println!("cargo:rerun-if-changed=qml/qmldir");
+    println!("cargo:rerun-if-changed=qml/gaps.png");
     println!("cargo:rerun-if-changed=qml/Tray.qml");
     for file in QML {
         println!("cargo:rerun-if-changed={file}");

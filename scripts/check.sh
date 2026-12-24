@@ -188,11 +188,11 @@ check_rust() {
     if has_qt_dev; then
         rust_crate rust/sluice_app
         (cd rust/sluice_app && cargo build --quiet)
-        step "The window: every part drawn, at five sizes, with no QML error or overlap (on the Qt it was built with)"
+        step "The window: every part drawn, at every size, with no QML error or overlap (on the Qt it was built with)"
         # (where Cargo put it: CARGO_TARGET_DIR can move the build folder)
         bash tools/test-window.sh "$(bash tools/window-path.sh)"
         # (0.16.0-beta.2) the robot: every button pressed, every slider and circle moved, as a person would
-        step "The window: the robot presses every button, moves every slider and circle, and types (no QML error, its checks pass)"
+        step "The window: the robot presses every button, moves every slider, and types (no QML error, its checks pass)"
         bash tools/test-robot.sh "$(bash tools/window-path.sh)"
         # the same against a newer Qt where one is at hand: PySide6 carries its own (a release's window is built against
         # the oldest Qt Sluice supports and must run on the newest). A developer's extra; GitHub installs PySide6 for it.

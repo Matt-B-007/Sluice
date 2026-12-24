@@ -44,13 +44,10 @@ impl qobject::Mixer {
             return QString::from("[]");
         };
         if again || cached.is_none() {
-            let list = crate::catalog::scan(
-                &crate::catalog::desktop_dirs(),
-                &crate::catalog::steam_roots(),
-            );
+            let list = crate::catalog::here();
             let json: Vec<Value> = list
                 .iter()
-                .map(|e| serde_json::json!({"name": e.name, "key": e.key, "kind": e.kind}))
+                .map(|e| serde_json::json!({"name": e.name, "key": e.key, "kind": e.kind, "from": e.from, "aliases": e.aliases}))
                 .collect();
             *cached = Some(Value::from(json).to_string());
         }

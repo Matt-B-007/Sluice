@@ -14,6 +14,6 @@ Menu {
         implicitWidth: 220
         color: Theme.sheet
         border.color: Theme.edge
-        radius: 2
+        radius: 12
     }
 }

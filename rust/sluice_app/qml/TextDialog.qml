@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A text to read (0.15.0-beta.17): the setup check, what a Help menu action did, or What's new (WhatsNew.qml, which was
+// A text to read: the setup check, what a button did, or What's new (WhatsNew.qml, which was
 // a copy of this until 0.15.0-beta.22).
 import QtQuick
 import QtQuick.Controls
@@ -18,7 +18,7 @@ SluiceDialog {
     TextEdit {
         width: root.availableWidth
         readOnly: true
-        selectionColor: Theme.listen
+        selectionColor: Theme.stream
         text: root.notes
         textFormat: root.plain ? Text.PlainText : Text.MarkdownText
         // (a long command or path breaks anywhere rather than running past the edge: 0.15.0-beta.29)
@@ -28,5 +28,5 @@ SluiceDialog {
         font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
         onLinkActivated: function(link) { Qt.openUrlExternally(link) }
     }
-    buttons: [HudButton { text: "Close"; tone: Theme.listen; onClicked: root.close() }]
+    buttons: [HudButton { text: "Close"; checked: true; onClicked: root.close() }]
 }

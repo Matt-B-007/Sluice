@@ -15,16 +15,17 @@ your system, as any Qt program's is.
 | zip, flate2, miniz_oxide | unpacks a downloaded release | MIT or Apache-2.0 |
 | serde_json, base64, libc | JSON, the WebSocket key for OBS, the system's calls | MIT or Apache-2.0 |
 
-Fonts Sluice carries (sluice/data/fonts), as their makers publish them for the web (WOFF), with one change: each is
-renamed (`tools/rename-fonts.py`) so a copy installed on the computer is never mixed in. Space Grotesk is called "Sluice
-Grotesk", and IBM Plex Mono "Sluice Mono", since its licence reserves the name "Plex" for the unchanged font. Their
-glyphs are unchanged. Each one's licence is beside it (0.16.0-beta.1: they replaced Inter, Chakra Petch and JetBrains
-Mono, which went with the three looks).
+Fonts Sluice carries (sluice/data/fonts), made by `tools/make-fonts.py` from their makers' files. Each has a name of its own,
+so a copy installed on the computer is never mixed in: Inter is called "Sluice Sans", cut down to the letters of European
+languages and with every number the same width; IBM Plex Mono is "Sluice Mono", its glyphs unchanged, since its licence
+reserves the name "Plex" for the unchanged font; "Sluice Icons" holds 54 of Lucide's icons as letters. Each one's licence is
+beside it.
 
 | Font | Used for | License |
 |---|---|---|
-| Space Grotesk (Light, Regular, Medium; the Latin set, from Fontsource) | words, names and the levels' big numbers | SIL Open Font License 1.1 |
-| IBM Plex Mono (Regular, Medium) | dB, numbers and the status line | SIL Open Font License 1.1 (Reserved Font Name "Plex") |
+| Inter 4.1 (Regular, Medium, SemiBold) | all words and numbers | SIL Open Font License 1.1 |
+| Lucide 1.96 (54 icons) | the icons | ISC (some of its icons come from Feather, MIT) |
+| IBM Plex Mono (Regular) | the bug report's text | SIL Open Font License 1.1 (Reserved Font Name "Plex") |
 
 Both include Sluice's audio engine and service (sluice_dsp, below).
 

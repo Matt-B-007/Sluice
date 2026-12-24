@@ -201,7 +201,7 @@ extern "C" const char *sluice_qt_version()
     return qVersion();
 }
 
-// The drag test (0.15.0-beta.20; tools/test-window.sh): SLUICE_TEST_DRAG=<dial's objectName> drags that dial upward with
+// The drag test (0.15.0-beta.20; tools/test-window.sh): SLUICE_TEST_DRAG=<a fader's objectName> drags it upward with
 // real mouse events sent through the window, as a hand would, then says how far its level moved and quits (exit code 0
 // if it moved, 1 if not). Beta.19's dials sat in a page that scrolls, and the page took the drag: the dial never moved.
 extern "C" void sluice_test_drag(void *app, const char *name)
@@ -278,10 +278,10 @@ extern "C" void sluice_test_drag(void *app, const char *name)
 
 // ======================================================================================== the test robot (0.16.0-beta.2)
 // For tools/test-robot.sh only: with SLUICE_TEST_ROBOT=1 the window presses every button it shows, then every button
-// that opened, drags each slider, scrolls, types into and resets each circle, types into each text field and presses the
+// that opened, drags each slider, scrolls, types into and resets each level, types into each text field and presses the
 // shortcuts, as a person would (real mouse and key events). It prints "ROBOT: <what>" before each action, so a QML error
 // in the log can be traced to it, and "ROBOT: CHECK <name> ok|FAIL" for what must hold. SLUICE_ROBOT_DO picks what it does
-// (buttons, typing, sliders, circles, keys). Without SLUICE_TEST_ROBOT nothing here runs.
+// (buttons, typing, sliders, faders, keys). Without SLUICE_TEST_ROBOT nothing here runs.
 #include <deque>
 #include <set>
 #include <QKeyEvent>
@@ -310,7 +310,7 @@ static void run()
     QTimer::singleShot(wait, [] { run(); });
 }
 // (the waits after a press: long enough for a popup to open; SLUICE_ROBOT_PACE stretches them on a slow computer, 2 is
-// twice as long. The circles' waits stay above the 400 ms a move takes to be saved.)
+// twice as long. The faders' waits stay above the 400 ms a move takes to be saved.)
 static int pace(int ms)
 {
     static const double f = qEnvironmentVariableIsSet("SLUICE_ROBOT_PACE") ? qEnvironmentVariable("SLUICE_ROBOT_PACE").toDouble() : 1.0;
@@ -424,7 +424,7 @@ static void wheel(QPointF at, int notches, Qt::KeyboardModifiers mods = Qt::NoMo
 static bool dangerous(const QString &l)
 {
     const QString low = l.toLower();
-    for (const char *w : {"quit", "uninstall", "update to", "update ready", "go back", "restart", "remove everything"})
+    for (const char *w : {"quit", "uninstall", "remove sluice", "update ready", "an update is ready", " is out", "go back", "restart", "remove everything"})
         if (low.contains(QString::fromUtf8(w))) return true;
     return false;
 }
@@ -495,10 +495,17 @@ static void type_everywhere()
     });
     steps.push_back([]() -> int { reset_state(); return pace(140); });
 }
+static QString ask_window(const char *code);
 static void slide_everything()
 {
     steps.push_back([]() -> int {
-        auto sliders = find([](QQuickItem *i) { return cls(i) == "ValueSlider"; });
+        // (while the On air panel is open, only its own: the others are behind it)
+        const bool over = !find([](QQuickItem *i) { return cls(i) == "OnAirPanel"; }).empty();
+        auto sliders = find([over](QQuickItem *i) {
+            if (cls(i) != "PlainSlider" || !i->isEnabled()) return false;
+            for (QQuickItem *p = i->parentItem(); p; p = p->parentItem()) if (cls(p) == "OnAirPanel") return true;
+            return !over;
+        });
         std::fprintf(stderr, "ROBOT: %zu sliders\n", sliders.size());
         for (auto *s : sliders) {
             // the wheel over a slider not chosen scrolls the panel and leaves the value (0.16.0-beta.2)
@@ -507,98 +514,110 @@ static void slide_everything()
             wheel(centre(s), 3);
             QCoreApplication::processEvents();
             check("wheel-leaves-an-unchosen-slider", std::abs(s->property("value").toDouble() - v0) < 1e-9, label(s));
-            // a drag along its track (the item less its number on the right)
-            const double tw = s->width() - 84;
-            const QPointF a = s->mapToScene(QPointF(tw * 0.2, s->height() / 2)), b = s->mapToScene(QPointF(tw * 0.8, s->height() / 2));
+            if (!shown(s)) continue;   // (the wheel scrolled it away)
+            const double w = s->width();
+            const QPointF a = s->mapToScene(QPointF(w * 0.2, s->height() / 2)), b = s->mapToScene(QPointF(w * 0.8, s->height() / 2));
             mouse(QEvent::MouseButtonPress, a, Qt::LeftButton, Qt::LeftButton);
             for (int k = 1; k <= 10; k++) mouse(QEvent::MouseMove, a + (b - a) * (k / 10.0), Qt::NoButton, Qt::LeftButton);
             mouse(QEvent::MouseButtonRelease, b, Qt::LeftButton, Qt::NoButton);
             QCoreApplication::processEvents();
-            std::fprintf(stderr, "ROBOT: slide %s: %.3f -> %.3f\n", qPrintable(label(s)), v0, s->property("value").toDouble());
+            const double v1 = s->property("value").toDouble(), from = s->property("from").toDouble(), to = s->property("to").toDouble();
+            std::fprintf(stderr, "ROBOT: slide %s: %.3f -> %.3f\n", qPrintable(label(s)), v0, v1);
+            // (the demo has no OBS behind its sources, so theirs go back)
+            if (!s->property("bare").toBool()) check("a-slider-goes-where-it-is-dragged", std::abs((v1 - from) / (to - from) - 0.8) < 0.06, label(s));
         }
         return 400;
     });
 }
-static void circles()
+// (0.16.0-beta.10) every level slider: the wheel, a double-click (100%), typing its number, a drag; it does not jump to where it
+// is pressed, and moved together the other one follows
+static void faders()
 {
     steps.push_back([]() -> int {
-        auto dials = find([](QQuickItem *i) { return i->property("shownDb").isValid() && i->property("heldDb").isValid(); });
-        std::fprintf(stderr, "ROBOT: %zu circles\n", dials.size());
+        auto all = find([](QQuickItem *i) { return cls(i) == "Fader"; });
+        std::fprintf(stderr, "ROBOT: %zu faders\n", all.size());
+        check("there-are-faders", all.size() >= 10, QString::number(all.size()));
         std::deque<std::function<int()>> inner;
-        for (auto *dial : dials) {
-            QPointer<QQuickItem> p(dial);
-            const QString n = label(dial);
-            inner.push_back([p, n]() -> int {
+        for (auto *f : all) {
+            QPointer<QQuickItem> p(f);
+            const QString n = f->objectName(), channel = f->property("channel").toString(), which = f->property("which").toString();
+            const bool up = f->property("upright").toBool();
+            auto db = [p]() { return p->property("db").toDouble(); };
+            inner.push_back([p, n, channel]() -> int {
                 if (!p) return 0;
-                std::fprintf(stderr, "ROBOT: circle %s: wheel, shift-wheel, wheel on the inner ring\n", qPrintable(n));
+                std::fprintf(stderr, "ROBOT: fader %s\n", qPrintable(n));
+                // (more channels than fit: this one into view)
+                ask_window(qPrintable(QStringLiteral("mixerPage.reveal('%1')").arg(channel)));
                 mouse(QEvent::MouseMove, centre(p), Qt::NoButton, Qt::NoButton);
                 wheel(centre(p), 3);
                 wheel(centre(p), -2, Qt::ShiftModifier);
-                const double r = p->property("innerR").toDouble() - p->property("thickness").toDouble() / 2;
-                const QPointF inner = p->mapToScene(QPointF(p->width() / 2, p->height() / 2 - r));
-                mouse(QEvent::MouseMove, inner, Qt::NoButton, Qt::NoButton);
-                wheel(inner, -4);
-                return 600;
+                return pace(600);
             });
-            inner.push_back([p]() -> int {
+            inner.push_back([p, n, db]() -> int {
                 if (!p) return 0;
                 dblclick(centre(p));
-                return 200;
+                QCoreApplication::processEvents();
+                check("double-click-puts-it-back-at-100", std::abs(db()) < 0.05, n);
+                const double was = db();
+                const QPointF at = p->mapToScene(QPointF(p->width() * 0.3, p->height() * 0.7));
+                click(at);
+                QCoreApplication::processEvents();
+                check("a-press-does-not-move-it", std::abs(db() - was) < 1e-9, n);
+                return pace(450);   // (so the next press is not a double-click)
             });
-            inner.push_back([p, n]() -> int {
+            inner.push_back([p, n, db, up]() -> int {
                 if (!p) return 0;
-                check("double-click-the-number-types", p->property("editing").toBool(), n);
-                key(Qt::Key_5, Qt::NoModifier, "5");
-                key(Qt::Key_0, Qt::NoModifier, "0");
-                key(Qt::Key_Return, Qt::NoModifier, "\r");
-                return 500;
-            });
-            inner.push_back([p, n]() -> int {
-                if (!p) return 0;
-                // Enter sets the level and closes the box (0.16.0-beta.2: it opened again at once)
-                check("enter-closes-the-typing-box", !p->property("editing").toBool(), n);
-                check("typed-50-is-50-percent", std::abs(p->property("db").toDouble() + 18.06) < 0.2, n + QString(" at %1 dB").arg(p->property("db").toDouble()));
-                const double r = p->property("outerR").toDouble() - p->property("thickness").toDouble() / 2;
-                dblclick(p->mapToScene(QPointF(p->width() / 2, p->height() / 2 - r)));
-                return 500;
-            });
-            inner.push_back([p, n]() -> int {
-                if (!p) return 0;
-                check("double-click-a-ring-puts-it-back-at-100", std::abs(p->property("db").toDouble()) < 0.05, n);
-                const QPointF at = centre(p);
+                const QPointF at = centre(p), step = up ? QPointF(0, -3) : QPointF(3, 0);
                 mouse(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
-                for (int k = 1; k <= 8; k++) mouse(QEvent::MouseMove, at - QPointF(0, 5 * k), Qt::NoButton, Qt::LeftButton);
-                mouse(QEvent::MouseButtonRelease, at - QPointF(0, 40), Qt::LeftButton, Qt::NoButton);
-                return 500;
+                for (int k = 1; k <= 8; k++) mouse(QEvent::MouseMove, at + step * k, Qt::NoButton, Qt::LeftButton);
+                check("held-it-shows-and-does-not-save", p->property("shownDb").toDouble() > 0.5 && std::abs(db()) < 0.05, n);
+                mouse(QEvent::MouseButtonRelease, at + step * 8, Qt::LeftButton, Qt::NoButton);
+                QCoreApplication::processEvents();
+                check("dragging-up-raises-it", db() > 0.5, n + QString(" at %1 dB").arg(db()));
+                return pace(450);
             });
-            inner.push_back([p, n]() -> int {
+            inner.push_back([p, n, channel, which]() -> int {
                 if (!p) return 0;
-                check("dragging-up-raises-it", p->property("db").toDouble() > 0.5, n);
+                // its number, wherever it stands beside it
+                auto numbers = find([&](QQuickItem *i) { return i->objectName() == "number-" + channel + "-" + which; });
+                check("it-has-its-number", !numbers.empty(), n);
+                for (auto *num : numbers) {
+                    dblclick(centre(num));
+                    QCoreApplication::processEvents();
+                    check("double-click-the-number-types", num->property("editing").toBool(), n);
+                    key(Qt::Key_5, Qt::NoModifier, "5");
+                    key(Qt::Key_0, Qt::NoModifier, "0");
+                    key(Qt::Key_Return, Qt::NoModifier, "\r");
+                    QCoreApplication::processEvents();
+                    // Enter sets the level and closes the box (0.16.0-beta.2: it opened again at once)
+                    check("enter-closes-the-typing-box", !num->property("editing").toBool(), n);
+                    check("typed-50-is-50-percent", std::abs(p->property("db").toDouble() + 18.06) < 0.2, n + QString(" at %1 dB").arg(p->property("db").toDouble()));
+                }
                 reset_state();
-                return 200;
+                return pace(450);
             });
         }
         for (auto it = inner.rbegin(); it != inner.rend(); ++it) steps.push_front(*it);
         return 0;
     });
 }
+static QString ask_window(const char *code);
 static void special_checks()
 {
     steps.push_back([]() -> int {
-        // Escape closes Voice › Advanced (0.16.0-beta.2: it never did)
-        auto adv = find([](QQuickItem *i) { return cls(i) == "VoiceAdvanced"; });
-        if (!adv.empty()) {
-            QPointer<QQuickItem> a(adv.front());
+        // Escape closes Fine-tune (0.16.0-beta.2: it never did)
+        if (win->property("tuning").toString() != "") {
             win->contentItem()->forceActiveFocus();
             key(Qt::Key_Escape);
             QCoreApplication::processEvents();
-            check("escape-closes-advanced", !a || !a->isVisible());
+            check("escape-closes-fine-tune", win->property("tuning").toString() == "");
+            QMetaObject::invokeMethod(win, "applySnapView");
         }
-        // the strip's way to System and back (0.16.0-beta.2: there was none), from whichever tab it shows
-        if (win->property("layout").toString() == "strip") {
-            auto press = [](const char *words) {
+        // a narrow window's way to Settings and back (0.16.0-beta.2: there was none), from whichever it shows
+        if (win->property("layout").toString() == "rows") {
+            auto press = []() {
                 for (auto *b : buttons()) {
-                    if (b->property("text").toString().contains(QString::fromUtf8(words))) {
+                    if (b->objectName() == "other-tab") {
                         click(centre(b));
                         QCoreApplication::processEvents();
                         return true;
@@ -606,58 +625,98 @@ static void special_checks()
                 }
                 return false;
             };
-            const bool onSystem = win->property("tab").toInt() == 1;
-            check("the-strip-has-a-way-to-the-other-tab", press(onSystem ? "Mixer" : "System"));
-            check("the-strip-reaches-the-other-tab", win->property("tab").toInt() == (onSystem ? 0 : 1));
-            check("the-strip-has-a-way-back", press(onSystem ? "System" : "Mixer"));
-            check("the-strip-comes-back", win->property("tab").toInt() == (onSystem ? 1 : 0));
+            const int was = win->property("tab").toInt();
+            check("rows-have-a-way-to-the-other-tab", press());
+            check("rows-reach-the-other-tab", win->property("tab").toInt() == 1 - was);
+            check("rows-come-back", press() && win->property("tab").toInt() == was);
         }
+        // (0.16.0-beta.10) the letters and the icons are there: without its font a button would be empty
+        const QString icons = ask_window("Theme.iconFamily + '|' + Theme.textFamily + '|' + Theme.boldFamily");
+        check("the-fonts-are-loaded", icons == "Sluice Icons|Sluice Sans|Sluice Sans SemiBold", icons);
         return 200;
     });
 }
 static void keys()
 {
     steps.push_back([]() -> int {
-        std::fprintf(stderr, "ROBOT: keys M, shift+M, Tab x3, ctrl+H x2, F1, Escape, ctrl+comma\n");
+        std::fprintf(stderr, "ROBOT: keys M, B, shift+M, L, Tab x3, ctrl+H x2, ctrl+M x2, F1, Escape, ctrl+K, ctrl+comma\n");
+        win->contentItem()->forceActiveFocus();
+        ask_window("win.selected = 'game'");
+        auto state = []() { return ask_window("isMuted('game', 'monitor') + ' ' + isMuted('game', 'stream') + ' ' + !!channelById('game').linked"); };
+        const QStringList was = state().split(' ');
+        auto flipped = [](const QString &v) { return v == "true" ? QString("false") : QString("true"); };
         key(Qt::Key_M, Qt::NoModifier, "m");
+        key(Qt::Key_B, Qt::NoModifier, "b");
+        key(Qt::Key_L, Qt::NoModifier, "l");
+        QCoreApplication::processEvents();
+        const QStringList now = state().split(' ');
+        check("m-b-and-l-act-on-the-chosen-channel", was.size() == 3 && now.size() == 3 && now[0] == flipped(was[0]) && now[1] == flipped(was[1]) && now[2] == flipped(was[2]), was.join(' ') + " -> " + now.join(' ') + ask_window("' (tab ' + tab + ', ' + layout + ', mixing ' + mixing + ', dialogs ' + Theme.openDialogs + ', focus ' + win.activeFocusItem + ', chosen ' + selected + ')'"));
         key(Qt::Key_M, Qt::ShiftModifier, "M");
+        QCoreApplication::processEvents();
+        check("shift-m-still-mutes-on-stream", state().split(' ').value(1) == was.value(1), state());
         key(Qt::Key_Tab); key(Qt::Key_Tab); key(Qt::Key_Tab);
         key(Qt::Key_H, Qt::ControlModifier); key(Qt::Key_H, Qt::ControlModifier);
+        key(Qt::Key_M, Qt::ControlModifier);
+        QCoreApplication::processEvents();
+        check("ctrl-m-mutes-everywhere", ask_window("micMuted") == "true");
+        key(Qt::Key_M, Qt::ControlModifier);
         key(Qt::Key_F1);
         return 300;
     });
-    steps.push_back([]() -> int { reset_state(); key(Qt::Key_Comma, Qt::ControlModifier); return 300; });
+    steps.push_back([]() -> int { reset_state(); key(Qt::Key_K, Qt::ControlModifier); return 300; });
+    steps.push_back([]() -> int {
+        check("ctrl-k-opens-the-search", ask_window("searchBox.visible") == "true");
+        // (typing in it types: the letters are not the mixer's keys)
+        const QString was = ask_window("isMuted(selected, 'monitor')");
+        type("mb");
+        check("letters-in-the-search-only-type", ask_window("isMuted(selected, 'monitor')") == was && ask_window("searchBox.query") == "mb", ask_window("searchBox.query"));
+        key(Qt::Key_Escape);
+        QCoreApplication::processEvents();
+        check("escape-closes-the-search", ask_window("searchBox.visible") == "false");
+        // every setting is found by its own name, and the search opens the section it is in
+        const QString lost = ask_window(
+            "(function() { var lost = [], rows = settingsPage.allRows(); if (rows.length < 20) return 'only ' + rows.length + ' settings';"
+            " rows.forEach(function(r) { searchBox.all = searchable(); searchBox.query = r.name; var h = searchBox.hits.find(function(x) { return x.kind === 'setting' && x.title === r.name });"
+            " if (!h) { lost.push(r.name); return } if (!h.stays) { h.run(); if (tab !== 1 || settingsPage.section !== r.section) lost.push(r.name + ' opened the wrong section') } });"
+            " searchBox.query = ''; tab = 0; return lost.join(', ') })()");
+        check("the-search-finds-every-setting", lost.isEmpty(), lost);
+        const QString nothing = ask_window("(function() { searchBox.query = 'zzqx'; var n = searchBox.hits.length; searchBox.query = 'mute music'; var m = searchBox.hits.length; searchBox.query = ''; return n + ' ' + (m >= 1) })()");
+        check("the-search-finds-things-to-do", nothing == "0 true", nothing);
+        reset_state();
+        key(Qt::Key_Comma, Qt::ControlModifier);
+        return 300;
+    });
     steps.push_back([]() -> int { reset_state(); return 200; });
 }
-// (0.16.0-beta.3) a ring whose sound stops falls to empty: it stayed lit, because silence is 0 again and again, which is
-// no change, and the fall ran only on a change. A ring of its own, so the demo's sound cannot move it.
-static QPointer<QQuickItem> ring;
-static void silent_ring()
+// (0.16.0-beta.3) a meter whose sound stops falls to empty: it stayed lit, because silence is 0 again and again, which is
+// no change, and the fall ran only on a change. A meter of its own, so the demo's sound cannot move it.
+static QPointer<QQuickItem> meter;
+static void silent_meter()
 {
     steps.push_back([]() -> int {
         QQmlEngine *engine = qmlEngine(win->contentItem());
-        if (!engine) { check("a-silent-ring-empties", false, "no engine"); return 0; }
+        if (!engine) { check("a-silent-meter-empties", false, "no engine"); return 0; }
         QQmlComponent c(engine);
-        // (next to the window's own files, so BlockRing is found)
-        c.setData("import QtQuick\nimport Sluice\nBlockRing { width: 80; height: 80; live: 0.6 }", QUrl("qrc:/qt/qml/Sluice/qml/RobotRing.qml"));
+        // (next to the window's own files, so MeterFall is found)
+        c.setData("import QtQuick\nimport Sluice\nMeterFall { width: 80; height: 80; live: 0.6 }", QUrl("qrc:/qt/qml/Sluice/qml/RobotMeter.qml"));
         auto *item = qobject_cast<QQuickItem *>(c.create());
-        if (!item) { check("a-silent-ring-empties", false, c.errorString()); return 0; }
+        if (!item) { check("a-silent-meter-empties", false, c.errorString()); return 0; }
         item->setParentItem(win->contentItem());
-        ring = item;
+        meter = item;
         return pace(300);
     });
     steps.push_back([]() -> int {
-        if (!ring) return 0;
-        check("a-ring-lights-with-sound", ring->property("shown").toDouble() > 0.3,
-              QString("shown %1").arg(ring->property("shown").toDouble()));
-        ring->setProperty("live", 0.0);
-        return pace(5000);   // (a full ring falls in about 3 seconds)
+        if (!meter) return 0;
+        check("a-meter-lights-with-sound", meter->property("shown").toDouble() > 0.3,
+              QString("shown %1").arg(meter->property("shown").toDouble()));
+        meter->setProperty("live", 0.0);
+        return pace(5000);   // (a full meter falls in about 3 seconds)
     });
     steps.push_back([]() -> int {
-        if (!ring) return 0;
-        check("a-silent-ring-empties", ring->property("shown").toDouble() == 0.0,
-              QString("shown %1").arg(ring->property("shown").toDouble()));
-        ring->deleteLater();
+        if (!meter) return 0;
+        check("a-silent-meter-empties", meter->property("shown").toDouble() == 0.0,
+              QString("shown %1").arg(meter->property("shown").toDouble()));
+        meter->deleteLater();
         return 0;
     });
 }
@@ -695,6 +754,17 @@ static void new_apps()
            " win.visible = true; askAboutDesktop([['robotapp', 'Robot App']]); var shown = notice.visible; notice.visible = false;"
            " return hidden + ' ' + shown })()", "false true");
         is("a-very-quiet-microphone-is-not-a-silent-one", "noSound(-100) + ' ' + noSound(-90)", "false true");
+        // (0.16.0-beta.10) a game from Epic, Lutris or Bottles plays under its program's name and is known by it
+        is("a-launchers-game-is-known-by-its-program",
+           "(function() { var was = appAliases; appAliases = { 'rocketleague.exe': 'epic:sugar' }; edit('assign_app', ['epic:sugar', 'game']);"
+           " var on = onAChannel('RocketLeague.exe', 'RocketLeague.exe'), other = onAChannel('else.exe', 'else.exe'); edit('assign_app', ['epic:sugar', '']); appAliases = was;"
+           " return on + ' ' + other })()", "true false");
+        // the microphone's three mutes are apart, and nothing moves under "muted everywhere"
+        is("the-mics-three-mutes-are-apart",
+           "(function() { setMicMuted(false); var m = micChannel.id, now = function() { var x = micChannel.mutes; return [!!x.monitor, !!x.stream, !!x.chat].join() }, was = now(), out = [];"
+           " setMuted(m, 'monitor', true); setMuted(m, 'stream', false); setMuted(m, 'chat', true); out.push(now()); setMuted(m, 'chat', false); setMuted(m, 'stream', true); out.push(now());"
+           " setMicMuted(true); setMuted(m, 'stream', false); out.push(now()); setMicMuted(false); setMuted(m, 'stream', false);"
+           " return out.join(' ') })()", "true,false,true true,true,false true,true,false");
         return pace(300);
     });
 }
@@ -719,13 +789,13 @@ void robot::start()
 {
     {
         robot::startTab = robot::win->property("tab");
-        // SLUICE_ROBOT_DO: what to do, of buttons, typing, sliders, circles and keys (all of them when it is not set)
-        const QString todo = qEnvironmentVariable("SLUICE_ROBOT_DO", "buttons,typing,sliders,circles,keys");
+        // SLUICE_ROBOT_DO: what to do, of buttons, typing, sliders, faders and keys (all of them when it is not set)
+        const QString todo = qEnvironmentVariable("SLUICE_ROBOT_DO", "buttons,typing,sliders,faders,keys");
         robot::special_checks();
         if (todo.contains("buttons")) robot::press_everything();
         if (todo.contains("typing")) robot::type_everywhere();
         if (todo.contains("sliders")) robot::slide_everything();
-        if (todo.contains("circles")) { robot::silent_ring(); robot::new_apps(); robot::circles(); }
+        if (todo.contains("faders")) { robot::silent_meter(); robot::new_apps(); robot::faders(); }
         if (todo.contains("keys")) robot::keys();
         robot::run();
     }

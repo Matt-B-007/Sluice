@@ -21,11 +21,12 @@ Wave XLR Pro. A report (`sluice --report`) from each of these, with nothing seri
 - [ ] A computer without an Elgato interface (a plain USB microphone or headset)
 - [ ] A Stream Deck
 - [ ] A recording device on a channel other than Mic (a capture card, a second microphone)
-- [ ] The game lists of the real Heroic (Epic), Lutris and Bottles (so far only tested on files made in their formats)
+- [ ] The game lists of the real Heroic (Epic), Lutris and Bottles (back since 0.16.0-beta.10; so far only tested on files
+  made in their formats)
 
 ### This round
 - [x] Muting the microphone on the stream mutes it in OBS (0.16.0-beta.8)
-- [ ] The new look, on every screen, with a mute for You and one for Stream on every channel
+- [x] The new look, on every screen, with a mute for You and one for Stream on every channel (0.16.0-beta.10)
 - [ ] A search for bugs and gaps through every button, screen and setting, long runs, and things unplugged while in use
 
 ### Installs like any other app
@@ -52,7 +53,7 @@ Wave XLR Pro. A report (`sluice --report`) from each of these, with nothing seri
 ### Readable
 - [x] The README says what Sluice is, how to install it and how to use it; the history is in the changelog
   (0.15.0-beta.12)
-- [x] Screenshots that match this version (0.16.0-beta.1: one look)
+- [x] Screenshots that match this version (0.16.0-beta.10: the new look)
 
 ## During the release candidates (no new features)
 - [ ] `1.0.0-rc.1` released

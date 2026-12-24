@@ -14,18 +14,13 @@ MenuItem {
         rightPadding: 6
         text: item.text
         color: !item.enabled ? Theme.faint : item.highlighted ? Theme.text : Theme.text2
-        font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
+        font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
         wrapMode: Text.WordWrap
         verticalAlignment: Text.AlignVCenter
     }
-    indicator: Text {
-        visible: item.checkable && item.checked
-        x: 8; anchors.verticalCenter: parent.verticalCenter
-        text: "✓"; color: Theme.accent
-        font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
-    }
+    indicator: Icon { visible: item.checkable && item.checked; x: 6; anchors.verticalCenter: parent.verticalCenter; name: "check"; size: 14 }
     background: Rectangle {
-        radius: 2
-        color: item.highlighted && item.enabled ? Theme.fillHi : "transparent"
+        radius: 7
+        color: item.highlighted && item.enabled ? Theme.chosen : "transparent"
     }
 }

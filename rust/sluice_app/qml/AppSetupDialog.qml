@@ -19,6 +19,7 @@ SluiceDialog {
     property var opened: ({})           // which folded parts are open, by app and part (kept as the page refreshes)
     title: "Set up your apps"
     dialogWidth: Math.min(900, parent ? parent.width - 60 : 900)
+    readonly property real listW: Math.min(250, availableWidth * 0.42)
     readonly property var cards: page.cards || []
     readonly property var problems: page.problems || []
     readonly property var current: chosen === "problems" ? null : (cards.find(function(c) { return c.key === root.chosen }) || cards[0] || null)
@@ -26,11 +27,13 @@ SluiceDialog {
     function toggle(key, fallback) { var o = JSON.parse(JSON.stringify(opened)); o[key] = !isOpen(key, fallback); opened = o }
     function anyBad(checks) { return (checks || []).some(function(c) { return c.ok === false }) }
 
-    function start() {
+    // (0.16.0-beta.10: `which`: that app's page first, for "Set up OBS")
+    function start(which) {
         said = ""; refresh()
         // (open on what needs a look, else the first app that needs something, else the first)
         var bad = cards.find(function(c) { return c.status && c.status.ok === false })
         chosen = problems.length ? "problems" : bad ? bad.key : (cards[0] ? cards[0].key : "")
+        if (which && cards.some(function(c) { return c.key === which })) chosen = which
         open()
     }
     function refresh() { if (mixer) page = JSON.parse(mixer.app_setup() || '{"problems":[],"cards":[]}') }
@@ -61,7 +64,7 @@ SluiceDialog {
             clip.text = rest; clip.selectAll(); clip.copy()
             said = "Copied: " + rest
         } else if (what === "obssources") {
-            said = "OBS's sound sources are on the OBS channel's card."
+            said = "OBS's sound sources are in the On air panel (top right)."
         }
         refresh()
     }
@@ -79,21 +82,21 @@ SluiceDialog {
         }
     }
 
-    function mark(ok) { return ok === true ? "✓" : ok === false ? "!" : "○" }
-    function markColor(ok) { return ok === true ? Theme.live : ok === false ? Theme.warn : Theme.faint }
+    function mark(ok) { return ok === true ? "circle-check" : ok === false ? "circle-alert" : "circle" }
+    function markColor(ok) { return ok === true ? Theme.green : ok === false ? Theme.yellow : Theme.faint }
 
     component CheckRow: RowLayout {
         id: row
         required property var item
         width: parent ? parent.width : 0
         spacing: 8
-        Text {
-            text: row.item.avoid ? "⊘" : root.mark(row.item.ok)
-            color: row.item.avoid ? (row.item.ok === false ? Theme.mute : Theme.dim) : root.markColor(row.item.ok)
-            font.pixelSize: Theme.px(14); Layout.preferredWidth: 18
+        Icon {
+            name: row.item.avoid ? "circle-x" : root.mark(row.item.ok)
+            color: row.item.avoid ? (row.item.ok === false ? Theme.stream : Theme.dim) : root.markColor(row.item.ok)
+            size: 17; Layout.rightMargin: 3
         }
         Text { text: row.item.text; color: Theme.text2; wrapMode: Text.WordWrap; Layout.fillWidth: true
-               font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
+               font.family: Theme.textFamily; font.pixelSize: Theme.px(13) }
         HudButton { visible: !!row.item.button; text: row.item.button ? row.item.button[0] : ""
                     onClicked: root.act(row.item.button[1]) }
     }
@@ -111,7 +114,7 @@ SluiceDialog {
                 wrapMode: Text.WordWrap
                 textFormat: Text.StyledText
                 text: (index + 1) + ". <b>" + modelData[0] + "</b> · " + modelData[1]
-                color: Theme.text2; font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
+                color: Theme.text2; font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
             }
         }
     }
@@ -128,14 +131,14 @@ SluiceDialog {
         readonly property bool shown: root.isOpen(key, startOpen)
         Rectangle {
             width: parent.width; height: 34
-            radius: Theme.clean ? 8 : 0
+            radius: 8
             color: foldMouse.containsMouse || activeFocus ? Qt.rgba(1, 1, 1, 0.05) : "transparent"
             activeFocusOnTab: true
             Accessible.role: Accessible.Button
             Accessible.name: (fold.shown ? "Fold " : "Open ") + fold.label
             Keys.onReturnPressed: root.toggle(fold.key, fold.startOpen)
             Keys.onSpacePressed: root.toggle(fold.key, fold.startOpen)
-            Text { x: 4; anchors.verticalCenter: parent.verticalCenter; text: fold.shown ? "▾" : "›"; color: Theme.dim; font.pixelSize: Theme.px(14); width: 14 }
+            Icon { x: 2; anchors.verticalCenter: parent.verticalCenter; name: fold.shown ? "chevron-down" : "chevron-right"; color: Theme.dim; size: 14 }
             Text { x: 22; anchors.verticalCenter: parent.verticalCenter; text: fold.label; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(13) }
             MouseArea { id: foldMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.toggle(fold.key, fold.startOpen) }
         }
@@ -148,16 +151,16 @@ SluiceDialog {
         spacing: 0
         // the apps, each with a tick or what needs doing
         Rectangle {
-            width: 250; height: parent.height
-            color: Theme.clean ? Qt.rgba(0, 0, 0, 0.12) : Qt.rgba(0, 0, 0, 0.25)
-            radius: Theme.clean ? 10 : 0
+            width: root.listW; height: parent.height
+            color: Theme.well
+            radius: 10
             Column {
                 x: 8; y: 8; width: parent.width - 16
                 spacing: 4
                 Text {
                     width: parent.width; wrapMode: Text.WordWrap; bottomPadding: 6; leftPadding: 4; rightPadding: 4
                     text: "Most apps need nothing: Sluice moves each one onto its channel."
-                    color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
+                    color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
                 }
                 Repeater {
                     model: (root.problems.length ? [{ key: "problems", title: "Needs a look", status: { ok: false, text: root.problems.length + (root.problems.length === 1 ? " thing" : " things") } }] : []).concat(root.cards)
@@ -166,25 +169,23 @@ SluiceDialog {
                         required property var modelData
                         readonly property bool isChosen: (root.current ? root.current.key : "problems") === modelData.key
                         width: parent.width; height: 52
-                        radius: Theme.clean ? 9 : 0
-                        color: isChosen ? (Theme.clean ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)) : (pick.containsMouse ? Qt.rgba(1, 1, 1, 0.04) : "transparent")
-                        border.color: activeFocus ? Theme.accent : "transparent"
+                        radius: 9
+                        color: isChosen ? Theme.chosen : pick.containsMouse ? Theme.hover : "transparent"
+                        border.color: activeFocus ? Theme.dim : "transparent"
                         activeFocusOnTab: true
                         Accessible.role: Accessible.PageTab
                         Accessible.name: modelData.title + ": " + modelData.status.text
                         Accessible.selected: isChosen
                         Keys.onReturnPressed: root.chosen = modelData.key
                         Keys.onSpacePressed: root.chosen = modelData.key
-                        Rectangle { visible: entry.isChosen && !Theme.clean; width: 3; height: parent.height; color: Theme.accent }
-                        Column {
+                                                Column {
                             x: 12; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 44
                             Text { width: parent.width; text: entry.modelData.title; elide: Text.ElideRight; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(13) }
-                            Text { width: parent.width; text: entry.modelData.status.text; elide: Text.ElideRight; color: entry.modelData.status.ok === false ? Theme.castText : Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(11) }
+                            Text { width: parent.width; text: entry.modelData.status.text; elide: Text.ElideRight; color: entry.modelData.status.ok === false ? Theme.yellow : Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(11) }
                         }
-                        Text {
+                        Icon {
                             anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
-                            text: root.mark(entry.modelData.status.ok); color: root.markColor(entry.modelData.status.ok)
-                            font.pixelSize: Theme.px(15)
+                            name: root.mark(entry.modelData.status.ok); color: root.markColor(entry.modelData.status.ok); size: 16
                         }
                         MouseArea { id: pick; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.chosen = entry.modelData.key }
                     }
@@ -193,32 +194,32 @@ SluiceDialog {
         }
         // one app's page
         Controls.ScrollView {
-            width: parent.width - 250; height: parent.height
+            width: parent.width - root.listW; height: parent.height
             clip: true
             Column {
                 id: pageCol
-                x: 22; width: root.availableWidth - 250 - 44
+                x: 22; width: root.availableWidth - root.listW - 44
                 spacing: 12
                 topPadding: 4
-                Text { visible: root.said !== ""; width: parent.width; wrapMode: Text.WordWrap; text: root.said; color: Theme.live; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
+                Text { visible: root.said !== ""; width: parent.width; wrapMode: Text.WordWrap; text: root.said; color: Theme.green; font.family: Theme.textFamily; font.pixelSize: Theme.px(13) }
                 // Needs a look
                 Repeater {
                     model: root.current ? [] : root.problems
                     Rectangle {
                         required property var modelData
                         width: pageCol.width; height: probCol.implicitHeight + 16
-                        radius: Theme.clean ? 10 : 0
-                        color: Qt.rgba(Theme.cast.r, Theme.cast.g, Theme.cast.b, 0.08)
-                        border.color: Qt.rgba(Theme.cast.r, Theme.cast.g, Theme.cast.b, 0.5)
+                        radius: 10
+                        color: Theme.group
+                        border.color: "#40ffc94d"
                         RowLayout {
                             id: probCol
                             x: 10; y: 8; width: parent.width - 20
                             Column {
                                 Layout.fillWidth: true
                                 Text { text: modelData.title; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(13); wrapMode: Text.WordWrap; width: parent.width }
-                                Text { text: modelData.detail; color: Theme.text2; font.family: Theme.textFamily; font.pixelSize: Theme.px(12); wrapMode: Text.WordWrap; width: parent.width }
+                                Text { text: modelData.detail; color: Theme.text2; font.family: Theme.textFamily; font.pixelSize: Theme.px(13); wrapMode: Text.WordWrap; width: parent.width }
                             }
-                            HudButton { visible: !!modelData.button; text: modelData.button ? modelData.button[0] : ""; tone: Theme.cast; onClicked: root.act(modelData.button[1]) }
+                            HudButton { visible: !!modelData.button; text: modelData.button ? modelData.button[0] : ""; checked: true; onClicked: root.act(modelData.button[1]) }
                         }
                     }
                 }
@@ -229,20 +230,20 @@ SluiceDialog {
                     spacing: 10
                     Row {
                         spacing: 10
-                        Text { text: root.current ? root.current.title : ""; color: Theme.text; font.family: Theme.clean ? Theme.textFamily : Theme.hudFamily; font.pixelSize: Theme.px(18); font.letterSpacing: Theme.clean ? 0 : 1.5 }
+                        Text { text: root.current ? root.current.title : ""; color: Theme.text; font.family: Theme.boldFamily; font.pixelSize: Theme.px(18)}
                     }
                     Text {
                         width: parent.width; wrapMode: Text.WordWrap
-                        text: root.current ? root.mark(root.current.status.ok) + "  " + root.current.status.text : ""
+                        text: root.current ? root.current.status.text : ""
                         color: root.current ? root.markColor(root.current.status.ok) : Theme.dim
-                        font.family: Theme.textFamily; font.pixelSize: Theme.px(12)
+                        font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
                     }
                     SluiceSwitch {
                         width: parent.width
                         visible: !!root.current && root.current.switch !== "" && root.current.switch !== undefined
                         text: root.current && root.current.switch === "obs_desktop_auto"
                               ? "OBS gets all your channels (Desktop Audio becomes everything but your mic)"
-                              : "Voice apps use Sluice: Mic (when they pick your microphone by name)"
+                              : "Voice chats use my Sluice mic (when they pick your microphone by name)"
                         checked: root.current ? root.settings[root.current.switch] !== false : false
                         onToggled: root.mixer.choose_setting(root.current.switch, JSON.stringify(checked))
                     }
@@ -265,7 +266,7 @@ SluiceDialog {
                             key: (root.current ? root.current.key : "") + ":" + modelData.title
                             label: modelData.title
                             startOpen: root.anyBad(modelData.checks)
-                            Text { width: parent.width; wrapMode: Text.WordWrap; text: part.modelData.intro; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
+                            Text { width: parent.width; wrapMode: Text.WordWrap; text: part.modelData.intro; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(13) }
                             Steps { width: parent.width; list: part.modelData.steps }
                             Repeater { model: part.modelData.checks; CheckRow { required property var modelData; item: modelData } }
                         }
@@ -274,5 +275,5 @@ SluiceDialog {
             }
         }
     }
-    buttons: [HudButton { text: "Done"; tone: Theme.listen; checked: true; onClicked: root.close() }]
+    buttons: [HudButton { text: "Done"; checked: true; onClicked: root.close() }]
 }

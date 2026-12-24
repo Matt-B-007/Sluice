@@ -1,5 +1,58 @@
 # Changelog
 
+## 0.16.0-beta.10
+**A whole new look on every screen, a new logo, and a mute for you and for your stream on every channel.**
+
+**The mixer**
+- **Each channel is a strip with two sliders**, white for you and coral for your stream, with the sound moving in them. They
+  replace the two-ring circles. A slider moves by as much as your hand does and never jumps to where you press.
+- **Two mutes under every channel**: one for you, one for your stream. Nothing has to be pointed at or chosen first.
+- **A panel on the right** shows the rest of the channel you chose: its levels in dB and its sound right now, whether the two
+  move together, and its apps, those playing first.
+- **Output** is a channel like the others: what you hear and what OBS gets, your headphones, and *Hear my stream*.
+- With more channels than fit, those in the middle scroll sideways; your microphone and Output stay in sight.
+
+**Your microphone**
+- **Three mutes of its own: you, your stream, and voice chats.** The last is new: Discord and games stop hearing you while your
+  stream still does (`sluice ctl chat-mute` does it from a Stream Deck). *Mute me everywhere* (Ctrl+M) is all three.
+- The voice settings are in its panel: style, noise removal, tone, steady level, Tune my mic, Play back 5 s.
+- **Fine-tune my voice** (it was *Advanced*) takes the mixer's place, with an ear beside each part to hear it alone.
+
+**New**
+- **Search with Ctrl+K**: type a few letters to mute something, go to a channel or change a setting.
+- **B** mutes the chosen channel on your stream, **L** moves its two levels together or apart; M and Shift+M are as before.
+- **Settings**, in six sections, where the System tab was. How the sound is stands at the top of *Sound* and in the line at
+  the bottom of the window.
+- **On air** opens under its button, with each sound source of OBS: its level, its fader, its mute, and whether you hear it.
+- **A new logo**, the S made of meter blocks, in the window, the menu and the tray (green while you talk, coral with a line
+  through it while muted).
+
+**Fixed**
+- **Games from Epic (through Heroic or Legendary), Lutris and Bottles are listed again** when you add an app, each under its
+  launcher. They were left out when the window was written anew in Rust (0.15.0-beta.17), though the guide still promised
+  them. Such a game is known by its program file, so it goes to its channel when it plays and is not asked about.
+- **Dragging the slider of a voice part that was off made copies of it.** Input level or Soften S sounds, dragged while off,
+  added the effect again at every step of the drag, so its sound was changed many times over. There is one of each now, and
+  copies already in your settings are taken off when Sluice starts (the log says how many).
+- **The letter keys do nothing behind an open dialog**; M could mute a channel you did not see.
+- First run no longer says that Sluice asks for OBS's password: it reads it from OBS's own settings.
+- An update you chose to skip no longer keeps its button at the top.
+
+**Behind it**
+- The meters are plain shapes now, not drawings made anew as the sound moves.
+- The letters are Inter, with numbers that are all the same width; the icons are a small font of Sluice's own, so nothing has
+  to be installed for them.
+- The bug report says what the window showed, which channel was chosen, how your microphone is muted, and whether the icons
+  loaded.
+
+**Tests changed, and why**
+- The window's drawing test and the robot name the new screens and parts; the old ones are gone. The robot's checks of the
+  circles are checks of the sliders now, with more of them: a press does not move a level, a held level is shown and not saved,
+  each number can be typed, M, B and L act on the chosen channel, the search finds every setting and opens its section, the
+  microphone's three mutes do not touch each other.
+- New: *a_channel_has_one_of_each_effect*, *games_from_other_launchers_are_found_by_name_and_program* and
+  *muting_the_microphone_in_voice_chats_leaves_the_stream_and_the_others_alone*.
+
 ## 0.16.0-beta.9
 **Security: libraries with known flaws are updated.** None of the flaws could be used against Sluice, as far as the code shows;
 they are updated all the same.

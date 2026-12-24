@@ -1,90 +1,39 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A channel's ⋯ menu (0.16.0-beta.1): rename, its apps as chips (✕ takes one off), add apps or choose its inputs, music
-// lowering (Music), Link, and Remove in red at the bottom.
+// A channel's ⋯ menu (0.16.0-beta.10): rename, its apps, its inputs, its effects, whether You and Stream move together, whether it
+// is lowered while you talk (music), and Remove, in coral, at the bottom.
 import QtQuick
 import QtQuick.Controls
 import Sluice
 
 Popup {
     id: root
+    property var win: null
     property var channel: null
-    property var mixer: null
-    property var settings: ({})
-    property var appNames: ({})
-    signal renameAsked(var channel)
-    signal appsAsked(var channel)
-    signal inputsAsked(var channel)
-    signal removeAsked(var channel)
-    signal effectsAsked(var channel)
-    width: 272
-    padding: 16
+    readonly property bool isMic: !!channel && win.micChannel !== null && channel.id === win.micChannel.id
+    readonly property bool isDesktop: !!channel && channel.id === "desktop"
+    // (as the engine lowers: the Music channel, or one with "music" in its name)
+    readonly property bool isMusic: !!channel && (channel.id === "music" || (channel.label || "").toLowerCase().indexOf("music") >= 0)
+    function done(what) { var c = channel; close(); what(c) }
+    width: 290
+    padding: 7
     modal: false
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    readonly property bool isInput: !!channel && (channel.devices || []).length > 0
-    component Line: Item {
-        id: line
-        property string text: ""
-        property color color: Theme.you
-        signal chosen()
-        width: 240; height: 28
-        activeFocusOnTab: true
-        Accessible.role: Accessible.MenuItem
-        Accessible.name: text
-        Keys.onReturnPressed: chosen()
-        Keys.onSpacePressed: chosen()
-        Rectangle { anchors.fill: parent; anchors.leftMargin: -6; anchors.rightMargin: -6; radius: 2; color: lineMouse.containsMouse || line.activeFocus ? Theme.fillHi : "transparent" }
-        Text { anchors.verticalCenter: parent.verticalCenter; text: line.text; color: line.color; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
-        MouseArea { id: lineMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: line.chosen() }
-    }
-    background: Rectangle { color: Theme.sheet; border.color: Theme.edge; radius: 2 }
+    component Line: PanelLine { x: 12; width: root.availableWidth - 24; height: Theme.px(36) }
+    component Rule: Item { width: root.availableWidth; height: 13; Rectangle { y: 6; width: parent.width; height: 1; color: "#14ffffff" } }
+    background: Rectangle { color: Theme.sheet; border.color: Theme.edge; radius: 13 }
     contentItem: Column {
         spacing: 0
-        Text { text: root.channel ? (root.channel.label || "").toUpperCase() : ""; color: Theme.you; font.family: Theme.textFamily; font.pixelSize: Theme.px(11); font.letterSpacing: 2.6; bottomPadding: 10 }
-        Line { text: "Rename…"; onChosen: { root.close(); root.renameAsked(root.channel) } }
-        Item { width: 1; height: 6 }
-        Text { visible: !root.isInput; text: "APPS ON THIS CHANNEL"; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(10); font.letterSpacing: 2 }
-        Flow {
-            visible: !root.isInput
-            width: 240; spacing: 6; topPadding: 6; bottomPadding: 4
-            Repeater {
-                model: root.channel ? (root.channel.apps || []) : []
-                Rectangle {
-                    required property string modelData
-                    width: chip.implicitWidth + 30; height: 24; radius: 2; color: Theme.fill
-                    Text { id: chip; x: 8; anchors.verticalCenter: parent.verticalCenter; text: root.appNames[modelData] || (modelData.indexOf("steam:") === 0 ? "Steam game " + modelData.slice(6) + " (not installed)" : modelData); color: Theme.you; font.family: Theme.textFamily; font.pixelSize: Theme.px(11) }
-                    Text {
-                        anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter
-                        text: "✕"; color: xMouse.containsMouse ? Theme.red : Theme.dim; font.pixelSize: Theme.px(10)
-                        MouseArea { id: xMouse; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.mixer.edit("assign_app", JSON.stringify([parent.parent.modelData, ""])) }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: "Take " + chip.text + " off this channel"
-                    }
-                }
-            }
-            Text { visible: root.channel && (root.channel.apps || []).length === 0; text: root.channel && root.channel.id === "desktop" ? "every app on no other channel" : "none yet"; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(11) }
-        }
-        Line { visible: !root.isInput; text: "+ Add apps…"; onChosen: { root.close(); root.appsAsked(root.channel) } }
-        Line { visible: root.isInput || (root.channel && root.channel.id === "desktop"); text: "Inputs…"; onChosen: { root.close(); root.inputsAsked(root.channel) } }
-        Line { visible: !!root.channel && (root.channel.effects || []).length > 0 && !root.isInput; text: "Its effects…"; onChosen: { root.close(); root.effectsAsked(root.channel) } }
-        Rectangle { width: 240; height: 1; color: Theme.line }
-        Item {
-            visible: !!root.channel && root.channel.id === "music"
-            width: 240; height: 32
-            Text { anchors.verticalCenter: parent.verticalCenter; text: "Lower while I talk"; color: Theme.you; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
-            SluiceSwitch { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; checked: !!root.settings.duck_music; onToggled: root.mixer.choose_setting("duck_music", JSON.stringify(checked)); Accessible.name: "Lower music while I talk" }
-        }
-        Item {
-            width: 240; height: 32
-            Text { anchors.verticalCenter: parent.verticalCenter; text: "Link You and Stream"; color: Theme.you; font.family: Theme.textFamily; font.pixelSize: Theme.px(12) }
-            SluiceSwitch { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; checked: !!root.channel && !!root.channel.linked; onToggled: root.mixer.set_linked(root.channel.id, checked); Accessible.name: "Link You and Stream" }
-        }
-        Rectangle { width: 240; height: 1; color: Theme.line }
-        Line {
-            text: root.channel && root.channel.id === "desktop" ? "Desktop cannot be removed" : "Remove channel…"
-            color: root.channel && root.channel.id === "desktop" ? Theme.faint : Theme.red
-            enabled: !!root.channel && root.channel.id !== "desktop"
-            onChosen: { root.close(); root.removeAsked(root.channel) }
-        }
+        Line { icon: "pencil"; text: "Rename"; onClicked: root.done(function(c) { root.win.dialogs.openRename(c) }) }
+        Line { visible: !root.isMic && !root.isDesktop; icon: "plus"; text: "Add an app"; tail: root.channel ? root.win.countWords((root.channel.apps || []).length, "app") : ""; onClicked: root.done(function(c) { root.win.dialogs.openApps(c) }) }
+        Line { icon: "mic"; text: "Microphones and inputs"; tail: root.channel ? String((root.channel.devices || []).length || "None") : ""; onClicked: root.done(function(c) { root.win.dialogs.openInputs(c) }) }
+        Line { icon: "sliders-horizontal"; text: root.isMic ? "Fine-tune my voice" : "Its effects"; tail: root.channel && !root.isMic ? String((root.channel.effects || []).filter(function(e) { return !e.bypass }).length || "None") : ""; onClicked: root.done(function(c) { root.win.toggleTuning(c) }) }
+        Rule {}
+        Line { icon: "link"; text: "Move together"; onClicked: root.win.mixer.set_linked(root.channel.id, !root.channel.linked)
+            SluiceSwitch { checked: !!root.channel && !!root.channel.linked; onToggled: root.win.mixer.set_linked(root.channel.id, checked); Accessible.name: "Move You and Stream together" } }
+        Line { visible: root.isMusic; icon: "volume-1"; text: "Lower while I talk"; onClicked: root.win.mixer.choose_setting("duck_music", JSON.stringify(!root.win.settings.duck_music))
+            SluiceSwitch { checked: !!root.win.settings.duck_music; onToggled: root.win.mixer.choose_setting("duck_music", JSON.stringify(checked)); Accessible.name: "Lower music while I talk" } }
+        Rule {}
+        Line { icon: "trash-2"; text: root.isDesktop ? "Desktop cannot be removed" : "Remove channel"; color: root.isDesktop ? Theme.faint : Theme.streamText; enabled: !root.isDesktop; onClicked: root.done(function(c) { root.win.dialogs.openRemove(c) }) }
     }
 }

@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Sluice's one look (0.16.0-beta.1): dark, calm surfaces, and colour only where it means something.
-//   cyan-white  You (what you hear) and the text
-//   orange      Stream (what OBS gets)
-//   red         muted, and nothing else
-//   green       the microphone is live (the tray), all good (health)
-//   yellow      something you have on for a moment (Solo), a warning
-// The three looks (Console, Clean and Glass) went in 0.16.0-beta.1. The old names (listen, cast, clean…) are kept so the
-// dialogs that use them read the new colours without each being rewritten.
+// Sluice's one look (0.16.0-beta.10): near-black, a faint warm light at the top, white and grey words, and colour only where
+// it means something.
+//   white   You (what you hear), and whatever is chosen
+//   coral   Stream (what OBS gets), and a mute that your viewers notice
+//   green   all is well, you are heard
+//   yellow  something needs a look
 pragma Singleton
 import QtQuick
 
@@ -17,68 +15,53 @@ QtObject {
     readonly property real textScale: textSize === "larger" ? 1.3 : textSize === "large" ? 1.15 : 1.0
     function px(n) { return Math.round(n * textScale) }
     property string dataDir: ""
+    property int openDialogs: 0      // (0.16.0-beta.10: while one is open, the mixer's letter keys do nothing behind it)
     // how often the moving parts redraw: 30 times a second, 15 with Reduce motion
     readonly property int frameMs: reduce ? 66 : 33
 
     // ------------------------------------------------------------------------------------------------ the colours
-    readonly property color bg: "#070b0e"
-    readonly property color surface: "#0b1216"
-    readonly property color surfaceHi: "#0f181d"
-    readonly property color sheet: "#0d151a"
-    readonly property color you: "#d4eef6"
-    readonly property color stream: "#ff8a2a"
-    readonly property color streamText: "#ffb27a"
-    readonly property color red: "#ff4d3d"
-    readonly property color green: "#3ddc84"
-    readonly property color yellow: "#ffc21a"
-    readonly property color line: "#14d4eef6"       // dividers
-    readonly property color tick: "#40d4eef6"       // the cards' corner marks
-    readonly property color fill: "#0fd4eef6"       // a button at rest
-    readonly property color fillHi: "#1fd4eef6"     // a button pointed at
-
-    // the old names, for the dialogs (one look: "clean" so they write words as written, not in capitals)
-    readonly property bool clean: true
-    readonly property bool frosted: false
-    readonly property color panel: surface
-    readonly property color edge: "#26d4eef6"
-    readonly property color edgeHi: "#40d4eef6"
-    readonly property color text: you
-    readonly property color text2: "#b8ccd3"
-    readonly property color dim: "#6f8c97"
-    readonly property color faint: "#3f5560"
-    readonly property color segOff: "#24d4eef6"
-    readonly property color listen: you
-    readonly property color listenText: you
-    readonly property color cast: stream
-    readonly property color castText: streamText
-    readonly property color mute: red
-    readonly property color muteText: "#ff8f86"
-    readonly property color live: green
-    readonly property color warn: yellow
-    readonly property color record: "#64d2ff"
-    readonly property color accent: you
+    readonly property color bg: "#0d0e10"
+    readonly property color glow: "#3a1719"         // the light at the top of the window
+    readonly property color panel: "#121315"        // the side panel, the line at the bottom
+    readonly property color sheet: "#17181b"        // dialogs and menus
+    readonly property color well: "#08090a"         // what holds something: a slider's track, a choice, a text box
+    readonly property color edge: "#1fffffff"
+    readonly property color line: "#0fffffff"       // between rows
+    readonly property color rule: "#1f2023"         // between the window's parts
+    readonly property color group: "#08ffffff"      // a group of settings
+    readonly property color chosen: "#2a2b2f"       // the chosen tab, section or line
+    readonly property color text: "#f4f4f5"
+    readonly property color text2: "#cecece"
+    readonly property color dim: "#a0a1a6"
+    readonly property color faint: "#7b7c80"
+    readonly property color ink: "#131416"          // words on white or coral
+    readonly property color you: text
+    readonly property color stream: "#ff6b61"
+    readonly property color streamText: "#ff8a80"
+    readonly property color red: stream             // muted, and what cannot be undone
+    readonly property color green: "#59d499"
+    readonly property color yellow: "#ffc94d"
+    readonly property color hover: "#0dffffff"
+    readonly property color hoverHi: "#1cffffff"
+    readonly property color shade: "#b808090a"      // over the window while a dialog is open
 
     // ------------------------------------------------------------------------------------------------- the fonts
-    // Space Grotesk for words, IBM Plex Mono for numbers (both under the SIL Open Font License: sluice/data/fonts),
-    // renamed "Sluice Grotesk" and "Sluice Mono" so an installed copy is never mixed in (tools/rename-fonts.py)
-    property FontLoader grotesk: FontLoader { source: dataDir ? dataDir + "fonts/SpaceGrotesk-Regular.woff" : "" }
-    property FontLoader groteskLight: FontLoader { source: dataDir ? dataDir + "fonts/SpaceGrotesk-Light.woff" : "" }
-    property FontLoader groteskMedium: FontLoader { source: dataDir ? dataDir + "fonts/SpaceGrotesk-Medium.woff" : "" }
+    // Inter for words and numbers, IBM Plex Mono for the bug report, and Sluice's icons (sluice/data/fonts), under names of
+    // their own so an installed copy is never mixed in (tools/make-fonts.py)
+    property FontLoader inter: FontLoader { source: dataDir ? dataDir + "fonts/Inter-Regular.woff" : "" }
+    property FontLoader interMedium: FontLoader { source: dataDir ? dataDir + "fonts/Inter-Medium.woff" : "" }
+    property FontLoader interBold: FontLoader { source: dataDir ? dataDir + "fonts/Inter-SemiBold.woff" : "" }
     property FontLoader plex: FontLoader { source: dataDir ? dataDir + "fonts/IBMPlexMono-Regular.woff" : "" }
-    property FontLoader plexMedium: FontLoader { source: dataDir ? dataDir + "fonts/IBMPlexMono-Medium.woff" : "" }
-    readonly property string textFamily: grotesk.name || "Space Grotesk"
-    readonly property string lightFamily: groteskLight.name || textFamily
-    readonly property string mediumFamily: groteskMedium.name || textFamily
-    readonly property string hudFamily: textFamily
+    property FontLoader icons: FontLoader { source: dataDir ? dataDir + "fonts/SluiceIcons.woff" : "" }
+    readonly property string textFamily: inter.name || "Inter"
+    readonly property string mediumFamily: interMedium.name || textFamily
+    readonly property string boldFamily: interBold.name || mediumFamily
     readonly property string monoFamily: plex.name || "IBM Plex Mono"
-    readonly property string monoMediumFamily: plexMedium.name || monoFamily
+    readonly property string iconFamily: icons.name
 
-    function mixColor(id) { return id === "monitor" ? you : id === "stream" ? stream : record }
-    function mixTextColor(id) { return id === "monitor" ? you : id === "stream" ? streamText : record }
-    function mixName(id) { return id === "monitor" ? "You" : id === "stream" ? "Stream" : "Recording" }
-    function cased(s) { return s }
+    function mixName(id) { return id === "monitor" ? "You" : "Stream" }
 
-    // the level's scale: 0-100% fills up to the 100% mark at 80% of the ring, the boost to +12 dB the rest
+    // the level's scale: 0-100% fills up to the 100% mark at 80% of the slider, the boost to +12 dB the rest
     readonly property real normalAt: 0.8
     readonly property real minDb: -60
     readonly property real maxDb: 12
@@ -90,9 +73,9 @@ QtObject {
         if (pct <= 100) return normalAt * pct / 100
         return Math.min(1, normalAt + (1 - normalAt) * (pct - 100) / (topPct - 100))
     }
-    // (0.16.0-beta.6) how far a ring lights for a sound: as the dial's own scale above -40 dB, nothing under -50 dB, and
-    // fading in between. The dial's scale lit a tenth of the ring at -59 dB, so a microphone's hiss or a hum kept a sliver
-    // lit and a ring never went clear.
+    // (0.16.0-beta.6) how far a meter lights for a sound: as the slider's own scale above -40 dB, nothing under -50 dB, and
+    // fading in between. The slider's scale lit a tenth of the meter at -59 dB, so a microphone's hiss or a hum kept a
+    // sliver lit and it never went clear.
     readonly property real meterFloorDb: -50
     function meterPos(db) {
         if (db <= meterFloorDb) return 0

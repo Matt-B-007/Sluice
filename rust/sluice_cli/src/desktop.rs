@@ -145,7 +145,7 @@ pub fn launcher_text(script: &Path) -> String {
          Type=Application\n\
          Name=Sluice\n\
          GenericName=Audio Mixer\n\
-         Comment=Virtual audio mixer for PipeWire: channels, a Listen mix, a Broadcast mix and voice effects\n\
+         Comment=Virtual audio mixer for PipeWire: what you hear and what your stream gets, each with its own levels and mutes\n\
          Exec={exec}\n\
          Icon={APP_ID}\n\
          Terminal=false\n\
