@@ -3,4 +3,4 @@
 version read the version from it (and know a Sluice folder by it), so it stays where it is. (0.15.0-beta.28: the Python
 bridge for copies installed before 0.15.0-beta.17 is gone.)"""
 
-__version__ = "0.16.0-beta.8"
+__version__ = "0.16.0-beta.9"

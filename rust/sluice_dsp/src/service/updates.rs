@@ -473,6 +473,44 @@ mod tests {
         assert_eq!(py_splitlines("a\r\nb\rc\n"), vec!["a", "b", "c"]);
     }
 
+    /// (0.16.0-beta.9) made with minisign 0.11 and a key used only for this: a good signature is accepted, and one changed
+    /// file, comment, signature or key is not (only refusals were tested before)
+    #[test]
+    fn a_real_signature_is_accepted_and_a_changed_one_is_not() {
+        let data = b"abc123  sluice-v9.9.9.zip\n";
+        let key = parse_public_key(
+            "test",
+            "RWSf7D+T5q9zXrL8QH2tgIeCcD6ZPMbuUmqFnEXBFHdevFCJnPIpqEKX",
+        )
+        .unwrap();
+        let sig = [
+            "untrusted comment: signature from minisign secret key",
+            "RUSf7D+T5q9zXgtYfa/Uiriz78n/M2Exs0ZFp6WmKW1bLfKG4mMqu0ajIqGx40/BAbFF9VVRIM+vhu0V1uSmRNZupL4vxjgYEAs=",
+            "trusted comment: Sluice test",
+            "HgdThs2dRCtG2VS9fb18WzNzwWvDodXq4ojxPl07Gf6SvWBbigkeE313NSzfw2t4PYEEt1vHyDBlB/Q8uWQeBA==",
+        ];
+        let text = |l: &[&str]| format!("{}\n", l.join("\n"));
+        let trusted = [key.clone()];
+        assert_eq!(verify(data, &text(&sig), &trusted), Ok("test".to_string()));
+        assert!(verify(b"abc124  sluice-v9.9.9.zip\n", &text(&sig), &trusted).is_err());
+        let mut other = sig;
+        other[2] = "trusted comment: Sluice fake";
+        assert!(verify(data, &text(&other), &trusted).is_err());
+        let mut raw = base64::engine::general_purpose::STANDARD
+            .decode(sig[1])
+            .unwrap();
+        raw[40] ^= 1;
+        let changed = base64::engine::general_purpose::STANDARD.encode(&raw);
+        other = sig;
+        other[1] = &changed;
+        assert!(verify(data, &text(&other), &trusted).is_err());
+        // the same key number with another key, and Sluice's own keys, which did not sign it
+        let mut wrong = key;
+        wrong.key = sluice_keys()[0].key;
+        assert!(verify(data, &text(&sig), &[wrong]).is_err());
+        assert!(verify(data, &text(&sig), &sluice_keys()).is_err());
+    }
+
     #[test]
     fn sluices_two_keys_are_read() {
         let keys = sluice_keys();

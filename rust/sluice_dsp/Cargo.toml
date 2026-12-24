@@ -23,7 +23,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 base64 = "0.22"
 blake2 = "0.10"
-ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+ed25519-dalek = { version = "3", default-features = false }
 sha1 = "0.10"
 regex = "1"
 fancy-regex = "0.14"

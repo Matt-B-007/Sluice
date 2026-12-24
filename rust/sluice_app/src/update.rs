@@ -184,7 +184,7 @@ pub fn extract(zip_path: &Path, dest: &Path) -> Result<(), String> {
     let mut total = 0u64;
     for i in 0..archive.len() {
         let entry = archive.by_index(i).map_err(|e| e.to_string())?;
-        let name = entry.name().to_string();
+        let name = entry.name().map_err(|e| e.to_string())?.to_string();
         let parts: Vec<&str> = name.split('/').collect();
         if name.starts_with('/')
             || name.contains('\\')
@@ -218,7 +218,7 @@ pub fn extract(zip_path: &Path, dest: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
-        let name = entry.name().to_string();
+        let name = entry.name().map_err(|e| e.to_string())?.to_string();
         let relative = if strip {
             name.split_once('/').map(|x| x.1).unwrap_or("")
         } else {
@@ -515,6 +515,44 @@ mod tests {
             .unwrap_err()
             .contains("unsafe path"));
         assert!(!dir.join("outside.txt").exists());
+    }
+
+    /// (0.16.0-beta.9) a zip that says one name in its list and another beside the file itself ("zip cloaking", CVE-2026-115905):
+    /// only the name in the list may be used, or nothing at all
+    #[test]
+    fn a_cloaked_zip_writes_nothing_outside() {
+        let dir = temp("cloaked");
+        let zip = dir.join("cloaked.zip");
+        write_zip(&zip, &[("sluice/aaaaa.txt", "x", 0o644)]);
+        let mut bytes = std::fs::read(&zip).unwrap();
+        let (seen, hidden) = (b"sluice/aaaaa.txt", b"../../hidden.txt");
+        let at = bytes.windows(seen.len()).position(|w| w == seen).unwrap();
+        bytes[at..at + seen.len()].copy_from_slice(hidden); // (beside the file; the list, at the end, keeps the first name)
+        assert!(bytes.windows(seen.len()).any(|w| w == seen));
+        std::fs::write(&zip, bytes).unwrap();
+        let tree = dir.join("a").join("b").join("tree");
+        if extract(&zip, &tree).is_ok() {
+            assert!(tree.join("aaaaa.txt").is_file());
+        }
+        for d in [&dir, &dir.join("a"), &dir.join("a").join("b")] {
+            assert!(!d.join("hidden.txt").exists());
+        }
+    }
+
+    #[test]
+    fn a_zip_with_a_link_is_refused() {
+        let dir = temp("link");
+        let file = std::fs::File::create(dir.join("link.zip")).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        zip.add_symlink(
+            "sluice/x",
+            "/etc/passwd",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.finish().unwrap();
+        assert!(extract(&dir.join("link.zip"), &dir.join("tree")).is_err());
+        assert!(!dir.join("tree").join("x").exists());
     }
 
     #[test]

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.16.0-beta.9
+**Security: libraries with known flaws are updated.** None of the flaws could be used against Sluice, as far as the code shows;
+they are updated all the same.
+
+- **zip** 2.4.2 → 9.7.3, which unpacks Sluice's own updates (GitHub's six alerts: CVE-2026-115905 "zip cloaking", links with
+  an unreasonable size, encrypted files cut short). Sluice does not use the parts these are in: it reads a zip by its list, not
+  as a stream, refuses any link, never opens encrypted files, and unpacks only a release signed with Sluice's key.
+- **serde_json** 1.0.155/156 → 1.0.157 (RUSTSEC-2026-0649, -0650, -0659) and serde 1.0.230 (1.0.229 was withdrawn).
+- **ed25519-dalek** 2 → 3, for **curve25519-dalek** 5.1.0 (RUSTSEC-2026-0620), which checks a release's signature.
+- `cargo audit` finds nothing known in any of Sluice's three parts now.
+
+**Tests changed, and why**
+- New: *a_cloaked_zip_writes_nothing_outside*, *a_zip_with_a_link_is_refused* and
+  *a_real_signature_is_accepted_and_a_changed_one_is_not* (until now only refusals were tested). No existing test was changed.
+
 ## 0.16.0-beta.8
 **Muting your microphone on the stream mutes it in OBS, and Sluice is for CachyOS only for now.**
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# bin/sluice-distro: whether this is CachyOS, and the command that installs what Sluice needs. (0.16.0-beta.8: CachyOS only.)
+# bin/sluice-distro: whether this is CachyOS, and the command that installs what Sluice needs. (0.16.0-beta.9: CachyOS only.)
 
 osr() { printf '%s\n' "$@" > "$HOME/os-release"; echo "$HOME/os-release"; }
 distro() { sh "$ROOT/bin/sluice-distro" --os-release "$1" "${@:2}"; }

@@ -66,7 +66,11 @@ A narrow window becomes a strip, one row for each channel, with **System** at th
 
 ![The strip: a row for each channel with a small circle, its two levels, Link and M](docs/strip.png)
 
-## What's new in 0.16.0-beta.8
+## What's new in 0.16.0-beta.9
+- **Security updates**: the libraries that unpack an update, check its signature and read the settings are at versions with no
+  known flaws. None of the flaws could be used against Sluice, as far as the code shows. Nothing else changed.
+
+### In beta.8
 **Muting your microphone on the stream now really mutes it in OBS.**
 - **The microphone's Stream mute and level reach OBS.** They were shown, but OBS kept hearing your microphone at full
   level. Voice chats such as Discord are not touched by it: *Mute mic* is still the one for everyone.
@@ -75,16 +79,6 @@ A narrow window becomes a strip, one row for each channel, with **System** at th
   records your channels one by one.
 - **Your own voice presets can be deleted** (Advanced › Your own).
 - **Sluice is for CachyOS only for now**: the installer, the tests and the guide no longer cover other systems.
-
-### In beta.7
-Bug fixes, most of them from a search through the code.
-- **A game that closes its sound and opens it again stays on Game**: No Asteroids, Halo and Shred a Billion went back to
-  Desktop.
-- **A channel removed and added again has sound**: it could stay silent until its dial was moved.
-- **Desktop sounds no longer make Sluice save its settings over and over** when there is no System channel.
-- **Lower music while I talk** also lowers what OBS records of Music on its own.
-- **Reset all settings** asks about your apps again; a question about a new app waits until you open the window.
-- The silent-microphone warning no longer counts a very quiet microphone, and *Play back 5 s* is no longer cut off.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 
