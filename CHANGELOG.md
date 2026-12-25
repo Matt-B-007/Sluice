@@ -1,5 +1,73 @@
 # Changelog
 
+## 0.16.0-beta.14
+**A long list of possible bugs from an automatic review, each one looked up in the code. Most were not there; these were.**
+
+- **One bad sample from a device no longer silences a channel.** It stayed silent until Sluice was closed.
+- **Your own styles are kept when their file is damaged.** The next style you saved wrote over all of them.
+- **A double-click on Download is one download.** Two started, and each threw away what the other had fetched.
+- **Going back a version never deletes the only copy.** If a file cannot be put back, Sluice says so and keeps it.
+- **Apps in a folder with a space in its name** are known by their own name, so they go to their channel.
+
+**Also**
+- A sound far too loud to be real (over +60 dB, from a broken device or program) could keep a mix silent for good.
+- Without `$HOME` set, Sluice kept its settings in the folder it was started in, and a report could show your user name.
+- The report's clean-up takes out short passwords too, and ones written as `server_password` or in quotes. (Sluice's own
+  log never holds OBS's.)
+- When the sound part of Sluice could not start at all, nothing said why.
+- After WirePlumber restarted, every link was made twice. The list of what went wrong with the sound had no end.
+- Sluice's sound thread no longer asks the system for memory for the noise and echo reducers, nor for a new channel.
+- `uninstall.sh` removes an install from the source code that stopped half way.
+- Setting a level in a mix that is not there said that it had worked. (Nothing in Sluice does this.)
+
+**Tests changed, and why**
+- New ones: a bad sample, damaged styles, a program's name in quotes, a mix that is not there, going back when a file is
+  stuck, an unfinished install and, in the test that was
+  there, short passwords.
+
+## 0.16.0-beta.13
+**Every screen looked at again as someone using it, most of all when something is waiting, missing or wrong. The look stays.**
+
+- **Updates: Download, and Skip beside it.** The buttons lay in a pile when an update was waiting.
+- **Mute me everywhere is a quiet button**, coral only while you are muted. It was the brightest thing in the window.
+- **No sound is said across the top.** It was one small line at the bottom, under a mixer that looked fine.
+- **Mic without a microphone says so**, with a button to choose one.
+- **The question about a new app is at the top**, off your voice settings and Output's mutes.
+- **A name that is cut short is shown whole** while the mouse rests on it.
+- **What's new is short**, with all of it behind *All changes*.
+
+**The mixer**
+- *Who hears me* is *Where my voice goes*: *My headphones* (hear myself), *My stream* and *Voice chat*. *Me* did not say where.
+- The number at the top of the scale is gone. It said 158, the most a slider can do; nobody needs it to read the others.
+- In larger text the two numbers under a channel no longer run into each other.
+- After the sound system went away, the line at the bottom could still say *Running*. It says *No sound*.
+- An app that is not playing has a small window beside it, not a ring that looked like something to tick.
+
+**Fine-tune**
+- In larger text and narrow windows the slider goes under its name: *Never loude…* and *Gate opens…* are readable. *Always on* is
+  beside the limit's name; it stood in two tiny lines where the other parts have a switch.
+- One way back to the mixer, not two. *My own styles* and *Back to Natural* are for your voice only, not for a game's effects,
+  and a game's or a call's effects no longer show marks that compare them with a voice.
+
+**Settings**
+- *Heard a glitch?* is in Help, beside the report it is for.
+- *Export* and *Import* are *Save a copy* and *Open*, in that order.
+- *Look again* for devices is gone from Sound: Sluice looks by itself. It is there while there is no sound.
+- *Try again* when looking for an update failed. A download no longer has a greyed-out button beside it.
+
+**On air and your apps**
+- *On air* says why OBS is not connected, and has *Set up OBS* when there is something for you to do. It said *Your stream is on*
+  while OBS was closed.
+- *Set up your apps*: what is not known yet has a small dot. The rings looked like something to tick.
+- *Tune my mic*: the button that goes on is the last one, as in every other window.
+
+**Tests changed, and why**
+- The window's drawing test draws what the demo never comes to by itself: an update waiting, downloading, ready or failed; no
+  sound; no microphone; long names; OBS closed, or its password wrong. And in every picture it now fails when two buttons lie over
+  each other or one is outside its setting's row. With the old Updates page it does.
+- The robot presses through four of those, and checks that a name cut short is shown whole.
+- One new test: What's new in short.
+
 ## 0.16.0-beta.12
 **A search for bugs through every part of Sluice: all of the window's code and most of the rest read again, every button, slider
 and command pressed, settings damaged on purpose, sound devices and the sound system taken away and given back, and a long run.

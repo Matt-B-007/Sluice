@@ -107,3 +107,15 @@ test_a_build_in_a_source_folder_never_removes_that_folder() {
     assert_contains "$out" "or is a build in a source folder"
     assert_not_contains "$out" "(the Sluice folder"
 }
+
+# (0.16.0-beta.14) an install from the source that stopped before its programs were built could not be removed
+test_an_unfinished_install_can_be_removed() {
+    local from="$HOME/download"
+    mkdir -p "$from" "$(program)/sluice"
+    cp "$ROOT/uninstall.sh" "$from/"
+    touch "$(program)/sluice/__init__.py" "$(program)/install.sh"
+    assert_contains "$(bash "$from/uninstall.sh" --dry-run)" "It would be removed"
+    [ -d "$(program)" ] || fail "a dry run removed it"
+    assert_contains "$(bash "$from/uninstall.sh" --yes)" "Removed."
+    [ ! -e "$HOME/.local/share/sluice" ] || fail "it is still there"
+}

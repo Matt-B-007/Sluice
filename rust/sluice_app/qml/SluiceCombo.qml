@@ -33,7 +33,9 @@ ComboBox {
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
         color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
+        id: chosenWords
     }
+    onHoveredChanged: { if (hovered && chosenWords.truncated && !popup.visible) Theme.askTip(combo, displayText); else Theme.dropTip(combo) }   // (0.16.0-beta.13)
     indicator: Icon { x: combo.width - width - 9; y: (combo.height - height) / 2; name: "chevrons-up-down"; size: 14; color: Theme.dim }
     delegate: ItemDelegate {
         required property int index

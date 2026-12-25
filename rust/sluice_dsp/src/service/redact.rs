@@ -59,7 +59,7 @@ fn patterns() -> &'static Patterns {
         steam: re(r"\b7656119\d{10}\b"),
         github: re(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"),
         secret: Regex::new(
-            r#"(?i)\b((?:api[_-]?key|access[_-]?token|auth[_-]?token|token|secret|password|passwd)[\s\x1c-\x1f]*[=:][\s\x1c-\x1f]*)(?!<secret>)[^\s\x1c-\x1f"',;]{6,}"#,
+            r#"(?i)(?<![a-z0-9])((?:api[_-]?key|access[_-]?token|auth[_-]?token|token|secret|password|passwd)["']?[\s\x1c-\x1f]*[=:][\s\x1c-\x1f]*["']?)(?!<secret>)[^\s\x1c-\x1f"',;]+"#,
         )
         .unwrap(),
         authorization: re(r"(?i)(Authorization:\s*(?:Bearer|token)\s+)\S+"),
@@ -162,6 +162,17 @@ mod tests {
                     fe80::1:2 time 19:02:00 steam 76561198000000000 token=abcdef123 ghp_abcdefghijklmnopqrstuvwx\n\
                     /run/user/1000/pulse ALICE said hi; malice stays\n";
         let out = anonymize(text, "/home/alice", "alice", "box.lan");
+        // (0.16.0-beta.14: short ones too, and as JSON writes them)
+        let short = anonymize(
+            "password=abc token: xy1 {\"server_password\": \"q1\"}",
+            "",
+            "",
+            "",
+        );
+        assert_eq!(
+            short,
+            "password=<secret> token: <secret> {\"server_password\": \"<secret>\"}"
+        );
         assert!(out.contains("home ~/x"));
         assert!(out.contains("User Name: <user>"));
         assert!(out.contains("Host Name: <host>"));

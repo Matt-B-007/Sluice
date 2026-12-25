@@ -59,7 +59,7 @@ Column {
             id: appLine
             required property var modelData
             readonly property bool playing: modelData.playing
-            icon: playing ? "circle-play" : "circle"
+            icon: playing ? "circle-play" : "app-window"
             text: modelData.name
             tail: hot ? "" : playing ? "Playing" : ""
             onClicked: root.win.dialogs.openWhat(root.channel)
@@ -71,6 +71,6 @@ Column {
             }
         }
     }
-    PanelLine { visible: root.apps.length > 5; icon: "circle"; text: (root.apps.length - 4) + " more"; opens: true; onClicked: root.win.dialogs.openApps(root.channel) }
+    PanelLine { visible: root.apps.length > 5; icon: "ellipsis"; text: (root.apps.length - 4) + " more"; opens: true; onClicked: root.win.dialogs.openApps(root.channel) }
     PanelLine { visible: root.cid !== "desktop"; icon: "plus"; text: "Add an app"; onClicked: root.win.dialogs.openApps(root.channel) }
 }

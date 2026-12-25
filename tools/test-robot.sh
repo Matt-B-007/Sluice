@@ -63,7 +63,8 @@ runs=(":$all" "tune:buttons,typing,sliders" "effects:$light" "channel:$light,fad
     "@760x480:$all" "@380x680:$all" "many:faders"
     "settings1:$light" "settings2:$light" "settings3:$light" "settings4:$light" "settings5:$light" "settings6:$light"
     "search:$light" "menu:$light" "add:$light" "apps:$light" "inputs:$light" "rename:$light" "newapp:$light" "onair:$light,sliders"
-    "firstrun:$light" "firstrun2:$light" "firstrun3:$light" "firstrun4:$light" "whatsnew:$light" "appsetup:$light" "uninstall:$light" "report:$light")
+    "firstrun:$light" "firstrun2:$light" "firstrun3:$light" "firstrun4:$light" "whatsnew:$light" "appsetup:$light" "uninstall:$light" "report:$light"
+    "update-available:$light" "stopped:$light" "nomic:$light" "obs-wrong-password:$light")
 # shellcheck disable=SC2016  # ($1 is the inner bash's, so the single quotes are meant)
 printf '%s\n' "${runs[@]}" | xargs -P "$lanes" -I{} bash -c 'one_screen "$1"' _ {}
 failed=0

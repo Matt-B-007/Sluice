@@ -335,6 +335,8 @@ pub fn plan(world: &World, state: &Value, streams: &[Value], now: f64) -> Value 
     }
     recent.retain(|r| now - r.2 <= UNASSIGNED_MEMORY);
     if recent.len() > UNASSIGNED_KEEP {
+        // (the ones heard longest ago go: 0.16.0-beta.14, it was the ones first heard, playing now or not)
+        recent.sort_by(|a, b| a.2.total_cmp(&b.2));
         recent.drain(..recent.len() - UNASSIGNED_KEEP);
     }
     let live: Vec<i64> = parsed.iter().map(|s| s.index).collect();

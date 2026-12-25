@@ -81,6 +81,22 @@ pub(super) fn whats_new_text(section: &str) -> String {
     out.join("\n")
 }
 
+/// What's new in short (0.16.0-beta.13): the section up to its first heading of its own ("**The window**" on a line alone),
+/// when there are points before it; else all of it.
+pub(super) fn whats_new_in_short(text: &str) -> String {
+    let heading = |l: &str| l.len() > 4 && l.starts_with("**") && l.ends_with("**");
+    let mut points = false;
+    let mut out: Vec<&str> = vec![];
+    for line in text.lines() {
+        if points && heading(line) {
+            return out.join("\n").trim_end().to_string();
+        }
+        points |= line.starts_with("- ");
+        out.push(line);
+    }
+    text.to_string()
+}
+
 /// What the demo may run of the command line: what only looks (0.16.0-beta.2).
 fn demo_may_run(args: &[String]) -> bool {
     args.iter().any(|a| a == "--dry-run")
@@ -216,10 +232,16 @@ impl qobject::Mixer {
         QUIT.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
-    pub fn whats_new(&self) -> QString {
+    /// What's new in this version: the few things you will notice, or `all` of them.
+    pub fn whats_new(&self, all: bool) -> QString {
         let path = std::path::PathBuf::from(&start().data_dir).join("CHANGELOG.md");
         let text = std::fs::read_to_string(path).unwrap_or_default();
-        QString::from(whats_new_text(&changelog_section(&text)).as_str())
+        let section = whats_new_text(&changelog_section(&text));
+        if all {
+            QString::from(section.as_str())
+        } else {
+            QString::from(whats_new_in_short(&section).as_str())
+        }
     }
 
     pub fn mark_glitch(&self) -> QString {
@@ -424,7 +446,19 @@ impl qobject::Mixer {
 
 #[cfg(test)]
 mod tests {
-    use super::whats_new_text;
+    use super::{whats_new_in_short, whats_new_text};
+
+    #[test]
+    fn whats_new_in_short_stops_at_the_first_heading_after_its_points() {
+        let text = "## 1.0\n**A summary\nof two lines.**\n\n- one\n  more of it\n- two\n\n**The window**\n- three";
+        assert_eq!(
+            whats_new_in_short(text),
+            "## 1.0\n**A summary\nof two lines.**\n\n- one\n  more of it\n- two"
+        );
+        // (no points before a heading: an older changelog, shown whole)
+        let old = "## 1.0\n**A summary.**\n\n**The window**\n- three\n\n**More**\n- four";
+        assert!(whats_new_in_short(old).contains("- three"));
+    }
 
     /// (0.16.0-beta.3) a "<name>" made every bullet after it empty, and the testing notes were shown to everybody
     #[test]

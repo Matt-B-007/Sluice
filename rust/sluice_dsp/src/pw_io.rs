@@ -3,8 +3,9 @@
 //! does what jack_io.rs did in 0.14: the ports (one stereo pair per channel and per output), the block callback, the
 //! measuring of how long each block takes and whose dropouts they are, and running the graph (graph.rs).
 //!
-//! The node's ports are added and removed while it runs; the process callback runs on PipeWire's real-time thread and never
-//! waits for a lock it does not get at once (a block it cannot take is silence, as in 0.14).
+//! The node's ports are added and removed while it runs. The process callback runs on PipeWire's real-time thread: while the
+//! ports change it gives a block of silence rather than wait. The graph's own lock it does wait for, since the engine holds
+//! it only to write numbers or swap a finished chain in, and a short wait is not heard where a silent block is.
 
 use pipewire as pw;
 use pw::spa::sys as spa_sys;
@@ -412,9 +413,11 @@ impl PwCore {
         if graph.is_none() {
             self.shared.native_on.store(false, Ordering::Release);
         }
-        if let Ok(mut n) = self.shared.native.lock() {
-            *n = graph;
-        }
+        // (the old one is let go of after the lock, not under it: 0.16.0-beta.14)
+        let _old = match self.shared.native.lock() {
+            Ok(mut n) => std::mem::replace(&mut *n, graph),
+            Err(_) => None,
+        };
     }
     pub fn use_native(&self, on: bool) {
         self.shared.native_on.store(on, Ordering::Release);

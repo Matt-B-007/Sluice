@@ -279,14 +279,6 @@ impl EchoState {
     }
 
     pub fn wake(&mut self) {
-        self.reset_buffers();
-    }
-
-    fn reset_buffers(&mut self) {
-        for r in self.ring.iter_mut() {
-            r.iter_mut().for_each(|x| *x = 0.0);
-        }
-        self.ps_ready = false;
-        self.prev.iter_mut().for_each(|x| *x = 1.0);
+        self.reset();
     }
 }

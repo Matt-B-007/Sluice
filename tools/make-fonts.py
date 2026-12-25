@@ -146,7 +146,7 @@ def words(folder: str) -> None:
     for file, family in WORDS.items():
         font = TTFont(os.path.join(folder, file + ".woff2"))
         # every number as wide as the others: the font's own "tnum" ones, put in place of the usual ones
-        tabular = {}
+        tabular: dict[str, str] = {}
         gsub = font["GSUB"].table
         for record in gsub.FeatureList.FeatureRecord:
             if record.FeatureTag != "tnum":

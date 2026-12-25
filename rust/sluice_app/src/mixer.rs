@@ -189,6 +189,10 @@ use crate::paths::data_dir;
 /// A path from a file dialog (file:///...) or typed.
 fn local_path(text: &str) -> PathBuf {
     let raw = text.strip_prefix("file://").unwrap_or(text);
+    let raw = match raw.strip_prefix("localhost/") {
+        Some(_) if raw.len() < text.len() => &raw["localhost".len()..],
+        _ => raw,
+    };
     // (a file dialog writes spaces and other characters as %20 and so on)
     let mut bytes = vec![];
     let mut it = raw.bytes();
@@ -511,7 +515,9 @@ fn write_whole(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     file.write_all(text.as_bytes())?;
     file.write_all(b"\n")?;
     file.sync_all()?;
-    std::fs::rename(&tmp, path)
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
 
 // (0.15.0-beta.22: mixer.rs was 2,200 lines; its parts by area are in files of their own)
@@ -578,7 +584,7 @@ pub mod qobject {
         fn start_note(self: &Mixer) -> QString;
         /// This version's part of the changelog Sluice carries (data/CHANGELOG.md), for What's new.
         #[qinvokable]
-        fn whats_new(self: &Mixer) -> QString;
+        fn whats_new(self: &Mixer, all: bool) -> QString;
         /// Measure my room ("room"), its echo ("echo") or Check my voice level ("voice") on a channel: starts listening to
         /// its microphone; returns "" or why it cannot.
         #[qinvokable]
@@ -1140,8 +1146,11 @@ impl qobject::Mixer {
             .unwrap_or("")
             .trim_start_matches(['v', 'V'])
             .to_string();
+        // (0.16.0-beta.14) one at a time: a double-click on Download started two, and each threw away what the other had
+        static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
         set_update(serde_json::json!({"state": "checking"}));
         std::thread::spawn(move || {
+            let _one = BUSY.lock().unwrap_or_else(|e| e.into_inner());
             let root = crate::update::install_root();
             let previous = root
                 .as_ref()

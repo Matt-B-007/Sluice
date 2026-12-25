@@ -68,17 +68,14 @@ A narrow window becomes rows, one for each channel:
 
 ![A narrow window: a row for each channel with its two sliders and its two mutes](docs/rows.png)
 
-## What's new in 0.16.0-beta.12
-A search for bugs through every part of Sluice. Nothing looks different; these are the ones you may have met:
-- **Sluice follows your headphones and microphone.** Choose another in the desktop's sound menu, unplug one or plug it back in,
-  and Sluice goes along. It looked only once, as it started, and could stay silent when a device came a moment after it.
-- **Play back 5 s is for you alone.** Your stream could hear it too.
-- **Damaged settings no longer stop Sluice**: it uses the last good ones and says so.
-- **The taskbar shows the new logo**, not one three logos old.
-- Going back a version, updating over slow internet, two Sluices starting at once, and some thirty smaller things.
+## What's new in 0.16.0-beta.14
+An automatic review's list of possible bugs, each one looked up in the code. Most were not there; these were:
+- **One bad sample from a device no longer silences a channel** until Sluice is closed.
+- **Your own styles are kept when their file is damaged**, and going back a version never deletes the only copy.
+- **A double-click on Download is one download**, and apps in a folder with a space in its name go to their channel.
 
-### In beta.11
-- A recording could be sent to a closed app's channel.
+### In beta.13
+- Every screen looked at again as someone using it: updates, no sound, no microphone, new apps, larger text, What's new.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 

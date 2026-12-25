@@ -29,6 +29,7 @@ Wave XLR Pro. A report (`sluice --report`) from each of these, with nothing seri
 - [x] The new look, on every screen, with a mute for You and one for Stream on every channel (0.16.0-beta.10)
 - [x] A search for bugs and gaps through every button, screen and setting, long runs, and things unplugged while in use
   (0.16.0-beta.12)
+- [x] Every screen looked at as someone using it, also when something is waiting, missing or wrong (0.16.0-beta.13)
 
 ### Installs like any other app
 - [x] The one-command install (`get.sh`) and the release zip (`install.sh`)

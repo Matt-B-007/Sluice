@@ -6,14 +6,7 @@ use super::*;
 
 // --------------------------------------------------------------------------------------- what Sluice changed, remembered
 pub fn state_file() -> PathBuf {
-    let base = std::env::var("XDG_STATE_HOME")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".local/state")
-        });
-    base.join("sluice").join("pipewire-defaults.json")
+    crate::paths::state_dir().join("pipewire-defaults.json")
 }
 
 pub(super) fn read_state() -> serde_json::Map<String, Value> {

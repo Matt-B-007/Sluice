@@ -398,10 +398,10 @@ pub fn apply_staged(root: &Path) -> Result<Option<String>, String> {
             std::fs::rename(tree.join(name), root.join(name))
         })();
         if let Err(e) = step {
-            restore(root, &previous, &moved, &added);
-            return Err(format!(
-                "The update could not be installed ({e}). Sluice is as it was."
-            ));
+            return Err(match restore(root, &previous, &moved, &added) {
+                Ok(()) => format!("The update could not be installed ({e}). Sluice is as it was."),
+                Err(why) => format!("The update could not be installed ({e}). {why}"),
+            });
         }
     }
     let _ = std::fs::remove_dir_all(root.join(WORK));
@@ -409,7 +409,10 @@ pub fn apply_staged(root: &Path) -> Result<Option<String>, String> {
     Ok(Some(version))
 }
 
-fn restore(root: &Path, previous: &Path, moved: &[String], added: &[String]) {
+/// The old files back in their places. What could not be put back is named, and its copy is left in `previous`
+/// (0.16.0-beta.14: nothing was said, and going back then deleted the only copy).
+fn restore(root: &Path, previous: &Path, moved: &[String], added: &[String]) -> Result<(), String> {
+    let mut stuck: Vec<String> = vec![];
     for name in added {
         let p = root.join(name);
         let _ = if p.is_dir() {
@@ -432,7 +435,19 @@ fn restore(root: &Path, previous: &Path, moved: &[String], added: &[String]) {
                 std::fs::remove_file(&p)
             };
         }
-        let _ = std::fs::rename(previous.join(name), &p);
+        if let Err(e) = std::fs::rename(previous.join(name), &p) {
+            crate::note!("sluice: could not put {name} back: {e}");
+            stuck.push(name.clone());
+        }
+    }
+    if stuck.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} could not be put back; the old copy is in {}. Installing Sluice again puts it right.",
+            stuck.join(", "),
+            previous.display()
+        ))
     }
 }
 
@@ -464,7 +479,7 @@ pub fn rollback(root: &Path) -> Result<String, String> {
             .filter_map(|v| v.as_str().map(str::to_string))
             .collect()
     };
-    restore(root, &previous, &list("moved"), &list("added"));
+    restore(root, &previous, &list("moved"), &list("added"))?;
     let _ = std::fs::remove_dir_all(&previous);
     let _ = std::fs::remove_dir_all(root.join(WORK));
     crate::note!("sluice: went back to {version}");
@@ -627,7 +642,8 @@ mod tests {
             &previous,
             &["a".into(), "b".into(), "sluice".into()],
             &["c".into()],
-        );
+        )
+        .unwrap();
         let read = |n: &str| std::fs::read_to_string(root.join(n)).unwrap_or_default();
         assert_eq!(
             (
@@ -636,6 +652,27 @@ mod tests {
                 read("sluice/x").as_str()
             ),
             ("old a", "old b", "old x")
+        );
+    }
+
+    /// (0.16.0-beta.14) going back deleted the old copy even when it had not been put back
+    #[test]
+    fn going_back_keeps_the_old_copy_of_what_could_not_be_put_back() {
+        let root = temp("stuck");
+        let previous = root.join(PREVIOUS);
+        std::fs::create_dir_all(previous.join("gone")).unwrap();
+        std::fs::write(previous.join("gone/file"), "old").unwrap();
+        // (its folder is not there any more, so it cannot be put back)
+        std::fs::write(
+            previous.join("manifest.json"),
+            json!({"version": "1.0.0", "moved": ["gone/file"], "added": []}).to_string(),
+        )
+        .unwrap();
+        let why = rollback(&root).unwrap_err();
+        assert!(why.contains("gone/file could not be put back"), "{why}");
+        assert_eq!(
+            std::fs::read_to_string(previous.join("gone/file")).unwrap(),
+            "old"
         );
     }
 

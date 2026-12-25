@@ -72,7 +72,7 @@ remembers are the same as in 0.14 (`sluice_stream_mic`, `sluice_solo_game_mic`),
 that is all most apps need. *Set up your apps* (Settings › Streaming and calls) starts with what needs a look, each with a button that fixes it or shows how, then has a
 card per app with numbered steps in that app's own words and a checklist that ticks itself. Two things Sluice sets up by itself (both can be switched off on that page):
 
-**A new app** that starts playing on Desktop gets a question at the bottom right: which channel, with Sluice's best
+**A new app** that starts playing on Desktop gets a question at the top of the mixer: which channel, with Sluice's best
 guess lit. Pick one and it moves there, from now on; *Leave it* (or ✕) leaves it on Desktop and it is not asked about again; *Ask later*,
 or no answer within 30 seconds, asks again in ten minutes (0.16.0-beta.2: it was marked as asked when the question showed,
 so one you were away for was never asked again). OBS, Sluice and the voice apps are not asked about; they are matched by
@@ -139,8 +139,8 @@ launcher left from an older version or a deleted folder: run `sluice --diagnose`
 ## Saving
 
 Your layout (channels, levels, effects, devices) saves itself a few seconds after every change, and again when you
-quit, so a crash or a power cut loses almost nothing. *Settings › Backup and reset* has **Export** and **Import** (a file to
-keep or to move to another computer), **Earlier settings** and **Start over**.
+quit, so a crash or a power cut loses almost nothing. *Settings › Backup and reset* has **Settings file**: *Save a copy*
+(to keep, or to move to another computer) and *Open* one you kept; and, **Earlier settings** and **Start over**.
 
 **Earlier versions.** Before a save replaces the settings file, Sluice keeps the old one in
 `~/.config/sluice/backups/`, at most one new version every 15 minutes and only if something actually changed. It keeps
@@ -231,12 +231,12 @@ channel, or a setting. Up and Down choose, Enter does it. A setting that is a sw
 
 | Section | What is in it |
 |---|---|
-| **Sound** | How the sound is (the delay, the quality, crackles) with **Check my setup**, your microphone and headphones, *Look again*, the **Delay**, *Lower music while I talk*, and *I heard a glitch* |
+| **Sound** | How the sound is (the delay, the quality, crackles) with **Check my setup**, your microphone and headphones, the **Delay** and *Lower music while I talk* |
 | **Streaming and calls** | OBS, whether it gets all your channels, whether voice chats use your Sluice mic, *Tell me if I talk while muted*, and **Set up your apps** |
 | **Startup and display** | Starting at log-in, what closing the window does, text size, reduce motion |
-| **Updates** | Check now, how updates come, Stable or Beta, and going back a version |
-| **Backup and reset** | Export, import, earlier settings, the folders, *Start over*, *Remove Sluice* |
-| **Help** | Report a problem, the Discord, the keyboard shortcuts, what's new, setting Sluice up again, about |
+| **Updates** | Check now (or *Download*, when there is one), when to look for updates, Stable or Beta, and going back a version |
+| **Backup and reset** | Saving a copy of your settings and opening one, earlier settings, the folders, *Start over*, *Remove Sluice* |
+| **Help** | Report a problem, *Heard a glitch?*, the Discord, the keyboard shortcuts, what's new, setting Sluice up again, about |
 
 **Lower music while I talk** (off unless you turn it on) turns the Music channel, and any channel with "music" in
 its name, down by 12 dB while your microphone hears you, and back up 0.8 seconds after the last word. It goes by your voice
@@ -326,7 +326,7 @@ bar) or **By themselves** (also downloads and checks it in the background; it is
 Sluice, never while you are in a call or a game).
 
 **After an update**, Sluice shows what is new in the version you now have, once (a brand-new install is not shown it, and
-a start minimized at login waits until you open the window). **Settings › Help › What's new** shows it again. The
+a start minimized at login waits until you open the window). **Settings › Help › What's new** shows it again, with *All changes* for the full list. The
 notes come from `CHANGELOG.md`, which is also what the GitHub release page shows.
 
 When you remove an app from a channel it plays on **Desktop** again, with every app on no other channel, so you will still
@@ -430,9 +430,9 @@ device now, map its controls to `sluice ctl` commands in a MIDI-to-command progr
 
 ## Effects
 
-**Who hears me**, in your microphone's panel (0.16.0-beta.10), has three mutes, each on its own:
+**Where my voice goes**, in your microphone's panel (0.16.0-beta.10; *Who hears me* until beta.12), has three mutes, each on its own:
 
-- **Me**: your own voice in your headphones, live. Muted unless you turn it on (a new install starts so), and it stays as you
+- **My headphones**: your own voice in your headphones, live. Muted unless you turn it on (a new install starts so), and it stays as you
   leave it. You hear yourself a little late, as the sound goes through Sluice first; the first time, Sluice says so.
 - **My stream**: what your viewers hear of you, in OBS too. Its level is the coral slider.
 - **Voice chat**: what Discord, Zoom and games hear (*Sluice: Mic*). Muted, your stream still hears you.
@@ -456,7 +456,7 @@ three points you drag. A coral dot marks every part that moved since the style a
 puts its parts back, and **Back to Natural** (or your own style's name) puts all of it back. The mouse wheel moves a slider
 once you have clicked it or reached it with Tab; otherwise it scrolls. The **ear** lets you hear one part alone; the line at
 the bottom says so while it is on, and a click there stops it. **Hold to compare** turns the whole chain off while you hold
-it. The limit (*Never louder than*) can be moved but not switched off. **My own styles** keeps everything under a name, in the
+it. The limit (*Never louder than*) can be moved but not switched off. **My own styles** (your voice only) keeps everything under a name, in the
 style list; a name already used asks before it replaces that one. Escape goes back to the mixer. Another channel's effects
 open from its ⋯ menu, in the same place. The parts, in the order they run:
 

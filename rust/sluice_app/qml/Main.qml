@@ -195,6 +195,11 @@ ApplicationWindow {
             info.long = micShort
             return info
         }
+        // (0.16.0-beta.13) Mic with nothing plugged in or chosen: it looked like any channel, "No apps yet"
+        if (id === "mic" && micChannel === null && !(c.apps || []).length) {
+            info.icon = "mic-off"; info.sub = "No microphone"; info.long = "No microphone chosen"; info.alert = true; info.empty = true
+            return info
+        }
         var apps = appsOf(c), inputs = (c.devices || []).map(function(d) { return d === "" ? "Default mic" : sourceName(d) })
         var names = inputs.concat(apps.map(function(a) { return a.name })), playing = apps.filter(function(a) { return a.playing }).length
         info.apps = id !== "desktop"
@@ -206,10 +211,18 @@ ApplicationWindow {
 
     // ------------------------------------------------------------------------------------------------- how the sound is
     readonly property var health: mixer.demo ? ({ state: "ok", title: "All good", delay: "11 ms", quality: "48 kHz", total: 0, bars: [], frames: 512 }) : (engineLive.health || ({ state: "ok", bars: [] }))
-    readonly property bool soundRuns: mixer.demo || !!engineLive.running
+    property bool demoStopped: false        // (the drawing test's: the sound system away)
+    readonly property bool soundRuns: (mixer.demo && !demoStopped) || !!engineLive.running
+    // (0.16.0-beta.13) said across the top once it has lasted a moment: it was one small line at the bottom, over a mixer that
+    // looked fine. (Not in the second or two in which Sluice starts and connects.)
+    readonly property bool soundAway: !soundRuns && engineLive.running === false
+    property bool stoppedShown: demoStopped
+    Timer { interval: 2500; running: win.soundAway; onTriggered: win.stoppedShown = true }
+    onSoundAwayChanged: if (!soundAway) stoppedShown = false
+    readonly property int bannerHeight: stoppedShown ? Math.max(44, Theme.px(40)) : 0
     readonly property string healthIcon: !soundRuns ? (engineLive.running === undefined ? "activity" : "circle-x") : !health.state || health.state === "ok" ? "circle-check" : "triangle-alert"
     readonly property color healthColor: !soundRuns ? (engineLive.running === undefined ? Theme.dim : Theme.stream) : health.state === "bad" ? Theme.stream : health.state === "crackle" ? Theme.yellow : Theme.green
-    readonly property string healthTitle: !soundRuns ? (engineLive.status || "Starting") : !health.state || health.state === "ok" ? "Everything's working" : health.state === "bad" ? "Many crackles" : "A few crackles"
+    readonly property string healthTitle: !soundRuns ? (engineLive.running === undefined ? "Starting" : "No sound") : !health.state || health.state === "ok" ? "Everything's working" : health.state === "bad" ? "Many crackles" : "A few crackles"
     readonly property string healthLine: {
         var h = health, parts = []
         if (!soundRuns) return "No sound goes through Sluice right now. It tries again by itself."
@@ -341,7 +354,7 @@ ApplicationWindow {
         }
         Item {
             id: area
-            y: top.height; width: parent.width - (sidePanel.docked ? sidePanel.width : 0)
+            y: top.height + win.bannerHeight; width: parent.width - (sidePanel.docked ? sidePanel.width : 0)
             height: parent.height - y - statusBar.height
             MixerPage {
                 id: mixerPage
@@ -371,7 +384,7 @@ ApplicationWindow {
         }
         SettingsPage {
             id: settingsPage
-            y: top.height; width: parent.width; height: parent.height - y - statusBar.height
+            y: top.height + win.bannerHeight; width: parent.width; height: parent.height - y - statusBar.height
             visible: win.tab === 1
             win: win
             onAction: function(what) { win.act(what) }
@@ -384,7 +397,7 @@ ApplicationWindow {
             over: !docked
             visible: docked || (win.panelOpen && win.tab === 0)
             width: Math.min(300 * Math.max(1, Theme.textScale * 0.95), win.width)
-            x: parent.width - width; y: top.height; height: parent.height - y - statusBar.height
+            x: parent.width - width; y: top.height + win.bannerHeight; height: parent.height - y - statusBar.height
             onClosed: win.panelOpen = false
             onMenuAsked: function(channel, from) {
                 cardMenu.asked = channel
@@ -507,6 +520,22 @@ ApplicationWindow {
         }
     }
 
+    Rectangle {   // no sound goes through (0.16.0-beta.13)
+        visible: win.stoppedShown
+        parent: shell; z: 40
+        y: top.height; width: parent.width; height: win.bannerHeight
+        color: "#3a1f1e"
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: stoppedWords.text
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.stream }
+        Icon { x: 18; anchors.verticalCenter: parent.verticalCenter; name: "circle-x"; size: 18; color: Theme.stream }
+        Words {
+            id: stoppedWords
+            x: 26 + Theme.px(20); anchors.verticalCenter: parent.verticalCenter; width: stoppedCheck.x - x - 12; elide: Text.ElideRight; weight: 1
+            text: win.width < 1000 ? "No sound: PipeWire stopped" : "No sound goes through Sluice: the sound system (PipeWire) stopped. Sluice connects again by itself."
+        }
+        HudButton { id: stoppedCheck; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; height: Theme.px(28); text: win.width < 480 ? "Check" : "Check my setup"; onClicked: win.act("check"); Accessible.name: "Check my setup" }
+    }
     Rectangle {   // a problem with the settings, said plainly
         visible: mixer.problem !== ""
         parent: shell; z: 60
@@ -736,12 +765,25 @@ ApplicationWindow {
             }
         } else if (inDb < -45) talkingSince = 0
     }
+    Rectangle {   // the whole of a name that is cut short (0.16.0-beta.13)
+        id: tipBox
+        parent: shell; z: 200
+        property bool ready: false
+        readonly property var over: Theme.tipOver
+        onOverChanged: { ready = false; if (over) tipWait.restart(); else tipWait.stop() }
+        Timer { id: tipWait; interval: 450; onTriggered: { if (!tipBox.over) return; var p = tipBox.over.mapToItem(shell, 0, 0); tipBox.x = Math.max(8, Math.min(shell.width - tipBox.width - 8, p.x + tipBox.over.width / 2 - tipBox.width / 2)); tipBox.y = p.y + tipBox.over.height + 6 + tipBox.height > shell.height ? p.y - tipBox.height - 6 : p.y + tipBox.over.height + 6; tipBox.ready = true } }
+        visible: ready && over !== null && over.visible
+        width: tipWords.width + 20; height: tipWords.height + 12
+        radius: 8; color: Theme.sheet; border.color: Theme.edge
+        Text { id: tipWords; x: 10; y: 6; width: Math.min(implicitWidth, shell.width - 40); text: Theme.tip; textFormat: Text.PlainText; wrapMode: Text.WrapAtWordBoundaryOrAnywhere; color: Theme.text; font.family: Theme.textFamily; font.pixelSize: Theme.px(12.5) }
+    }
     Notice {
         id: notice
         parent: shell
         z: 50
         win: win
-        x: parent.width - width - 14; y: parent.height - statusBar.height - height - 14
+        // (0.16.0-beta.13: at the top of the mixer. At the bottom right it covered the voice settings and Output's mutes)
+        x: (parent.width - (sidePanel.docked ? sidePanel.width : 0) - width) / 2; y: top.height + win.bannerHeight + 6
         onChose: function(channel) { if (channel !== "") win.edit("assign_app", [app, channel]); win.answered(app, channel); visible = false }
         onLater: { win.putOff(app); visible = false }
         onActed: {
@@ -766,7 +808,7 @@ ApplicationWindow {
         if (what === "apps") lazy(appSetupLoader).start()
         else if (what === "obs") lazy(appSetupLoader).start("obs")
         else if (what === "firstrun") firstRun.open()
-        else if (what === "whatsnew") { var w = lazy(whatsNewLoader); w.notes = mixer.whats_new(); w.open() }
+        else if (what === "whatsnew") { var w = lazy(whatsNewLoader); w.show(mixer) }
         else if (what === "shortcuts") win.showShortcuts()
         else if (what === "check") {
             textDialog.title = "Setup check"; textDialog.plain = false; textDialog.notes = win.setupText(mixer.cli(JSON.stringify(["--diagnose"]))); textDialog.open()
@@ -942,8 +984,7 @@ ApplicationWindow {
             if (note) { win.say(note); return }
             var seen = win.settings.notified_version || ""
             if (!mixer.demo && mixer.snapshot === "" && seen !== "" && seen !== mixer.version) {
-                var notes = mixer.whats_new()
-                if (notes) { var w = lazy(whatsNewLoader); w.notes = notes; w.open() }
+                lazy(whatsNewLoader).show(mixer)
             } else if (!mixer.demo && seen === "") {
                 mixer.edit("set_notified_version", JSON.stringify([mixer.version]))
             }
@@ -1014,8 +1055,39 @@ ApplicationWindow {
     Timer {
         id: layoutCheck; interval: 900; running: mixer.snapshot !== ""
         onTriggered: {
+            layoutProblems().forEach(function(p) { console.warn("Sluice layout Error: " + p) })
             if (firstRun.visible && !firstRun.fits) console.warn("Sluice layout Error: first run's steps do not fit (" + win.width + "×" + win.height + ")")
         }
+    }
+    // (0.16.0-beta.13) buttons over each other, or outside their setting's row: Updates drew Skip, Download and Check now in a
+    // pile when an update was waiting, and nothing looked. Two are only compared on the same sheet: a dialog may cover the
+    // mixer.
+    function layoutProblems() {
+        var found = [], all = []
+        function at(i) { var p = i.mapToItem(null, 0, 0), q = i.mapToItem(null, i.width, i.height); return { x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), r: Math.max(p.x, q.x), b: Math.max(p.y, q.y) } }
+        function named(b) { return "“" + (b.item.text || b.item.objectName || String(b.item).split("_")[0]) + "”" }
+        function walk(i, sheet, row) {
+            if (!i || !i.visible || i.opacity < 0.05) return
+            if (i.contentY !== undefined || i.z >= 30 || i.isSheet) sheet = i
+            if (i.isSetting && i.name !== undefined) row = i
+            // (what is pressed: it has clicked() or toggled(), and takes the keys; not the mouse areas inside)
+            var pressed = i.containsMouse === undefined && i.activeFocusOnTab && (typeof i.clicked === "function" || typeof i.toggled === "function")
+            if (pressed && i.width > 2 && i.height > 2) {
+                var b = { item: i, sheet: sheet, box: at(i) }
+                if (row) { var r = at(row); if (b.box.y < r.y - 1 || b.box.b > r.b + 1 || b.box.x < r.x - 1 || b.box.r > r.r + 1) found.push(named(b) + " is outside its row, “" + row.name + "”") }
+                all.push(b)
+                return
+            }
+            for (var k = 0; k < i.children.length; k++) walk(i.children[k], sheet, row)
+        }
+        walk(shell.parent, null, null)
+        for (var a = 0; a < all.length; a++)
+            for (var c = a + 1; c < all.length; c++) {
+                var p = all[a], q = all[c]
+                if (p.sheet !== q.sheet) continue
+                if (Math.min(p.box.r, q.box.r) - Math.max(p.box.x, q.box.x) > 1.5 && Math.min(p.box.b, q.box.b) - Math.max(p.box.y, q.box.y) > 1.5) found.push(named(p) + " and " + named(q) + " are over each other")
+            }
+        return found
     }
     function applySnapView() {
         if (win.snapView === "") return
@@ -1048,9 +1120,19 @@ ApplicationWindow {
             else if (v === "appsetup") lazy(appSetupLoader).start()
             else if (v === "measure" && mic) measure.begin("room", mic)
             else if (v === "shortcuts") win.showShortcuts()
-            else if (v === "whatsnew") { var wn = lazy(whatsNewLoader); wn.notes = mixer.whats_new(); wn.open() }
+            else if (v === "whatsnew") { var wn = lazy(whatsNewLoader); wn.show(mixer) }
             else if (v === "report") { var r = lazy(reportLoader); r.extra = win.reportExtra(); r.start() }
             else if (v === "muted") win.demoMuted = true
+            // (0.16.0-beta.13) what the demo never comes to by itself
+            else if (v.indexOf("update-") === 0) {
+                win.tab = 1; settingsPage.section = 3
+                var st = v.slice(7)
+                win.update = { state: st, version: "9.9.9", can_install: true, previous: "0.0.1", message: st === "error" ? "Could not reach GitHub: the connection timed out. Is the internet working? Try again in a moment." : "Sluice 9.9.9 is out." }
+            }
+            else if (v === "stopped") { win.demoStopped = true; win.engineLive = { running: false } }
+            else if (v === "nomic") { win.edit("set_devices", ["mic", []]); win.selected = "mic"; if (win.layout !== "full") win.panelOpen = true }
+            else if (v === "longnames") { win.edit("rename_channel", ["game", "A channel with a rather long name"]); win.selected = "game" }
+            else if (v.indexOf("obs-") === 0) { win.obs = { status: v.slice(4) }; var oa = lazy(onAirLoader); oa.demoObs = v.slice(4); oa.open() }
             else if (v === "setup") { textDialog.title = "Setup check"; textDialog.plain = false; textDialog.notes = win.setupText("OK   PipeWire: running\nFAIL WirePlumber: not running or not installed (it connects apps to devices). To install: sudo pacman -S --needed wireplumber; then: systemctl --user enable --now wireplumber\n--   Sound card inputs: none"); textDialog.open() }
         }
     }

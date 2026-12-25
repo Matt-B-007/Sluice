@@ -241,3 +241,56 @@ fn the_de_esser_turns_down_an_s_and_leaves_a_vowel() {
     );
     assert!((vb - level_db(&vowel)).abs() < 0.5);
 }
+
+/// (0.16.0-beta.14) one NaN from a device stayed in the filter's memory, and the channel was silent until Sluice was closed; an
+/// infinity did the same to a mix's limiter
+#[test]
+fn a_bad_sample_does_not_silence_a_channel() {
+    use sluice_dsp::graph::{GraphCore, Proc};
+    struct Filter(Biquad);
+    impl Proc for Filter {
+        fn run(&mut self, buf: &mut Stereo, sr: u32) {
+            self.0.process(buf, sr)
+        }
+    }
+    static GOOD: [f32; 512] = {
+        let mut s = [0.3f32; 512];
+        let mut i = 0;
+        while i < 512 {
+            s[i] = -0.3;
+            i += 2;
+        }
+        s
+    };
+    for bad in [f32::NAN, f32::INFINITY, f32::MAX] {
+        let mut broken = GOOD;
+        broken[5] = bad;
+        let broken: &'static [f32; 512] = Box::leak(Box::new(broken));
+        let mut g = GraphCore::new(48000, &["you".to_string()]);
+        g.set_channels(&["mic".to_string()]);
+        let c = g.channel_mut("mic").unwrap();
+        c.gains.insert("you".into(), 1.0);
+        c.chain.push(Box::new(Filter(Biquad::new(
+            Shape::HighPass,
+            80.0,
+            0.0,
+            0.7,
+        ))));
+        g.prime();
+        let peak = |g: &GraphCore| g.mixes[0].out[0].iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        g.process(512, |_| Some((&GOOD, &GOOD)));
+        let before = peak(&g);
+        assert!(before > 0.25, "{before}");
+        g.process(512, |_| Some((&broken[..], &broken[..])));
+        assert!(g.mixes[0].out.iter().flatten().all(|x| x.is_finite()));
+        // (the limiter lets go within a second or so)
+        for _ in 0..200 {
+            g.process(512, |_| Some((&GOOD, &GOOD)));
+        }
+        assert!(
+            (peak(&g) - before).abs() < 0.02,
+            "{bad}: {} not {before}",
+            peak(&g)
+        );
+    }
+}

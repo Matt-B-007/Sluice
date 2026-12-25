@@ -167,7 +167,6 @@ Item {
                         title: "Devices"
                         SettingRow { first: true; name: "Microphone"; words: "input mic device"; DevicePick { width: Math.min(280, root.rowWidth); win: root.win; kind: "input" } }
                         SettingRow { name: "Headphones"; words: "output speakers device"; DevicePick { width: Math.min(280, root.rowWidth); win: root.win; kind: "output" } }
-                        SettingRow { name: "Plugged something in?"; note: "Sluice looks by itself too"; words: "refresh devices apps look again"; HudButton { height: Theme.px(28); text: "Look again"; onClicked: root.mixer.refresh_audio() } }
                     }
                     SettingsGroup {
                         title: "Playback"
@@ -181,10 +180,6 @@ Item {
                             }
                         }
                         SettingRow { name: "Lower music while I talk"; note: "For you and your viewers"; words: "duck ducking"; toggle: duck; SluiceSwitch { id: duck; checked: !!root.settings.duck_music; onToggled: root.set("duck_music", checked); Accessible.name: "Lower music while I talk" } }
-                    }
-                    SettingsGroup {
-                        title: "Trouble"
-                        SettingRow { first: true; name: "Heard a glitch?"; note: "Marks the moment, so a report can show what happened"; words: "crackle pop"; HudButton { height: Theme.px(28); text: "I heard a glitch"; onClicked: root.action("glitch") } }
                     }
                 }
                 // ---------------------------------------------------------------------- Streaming and calls
@@ -231,18 +226,17 @@ Item {
                     SettingsGroup {
                         SettingRow {
                             first: true; name: "Sluice " + root.mixer.version; words: "version check update"
-                            note: root.update.state === "checking" ? "Looking…" : root.update.state === "downloading" ? "Downloading " + (root.update.version || "") + "…" : root.update.message || "Not looked for a newer one yet"
-                            Flow {
-                                width: Math.min(implicitWidth, root.rowWidth); spacing: 8
-                                HudButton { height: Theme.px(28); visible: root.update.state === "available" && root.update.version !== (root.settings.skipped_version || ""); text: "Skip"; onClicked: root.set("skipped_version", root.update.version || ""); Accessible.name: "Skip version " + (root.update.version || "") }
+                            note: root.update.state === "checking" ? "Looking…" : root.update.state === "downloading" ? "Downloading " + (root.update.version || "") + "…" : root.update.state === "ready" ? (root.update.version || "The update") + " is ready. Your sound stops for a few seconds while Sluice restarts." : root.update.message || "Not looked for a newer one yet"
+                            Row {
+                                spacing: 8
+                                HudButton { flat: true; height: Theme.px(28); visible: root.update.state === "available" && root.update.version !== (root.settings.skipped_version || ""); text: "Skip"; onClicked: root.set("skipped_version", root.update.version || ""); Accessible.name: "Skip version " + (root.update.version || "") }
                                 HudButton { height: Theme.px(28); visible: root.update.state === "available" && !!root.update.can_install; checked: true; text: "Download"; onClicked: root.mixer.check_for_update(true) }
                                 HudButton { height: Theme.px(28); visible: root.update.state === "ready"; checked: true; text: "Restart now"; onClicked: root.mixer.restart() }
-                                HudButton { height: Theme.px(28); visible: root.update.state !== "ready"; enabled: root.update.state !== "checking" && root.update.state !== "downloading"; text: "Check now"; onClicked: root.mixer.check_for_update(false) }
+                                HudButton { height: Theme.px(28); visible: ["ready", "available", "downloading"].indexOf(root.update.state || "") < 0; enabled: root.update.state !== "checking"; text: root.update.state === "error" ? "Try again" : "Check now"; onClicked: root.mixer.check_for_update(false) }
                             }
                         }
-                        Words { visible: root.update.state === "ready"; bottomPadding: 12; text: "Your sound stops for a few seconds while it restarts."; size: 12; color: Theme.dim }
                         SettingRow {
-                            name: "Updates"; words: "automatic daily check version"
+                            name: "Look for updates"; words: "automatic daily check version"
                             SegButtons {
                                 maxWidth: root.rowWidth
                                 options: [[0, "When I check", "I check"], [1, "Tell me", "Tell me"], [2, "By themselves", "Auto"]]
@@ -263,7 +257,7 @@ Item {
                 Column {
                     width: parent.width; visible: root.section === 4
                     SettingsGroup {
-                        SettingRow { first: true; name: "Save my settings to a file"; note: "Or use one you saved before"; words: "export import backup"; Row { spacing: 8; HudButton { height: Theme.px(28); text: "Import"; onClicked: importDialog.open() } HudButton { height: Theme.px(28); text: "Export"; onClicked: { exportDialog.currentFile = "file://" + root.home + "/sluice-settings-" + Qt.formatDate(new Date(), "yyyy-MM-dd") + ".json"; exportDialog.open() } } } }
+                        SettingRow { first: true; name: "Settings file"; note: "Keep a copy, or use one you kept"; words: "export import backup"; Row { spacing: 8; HudButton { height: Theme.px(28); text: "Save a copy"; onClicked: { exportDialog.currentFile = "file://" + root.home + "/sluice-settings-" + Qt.formatDate(new Date(), "yyyy-MM-dd") + ".json"; exportDialog.open() } } HudButton { height: Theme.px(28); text: "Open"; onClicked: importDialog.open() } } }
                         SettingRow {
                             name: "Earlier settings"; note: "The last few, and one before each update"; words: "restore backup undo go back"
                             Row {
@@ -305,6 +299,7 @@ Item {
                     width: parent.width; visible: root.section === 5
                     SettingsGroup {
                         SettingRow { first: true; name: "Report a problem"; note: "Makes one file you can read before you send it"; words: "bug"; HudButton { height: Theme.px(28); checked: true; text: "Make a report"; onClicked: root.action("report") } }
+                        SettingRow { name: "Heard a glitch?"; note: "Marks the moment, so your report shows what happened"; words: "crackle pop"; HudButton { height: Theme.px(28); text: "Mark it"; onClicked: root.action("glitch") } }
                         SettingRow { name: "Ask, suggest, share"; note: "The Discord server"; words: "community"; HudButton { height: Theme.px(28); text: "Open Discord"; onClicked: root.action("discord") } }
                     }
                     SettingsGroup {

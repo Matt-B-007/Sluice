@@ -7,6 +7,7 @@ import Sluice
 
 Rectangle {
     id: root
+    readonly property bool isSheet: over     // (over the mixer: Main's layoutProblems())
     property var win: null
     property bool over: false
     property string cid: win ? win.selected : ""
@@ -40,10 +41,15 @@ Rectangle {
         Loader {
             id: body
             x: 12; width: root.width - 40
-            sourceComponent: root.isMic ? micPart : root.isOutput ? outPart : root.cid !== "" ? channelPart : null
+            sourceComponent: root.info.empty ? noMicPart : root.isMic ? micPart : root.isOutput ? outPart : root.cid !== "" ? channelPart : null
         }
     }
     onCidChanged: scroller.contentY = 0
+    Component { id: noMicPart; Column {      // (0.16.0-beta.13)
+        width: body.width; spacing: 12; topPadding: 18
+        Words { width: parent.width; wrapMode: Text.WordWrap; text: "Nobody hears you yet: this channel has no microphone."; color: Theme.dim }
+        HudButton { width: parent.width; height: Theme.px(36); icon: "mic"; checked: true; text: "Choose a microphone"; onClicked: root.win.dialogs.openInputs(root.win.channelById(root.cid)) }
+    } }
     Component { id: micPart; MicPanel { win: root.win; width: body.width } }
     Component { id: outPart; OutputPanel { win: root.win; width: body.width } }
     Component { id: channelPart; ChannelPanel { win: root.win; cid: root.cid; width: body.width } }

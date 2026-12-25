@@ -15,6 +15,19 @@ pub const LIMITER_RELEASE_MS: f64 = 100.0;
 pub const SILENCE_TAIL_SECONDS: f64 = 6.0;
 pub const RECENT_DECAY: f64 = 0.9985;
 
+/// The loudest a sample may be as it comes in (+60 dB): more is not sound but a broken device or program.
+const LOUDEST: f32 = 1000.0;
+
+/// A sample as it comes in (0.16.0-beta.14): NaN or infinity is silence. One of them went through the effects, which remember
+/// what they heard, so a single bad sample from a device silenced its channel until Sluice was closed.
+fn sound(x: f32) -> f32 {
+    if x.is_finite() {
+        x.clamp(-LOUDEST, LOUDEST)
+    } else {
+        0.0
+    }
+}
+
 /// One step of a chain: an effect core shared with the window.
 pub trait Proc: Send {
     fn run(&mut self, buf: &mut Stereo, sample_rate: u32);
@@ -119,6 +132,18 @@ impl GraphCore {
         }
     }
 
+    /// Each channel's place for every mix's gain, made here so that the audio thread never makes one (0.16.0-beta.14).
+    pub fn prime(&mut self) {
+        for c in self.channels.iter_mut() {
+            for m in &self.mixes {
+                if !c.applied.contains_key(&m.id) {
+                    let g = c.gains.get(&m.id).copied().unwrap_or(0.0);
+                    c.applied.insert(m.id.clone(), g);
+                }
+            }
+        }
+    }
+
     /// One block. `input(id)` gives a channel's two input slices (None: no input). Afterwards each mix's `out` and each
     /// channel's `solo_out` (when `solo_gain` is set) hold the block.
     pub fn process<'a, F>(&mut self, frames: usize, input: F)
@@ -143,12 +168,11 @@ impl GraphCore {
                 Some((l, r)) => {
                     for i in 0..frames {
                         let (a, b) = (
-                            l.get(i).copied().unwrap_or(0.0),
-                            r.get(i).copied().unwrap_or(0.0),
+                            sound(l.get(i).copied().unwrap_or(0.0)),
+                            sound(r.get(i).copied().unwrap_or(0.0)),
                         );
                         channel.buf[0][i] = a;
                         channel.buf[1][i] = b;
-                        // (NaN counts as sound: it is not zero)
                         any |= a != 0.0 || b != 0.0;
                     }
                 }
@@ -252,7 +276,9 @@ impl GraphCore {
             let (applied, gain) = (mix.applied, mix.gain);
             for c in 0..2 {
                 for i in 0..frames {
-                    mix.out[c][i] *= mix::ramp_value(applied, gain, i, frames);
+                    let x = mix.out[c][i] * mix::ramp_value(applied, gain, i, frames);
+                    // (0.16.0-beta.14: nothing but sound reaches the limiter, which never let go after an infinity, or PipeWire)
+                    mix.out[c][i] = if x.is_finite() { x } else { 0.0 };
                 }
             }
             if mix.limiter_on {

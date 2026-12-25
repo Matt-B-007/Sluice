@@ -69,11 +69,11 @@ FocusScope {
     Item {
         id: numbers
         anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.min(Math.max(80, Theme.px(82)), root.width - 4); height: 18
+        width: Math.min(Math.max(80, Theme.px(82)), root.width - 12); height: 18
         y: mutes.y - height - 11
         LevelNumber { id: youNumber; width: 34; height: parent.height; win: root.win; channel: root.channel; which: "monitor"; muted: root.info.youMuted; caption: root.info.label }
         LevelNumber { id: streamNumber; x: parent.width - 34; width: 34; height: parent.height; win: root.win; channel: root.channel; which: "stream"; muted: root.info.streamMuted; caption: root.info.label }
-        Icon { visible: root.info.linked; anchors.centerIn: parent; name: "link"; size: 11; color: Theme.dim }
+        Icon { visible: root.info.linked && numbers.width >= Theme.px(80); anchors.centerIn: parent; name: "link"; size: 11; color: Theme.dim }
     }
     MutePair {
         id: mutes

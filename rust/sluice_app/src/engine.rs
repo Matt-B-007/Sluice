@@ -145,9 +145,13 @@ impl EngineHandle {
         let (tx, rx) = mpsc::channel();
         let live: Arc<Mutex<Live>> = Arc::default();
         let live_t = live.clone();
-        let _ = std::thread::Builder::new()
+        if let Err(e) = std::thread::Builder::new()
             .name("sluice-engine".into())
-            .spawn(move || run(settings, rx, live_t));
+            .spawn(move || run(settings, rx, live_t))
+        {
+            // (0.16.0-beta.14: said; the window looked as if all was well, with no sound)
+            error(&live, format!("Sluice could not start its audio: {e}"));
+        }
         EngineHandle { tx, live }
     }
     pub fn settings(&self, settings: Settings) {
@@ -563,9 +567,9 @@ impl Engine {
                 self.effects.forget_channel(&gone);
             }
             g.set_channels(&ids);
-            for (id, chain) in chains {
-                if let Some(ch) = g.channel_mut(&id) {
-                    ch.chain = chain;
+            for (id, chain) in chains.iter_mut() {
+                if let Some(ch) = g.channel_mut(id) {
+                    std::mem::swap(&mut ch.chain, chain); // (the old one is let go of below, after the lock)
                 }
             }
             for id in settings.output_ids() {
@@ -574,6 +578,7 @@ impl Engine {
                 }
             }
         }
+        drop(chains);
         if let Err(e) = self.node.sync_ports(&ids, &settings.output_ids()) {
             error(&self.live, format!("Could not set up Sluice's ports: {e}"));
         }
@@ -584,6 +589,7 @@ impl Engine {
     fn push_gains(&mut self, settings: &Settings) {
         let mut g = self.graph.lock().unwrap_or_else(|e| e.into_inner());
         set_gains(&mut g, settings, self.ducked);
+        g.prime();
     }
 
     // ------------------------------------------------------------- defaults
@@ -882,12 +888,13 @@ impl Engine {
                 crate::note!("sluice: WirePlumber restarted; taking the default devices again");
                 self.take_over(settings);
             }
-            if self.follow_defaults(settings) {
+            let followed = self.follow_defaults(settings);
+            if followed {
                 self.relink(settings);
                 self.route_apps(settings);
             }
             self.heal_silent_inputs(settings);
-            if restarted {
+            if restarted && !followed {
                 self.relink(settings);
                 self.route_apps(settings);
             }
@@ -953,6 +960,9 @@ impl Engine {
             let err = self.node.error();
             if !err.is_empty() && !l.errors.contains(&err) {
                 l.errors.push(err);
+                if l.errors.len() > 20 {
+                    l.errors.remove(0); // (as error() keeps them)
+                }
             }
         }
     }

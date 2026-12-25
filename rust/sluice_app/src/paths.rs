@@ -5,9 +5,10 @@
 
 use std::path::PathBuf;
 
-/// Your home folder ($HOME).
+/// Your home folder: $HOME, or what the system has for you where that is not set (0.16.0-beta.14; it was the folder Sluice was
+/// started in).
 pub fn home() -> PathBuf {
-    PathBuf::from(std::env::var("HOME").unwrap_or_default())
+    std::env::home_dir().unwrap_or_default()
 }
 
 /// An XDG folder: the variable when it is set and not empty, otherwise the usual place in your home folder.

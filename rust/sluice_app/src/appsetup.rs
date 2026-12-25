@@ -258,7 +258,7 @@ fn voice_card(seen: &Seen, apps: &VoiceApps, problems: &mut Vec<Value>) -> Value
     if mine.is_empty() {
         checks.push(check(
             None,
-            "Sound goes to a channel (checked when it plays)",
+            "Its sound goes to a channel. Sluice looks when it plays",
             None,
         ));
     }

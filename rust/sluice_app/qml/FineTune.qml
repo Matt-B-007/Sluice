@@ -43,7 +43,7 @@ FocusScope {
         else mixer.set_effect_bypass(channel.id, e.id, !wanted)
     }
     function setValue(type, key, v) { if (!channel) return; var id = ensure(type); if (id) edit("set_effect_param", [channel.id, id, key, v]) }
-    function changed(types) { var c = voice.changed || []; return types.some(function(t) { return c.indexOf(t) >= 0 }) }
+    function changed(types) { if (!forMic) return false; var c = voice.changed || []; return types.some(function(t) { return c.indexOf(t) >= 0 }) }
     function signed(v) { return (v > 0 ? "+" : "") + v.toFixed(1).replace("-", "−") + " dB" }
 
     // a group: its name, Reset when something in it moved, its parts
@@ -83,7 +83,8 @@ FocusScope {
         readonly property var fx: root.effect(type)
         readonly property bool isOn: root.on(type)
         readonly property bool soloed: root.solo !== "" && fx !== null && root.solo === fx.id
-        width: parent ? parent.width : 0; height: Theme.px(44)
+        width: parent ? parent.width : 0; height: Theme.px(lined ? 62 : 44)
+        readonly property bool lined: width < Theme.px(340)      // (no room beside each other: the slider goes under the name)
         Rectangle { width: parent.width; height: 1; color: Theme.line }
         SluiceSwitch {
             visible: part.hasSwitch && !part.locked
@@ -92,17 +93,17 @@ FocusScope {
             onToggled: root.setOn(part.type, checked)
             Accessible.name: part.label
         }
-        Words { visible: part.locked; width: 40; anchors.verticalCenter: parent.verticalCenter; text: "Always\non"; size: 10.5; lineHeight: 0.95; color: Theme.dim }
+        Words { visible: part.locked; x: part.lined ? name.x + name.implicitWidth + 8 : 48; y: part.lined ? name.y + 2 : name.y + name.height - 1; text: "always on"; size: 10.5; color: Theme.dim }
         Words {
             id: name
-            x: 48; anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(Theme.px(124), part.width * 0.3); elide: Text.ElideRight
+            x: 48; y: part.lined ? 9 : (part.height - height) / 2 - (part.locked ? 6 : 0)
+            width: part.lined ? part.width - 90 : Theme.px(124); elide: Text.ElideRight
             text: part.label
             color: part.isOn || part.locked ? Theme.text : Theme.faint
         }
         Rectangle { visible: root.changed([part.type]) && part.hasSwitch; x: 40; anchors.verticalCenter: parent.verticalCenter; width: 5; height: 5; radius: 3; color: Theme.stream }
         ValueSlider {
-            x: name.x + name.width + 10; width: part.width - x - 34; anchors.verticalCenter: parent.verticalCenter
+            x: part.lined ? 48 : name.x + name.width + 10; width: part.width - x - 34; y: part.lined ? name.y + name.height + 2 : (part.height - height) / 2
             readonly property var spec: root.specs[part.type + "." + part.key] || [0, 1, 0]
             from: spec[0]; to: spec[1]; stepSize: part.step; decimals: part.decimals; unit: part.unit; centred: part.centred; words: part.words
             value: root.value(part.type, part.key)
@@ -136,7 +137,7 @@ FocusScope {
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 8
             HudButton {
                 // (0.16.0-beta.2) everything back where the voice started, your own styles included
-                visible: !!root.voice.base_style && (root.voice.changed || []).length > 0 && root.width > 560
+                visible: root.forMic && !!root.voice.base_style && (root.voice.changed || []).length > 0 && root.width > 560
                 text: "Back to " + (root.voice.base_style || "the style")
                 onClicked: root.edit("restore_base", [root.channel.id])
             }
@@ -268,6 +269,7 @@ FocusScope {
             }
             Group {
                 title: "My own styles"
+                visible: root.forMic
                 Repeater {
                     model: root.mine
                     Item {

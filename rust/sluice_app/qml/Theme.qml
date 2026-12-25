@@ -22,6 +22,11 @@ QtObject {
     function opened(item) { openStack = openStack.filter(function(x) { return x !== item }).concat([item]); openDialogs = openStack.length }
     function closed(item) { openStack = openStack.filter(function(x) { return x !== item }); openDialogs = openStack.length }
     function focusBack(fallback) { if (openStack.length) openStack[openStack.length - 1].forceActiveFocus(); else if (fallback) fallback.forceActiveFocus() }
+    // (0.16.0-beta.13) the whole of a name that is cut short, while the mouse rests on it
+    property Item tipOver: null
+    property string tip: ""
+    function askTip(item, words) { tipOver = item; tip = words }
+    function dropTip(item) { if (tipOver === item) { tipOver = null; tip = "" } }
     // how often the moving parts redraw: 30 times a second, 15 with Reduce motion
     readonly property int frameMs: reduce ? 66 : 33
 

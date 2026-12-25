@@ -233,9 +233,30 @@ pub fn save_mine(
 ) -> Result<(), String> {
     let text =
         serde_json::to_string_pretty(&Value::Object(presets.clone())).map_err(|e| e.to_string())?;
+    // (0.16.0-beta.14) a file that is there but cannot be read as styles is kept: the next style saved wrote over it, and all of
+    // yours were gone
+    if std::fs::read_to_string(path)
+        .is_ok_and(|t| !serde_json::from_str::<Value>(&t).is_ok_and(|v| v.is_object()))
+    {
+        let aside = path.with_file_name("presets.unreadable.json");
+        std::fs::rename(path, &aside).map_err(|e| e.to_string())?;
+        crate::note!(
+            "sluice: your styles could not be read; they are kept as {}",
+            aside.display()
+        );
+    }
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+    let write = || -> std::io::Result<()> {
+        use std::io::Write;
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(&tmp, path)
+    };
+    write().map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })
 }
 
 // --------------------------------------------------------------------------- the three voice dials (0.16.0-beta.1)
@@ -1074,5 +1095,27 @@ mod tests {
         assert!(set_base(&mut data, "mic", before));
         assert_eq!(voice_summary(&data, "mic", &none())["changed"], json!([]));
         assert_eq!(voice_summary(&data, "mic", &none())["style"], "Natural");
+    }
+
+    /// (0.16.0-beta.14) a damaged file of your styles was written over by the next one saved
+    #[test]
+    fn styles_that_cannot_be_read_are_kept_when_one_is_saved() {
+        let dir = std::env::temp_dir().join(format!("sluice-styles-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("presets.json");
+        std::fs::write(&path, "{\"Evening\": [{").unwrap();
+        let mut mine = load_mine(&path);
+        assert!(mine.is_empty());
+        mine.insert("New".into(), json!([]));
+        save_mine(&path, &mine).unwrap();
+        assert!(load_mine(&path).contains_key("New"));
+        let kept = std::fs::read_to_string(dir.join("presets.unreadable.json")).unwrap();
+        assert!(kept.contains("Evening"));
+        // (a good file is only written over)
+        std::fs::remove_file(dir.join("presets.unreadable.json")).unwrap();
+        save_mine(&path, &mine).unwrap();
+        assert!(!dir.join("presets.unreadable.json").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

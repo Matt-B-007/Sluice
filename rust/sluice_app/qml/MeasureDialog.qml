@@ -117,6 +117,15 @@ SluiceDialog {
     }
     buttons: [
         HudButton {
+            text: root.step === "listening" ? "Stop" : root.step === "result" ? "Not now" : root.step === "intro" ? "Cancel" : "Close"
+            onClicked: { root.queue = []; root.steps = 0; root.close() }
+        },
+        HudButton {
+            visible: root.queue.length > 0 && root.step !== "listening"
+            text: "Skip this step"
+            onClicked: root.next()
+        },
+        HudButton {
             visible: root.step === "intro" || root.step === "message" || (root.step === "result" && !!root.found.quiet_fallback)
             text: root.step === "intro" ? "Start listening" : "Try again"
             checked: root.step === "intro"
@@ -127,15 +136,6 @@ SluiceDialog {
             text: root.step === "result" ? root.useLabel(root.found) : ""
             checked: true
             onClicked: { var said = root.mixer.measure_use(); if (said) root.used(said); root.next() }
-        },
-        HudButton {
-            visible: root.queue.length > 0 && root.step !== "listening"
-            text: "Skip this step"
-            onClicked: root.next()
-        },
-        HudButton {
-            text: root.step === "listening" ? "Stop" : root.step === "result" ? "Not now" : root.step === "intro" ? "Cancel" : "Close"
-            onClicked: { root.queue = []; root.steps = 0; root.close() }
         }
     ]
     signal used(string message)

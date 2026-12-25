@@ -32,7 +32,7 @@ pub struct Entry {
 
 /// The folders desktop entries are in: yours, Flatpak's, and the system's (XDG_DATA_DIRS).
 pub fn desktop_dirs() -> Vec<PathBuf> {
-    let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    let home = crate::paths::home();
     let data_home = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".local/share"));
@@ -56,7 +56,7 @@ pub fn desktop_dirs() -> Vec<PathBuf> {
 
 /// Where Steam keeps itself: native, the older link, and Flatpak's.
 pub fn steam_roots() -> Vec<PathBuf> {
-    let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    let home = crate::paths::home();
     vec![
         home.join(".local/share/Steam"),
         home.join(".steam/steam"),
@@ -66,7 +66,7 @@ pub fn steam_roots() -> Vec<PathBuf> {
 
 /// This computer's programs and games.
 pub fn here() -> Vec<Entry> {
-    let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    let home = crate::paths::home();
     scan(&desktop_dirs(), &steam_roots(), &home)
 }
 
@@ -124,6 +124,35 @@ fn entry_values(text: &str) -> std::collections::HashMap<String, String> {
     values
 }
 
+/// A command's words, a quoted one whole (0.16.0-beta.14: it was cut at its spaces, so an app in a folder with a space in its
+/// name, "/opt/My App/app", was taken for a program called "my").
+fn words_of(command: &str) -> Vec<String> {
+    let mut out = vec![];
+    let (mut word, mut any, mut quote) = (String::new(), false, None);
+    let mut chars = command.chars().peekable();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some('"') if c == '\\' && chars.peek().is_some_and(|n| "\"\\$`".contains(*n)) => {
+                word.extend(chars.next());
+            }
+            Some(_) => word.push(c),
+            None if c == '"' || c == '\'' => (quote, any) = (Some(c), true),
+            None if c.is_whitespace() => {
+                if any || !word.is_empty() {
+                    out.push(std::mem::take(&mut word));
+                }
+                any = false;
+            }
+            None => word.push(c),
+        }
+    }
+    if any || !word.is_empty() {
+        out.push(word);
+    }
+    out
+}
+
 /// (binary, extra names) from an Exec line: `env VAR=x prog`, `flatpak run org.app.Id`, `/usr/bin/prog %U`.
 pub fn binary_from_exec(command: &str) -> (String, BTreeSet<String>) {
     let mut extra = BTreeSet::new();
@@ -143,10 +172,7 @@ pub fn binary_from_exec(command: &str) -> (String, BTreeSet<String>) {
         }
         out
     };
-    let mut tokens: Vec<String> = cleaned
-        .split_whitespace()
-        .map(|t| t.trim_matches(|c| c == '"' || c == '\'').to_string())
-        .collect();
+    let mut tokens = words_of(&cleaned);
     while tokens.first().is_some_and(|t| {
         t == "env" || (t.contains('=') && !t.starts_with('-') && !t.starts_with('/'))
     }) {
@@ -827,5 +853,15 @@ mod tests {
         // (this process was not started by Steam)
         assert_eq!(steam_id_of_process(std::process::id()), None);
         assert_eq!(steam_id_of_process(u32::MAX), None);
+    }
+
+    /// (0.16.0-beta.14) a program in a folder with a space in its name was known by the wrong name
+    #[test]
+    fn a_quoted_program_is_one_word() {
+        let binary = |c: &str| binary_from_exec(c).0;
+        assert_eq!(binary("\"/opt/My App/app\" %U"), "app");
+        assert_eq!(binary("env NAME=\"a b\" '/opt/x y/Tool' --flag"), "tool");
+        assert_eq!(binary("wine \"C:\\\\Program Files\\\\game.exe\""), "wine");
+        assert_eq!(binary("/usr/bin/firefox %u"), "firefox");
     }
 }

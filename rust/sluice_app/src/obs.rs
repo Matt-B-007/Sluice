@@ -251,7 +251,7 @@ fn set(state: &Arc<Mutex<State>>, f: impl FnOnce(&mut State)) {
 }
 
 fn run(state: Arc<Mutex<State>>, rx: Receiver<Ask>) {
-    let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    let home = crate::paths::home();
     loop {
         let settings = read_settings(&home);
         let outcome = if !settings.found {

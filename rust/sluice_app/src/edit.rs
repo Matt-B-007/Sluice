@@ -476,6 +476,9 @@ pub fn set_mix_device(data: &mut Value, mix_id: &str, device: &str) -> bool {
 }
 
 pub fn set_master(data: &mut Value, mix_id: &str, db: f64) -> bool {
+    if !db.is_finite() {
+        return false; // (as set_level: 0.16.0-beta.14)
+    }
     let Some(mixes) = data.get_mut("mixes").and_then(Value::as_array_mut) else {
         return false;
     };
@@ -500,6 +503,9 @@ pub fn set_level(data: &mut Value, channel_id: &str, mix_id: &str, db: f64) -> b
         return false;
     };
     let mixes = mix_ids(data);
+    if !mixes.iter().any(|m| m == mix_id) {
+        return false; // (no such mix: 0.16.0-beta.14, it said that it had)
+    }
     let Some(c) = channel_mut(data, channel_id) else {
         return false;
     };
@@ -833,5 +839,16 @@ mod tests {
         let id = new_effect_id();
         assert_eq!(id.len(), 8);
         assert!(id.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn a_level_needs_a_mix_that_is_there_and_a_real_number() {
+        let mut data: Value = serde_json::from_str(include_str!("demo.json")).unwrap();
+        let before = data.clone();
+        assert!(!set_level(&mut data, "game", "bogus", -10.0));
+        assert!(!set_level(&mut data, "game", "monitor", f64::NAN));
+        assert!(!set_master(&mut data, "monitor", f64::NAN));
+        assert_eq!(data, before);
+        assert!(set_level(&mut data, "game", "monitor", -10.0));
     }
 }

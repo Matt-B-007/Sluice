@@ -29,7 +29,7 @@ FocusScope {
         interval: 200; repeat: true; running: root.visible; triggeredOnStart: true
         onTriggered: {
             // (the demo has a pretend OBS, so the drawing test draws these rows)
-            var t = root.mixer.demo ? JSON.stringify({ status: "connected", version: "33.0", streaming: true, recording: false, sources: [
+            var t = root.mixer.demo && root.demoObs !== "" ? JSON.stringify({ status: root.demoObs, detail: "OBS is not open (Sluice connects when it opens)" }) : root.mixer.demo ? JSON.stringify({ status: "connected", version: "33.0", streaming: true, recording: false, sources: [
                 { name: "Game", kind: "pulse_output_capture", device: "sluice_solo_game_mic", muted: false, volume_db: 0, level_db: -14, hear: false },
                 { name: "Sluice Mic", kind: "pulse_input_capture", device: "sluice_obs_mic", muted: false, volume_db: 0, level_db: -20, hear: false },
                 { name: "Browser source with a long name from the overlay", kind: "browser_source", device: "", muted: false, volume_db: -6.5, level_db: -32, hear: true },
@@ -43,6 +43,7 @@ FocusScope {
         }
     }
     property string obsText: ""
+    property string demoObs: ""             // (the drawing test's: OBS away, or its password wrong)
     property var obsNames: []
     readonly property bool up: obs.status === "connected"
     function source(name) { return (obs.sources || []).find(function(x) { return x.name === name }) || ({ name: name, device: "", level_db: -90, volume_db: 0 }) }
@@ -107,14 +108,28 @@ FocusScope {
                             }
                         }
                         Line {
-                            text: root.stream.mute ? "Your stream is muted" : "Your stream is on"
-                            sub: root.stream.mute ? "Your viewers hear nothing from Sluice" : !root.up ? (root.obs.detail || "OBS is not connected yet") : root.obsRecords ? "OBS gets it" : "But nothing in OBS records from Sluice"
+                            text: root.stream.mute ? "Your stream is muted" : root.up ? "Your stream is on" : "Your stream is ready for OBS"
+                            sub: root.stream.mute ? "Your viewers hear nothing from Sluice" : !root.up ? "It starts as soon as OBS records it" : root.obsRecords ? "OBS gets it" : "But nothing in OBS records from Sluice"
                             HudButton { height: Theme.px(28); text: root.stream.mute ? "Unmute" : "Mute stream"; checked: !!root.stream.mute; tone: root.stream.mute ? Theme.stream : Theme.text; onClicked: root.win.setMuted("output", "stream", !root.stream.mute) }
                         }
                         Line {
                             text: "Hear my stream"; sub: "What your viewers get, in your headphones"
                             SluiceSwitch { checked: root.win.hearing; onToggled: { root.win.toggleHear(); checked = Qt.binding(function() { return root.win.hearing }) } Accessible.name: "Hear my stream" }
                         }
+                    }
+                }
+                // (0.16.0-beta.13) OBS not connected: why, and what to do about it
+                Item { visible: !root.up; width: 1; height: 14 }
+                Rectangle {
+                    visible: !root.up
+                    width: parent.width; height: away.height + 4; radius: 11; color: Theme.group; border.color: "#12ffffff"
+                    Line {
+                        id: away
+                        first: true; x: 16; width: parent.width - 32
+                        readonly property bool closed: ["not-running", "", undefined].indexOf(root.obs.status) >= 0
+                        text: closed ? "OBS is not open" : root.obs.status === "wrong-password" ? "OBS needs its password" : root.obs.status === "no-obs" ? "OBS was not found" : root.obs.status === "disabled" ? "OBS does not let Sluice in yet" : "OBS is not connected"
+                        sub: closed ? "Sluice connects by itself when it opens" : root.obs.status === "wrong-password" ? "OBS did not take the password in its own settings" : root.obs.detail || ""
+                        HudButton { visible: !away.closed; height: Theme.px(28); text: "Set up OBS"; onClicked: { root.close(); root.win.act("obs") } }
                     }
                 }
                 Words { visible: root.up; topPadding: 18; bottomPadding: 6; text: root.obsNames.length ? "Sound in OBS" : "OBS has no sound sources"; size: 12; weight: 1; color: Theme.dim }

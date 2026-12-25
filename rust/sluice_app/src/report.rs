@@ -257,8 +257,14 @@ pub fn build(
         "Log (the last 200 lines)",
         &tail(&crate::log::log_path(), 200),
     ));
-    let home = std::env::var("HOME").unwrap_or_default();
-    let user = std::env::var("USER").unwrap_or_default();
+    let home = crate::paths::home().to_string_lossy().into_owned();
+    let user = std::env::var("USER")
+        .or_else(|_| std::env::var("LOGNAME"))
+        .ok()
+        .filter(|u| !u.is_empty())
+        // (neither is set: your home folder is named after you)
+        .or_else(|| home.rsplit('/').next().map(str::to_string))
+        .unwrap_or_default();
     let host = std::fs::read_to_string("/proc/sys/kernel/hostname")
         .unwrap_or_default()
         .trim()
@@ -1101,7 +1107,7 @@ fn sluice_links(text: &str) -> String {
 
 /// Saves the report in your home folder; returns where.
 pub fn save(text: &str) -> Result<std::path::PathBuf, String> {
-    let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    let home = crate::paths::home();
     let name = format!(
         "sluice-report-{}.txt",
         crate::log::stamp().replace([' ', ':'], "-")

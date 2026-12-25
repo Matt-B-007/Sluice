@@ -52,7 +52,7 @@ Item {
         x: 0; width: root.scaleW; y: root.stripsTop
         readonly property var first: micStrip.active ? micStrip.item : outStrip
         Repeater {
-            model: [Math.round(Theme.topPct), 100, 75, 50, 25, 0]
+            model: [100, 75, 50, 25, 0]
             Words {
                 required property int modelData
                 readonly property real pos: modelData <= 100 ? Theme.normalAt * modelData / 100 : 1

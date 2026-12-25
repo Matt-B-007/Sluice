@@ -282,7 +282,6 @@ extern "C" void sluice_test_drag(void *app, const char *name)
 // shortcuts, as a person would (real mouse and key events). It prints "ROBOT: <what>" before each action, so a QML error
 // in the log can be traced to it, and "ROBOT: CHECK <name> ok|FAIL" for what must hold. SLUICE_ROBOT_DO picks what it does
 // (buttons, typing, sliders, faders, keys). Without SLUICE_TEST_ROBOT nothing here runs.
-#include <deque>
 #include <set>
 #include <QKeyEvent>
 #include <QQmlComponent>
@@ -789,11 +788,51 @@ static void new_apps()
         is("a-game-typed-by-its-name-is-the-game",
            "(function() { addSheetItem.start(); addSheetItem.findText(\"Baldur's Gate 3\"); addSheetItem.findText('obs'); addSheetItem.findText('mytool');"
            " var out = addSheetItem.chosen.join(); addSheetItem.close(); return out })()", "steam:1086940,mytool");
+        // (0.16.0-beta.13) Mic without a microphone says so, and is itself again with one
+        is("mic-without-a-microphone-says-so",
+           "(function() { var had = win.channels.map(function(c) { return [c.id, c.devices || []] });"
+           // (the robot may have put a microphone on another channel by now, which then is yours: only Mic has one here)
+           " had.forEach(function(d) { edit('set_devices', [d[0], []]) }); var out = stripInfo('mic').sub + ' ' + !!stripInfo('mic').empty;"
+           " edit('set_devices', ['mic', ['']]); out += ' ' + !!stripInfo('mic').empty;"
+           " had.forEach(function(d) { edit('set_devices', d) }); return out })()", "No microphone true false");
+        // no sound is said across the top, and goes when the sound is back
+        is("no-sound-is-said-across-the-top",
+           "(function() { var was = engineLive; demoStopped = true; engineLive = { running: false }; stoppedShown = true; var on = bannerHeight > 0; engineLive = was; demoStopped = false;"
+           " return on + ' ' + bannerHeight })()", "true 0");
         // closing one dialog gives the keys back to the one under it
         is("a-dialog-under-another-gets-the-keys-back",
            "(function() { dialogs.openRename(channelById('music')); say('robot'); var two = Theme.openDialogs; textDialog.close(); var one = Theme.openDialogs, f = win.activeFocusItem;"
            " while (f && f !== dialogs) f = f.parent; var inside = f === dialogs; Theme.openStack[0].close(); return two + ' ' + one + ' ' + inside + ' ' + Theme.openDialogs })()", "2 1 true 0");
         return pace(300);
+    });
+}
+// (0.16.0-beta.13) a name that is cut short is shown whole while the mouse rests on it, and goes when the mouse does
+static void whole_names()
+{
+    steps.push_back([]() -> int {
+        ask_window("(function() { edit('rename_channel', ['game', 'A channel with a rather long name']); return '' })()");
+        return pace(400);
+    });
+    steps.push_back([]() -> int {
+        QQuickItem *cut = nullptr;
+        for (auto *i : find([](QQuickItem *i) { return i->property("text").toString().startsWith("A channel with a rather") && i->property("truncated").toBool(); })) { cut = i; break; }
+        check("a-long-name-is-cut-short", cut != nullptr);
+        if (!cut) return 0;
+        mouse(QEvent::MouseMove, QPointF(3, 3), Qt::NoButton, Qt::NoButton);
+        mouse(QEvent::MouseMove, centre(cut), Qt::NoButton, Qt::NoButton);
+        return pace(900);
+    });
+    steps.push_back([]() -> int {
+        const QString got = ask_window("(tipBox.visible ? Theme.tip : 'no tip')");
+        check("resting-on-it-shows-it-whole", got.startsWith("A channel with a rather"), got);
+        mouse(QEvent::MouseMove, QPointF(3, 3), Qt::NoButton, Qt::NoButton);
+        return pace(300);
+    });
+    steps.push_back([]() -> int {
+        const QString got = ask_window("String(tipBox.visible)");
+        check("and-it-goes-with-the-mouse", got == "false", got);
+        ask_window("(function() { edit('rename_channel', ['game', 'Game']); return '' })()");
+        return pace(200);
     });
 }
 void start();
@@ -823,7 +862,7 @@ void robot::start()
         if (todo.contains("buttons")) robot::press_everything();
         if (todo.contains("typing")) robot::type_everywhere();
         if (todo.contains("sliders")) robot::slide_everything();
-        if (todo.contains("faders")) { robot::silent_meter(); robot::new_apps(); robot::faders(); }
+        if (todo.contains("faders")) { robot::silent_meter(); robot::new_apps(); if (!qEnvironmentVariableIsSet("SLUICE_SNAPSHOT_VIEW") || qEnvironmentVariable("SLUICE_SNAPSHOT_VIEW").isEmpty()) robot::whole_names(); robot::faders(); }
         if (todo.contains("keys")) robot::keys();
         robot::run();
     }

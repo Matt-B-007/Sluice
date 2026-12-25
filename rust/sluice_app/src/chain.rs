@@ -306,6 +306,9 @@ impl Proc for Plain {
     }
 }
 
+/// How many neighbouring spectral reducers one pass takes.
+const MOST_JOINED: usize = 4;
+
 /// One or more neighbouring spectral reducers in one pass: the first one's gains, each next one's multiplied in (as
 /// `joint_gains` in the engine).
 struct Joint {
@@ -323,33 +326,26 @@ impl Proc for Joint {
             gain,
             part_gain,
         } = self;
-        let mut noise: Vec<MutexGuard<'_, NoiseCore>> = Vec::new();
-        let mut echo: Vec<MutexGuard<'_, EchoCore>> = Vec::new();
-        let mut order: Vec<(bool, usize)> = Vec::new(); // (is noise, index)
-        for p in parts.iter() {
-            match p {
-                Handle::Noise(n) => {
-                    order.push((true, noise.len()));
-                    noise.push(locked(n));
-                }
-                Handle::Echo(e) => {
-                    order.push((false, echo.len()));
-                    echo.push(locked(e));
-                }
-                _ => {}
-            }
+        // (at most MOST_JOINED, in places of their own: the audio thread makes no lists. 0.16.0-beta.14)
+        enum Part<'a> {
+            Noise(MutexGuard<'a, NoiseCore>),
+            Echo(MutexGuard<'a, EchoCore>),
         }
+        let mut held: [Option<Part>; MOST_JOINED] = std::array::from_fn(|i| match parts.get(i) {
+            Some(Handle::Noise(n)) => Some(Part::Noise(locked(n))),
+            Some(Handle::Echo(e)) => Some(Part::Echo(locked(e))),
+            _ => None,
+        });
         stft.process_buf(buf, |power, out| {
-            for (i, (is_noise, at)) in order.iter().enumerate() {
+            for (i, part) in held.iter_mut().flatten().enumerate() {
                 let target: &mut [f64] = if i == 0 {
                     &mut gain[..]
                 } else {
                     &mut part_gain[..]
                 };
-                if *is_noise {
-                    noise[*at].st.gain(power, target);
-                } else {
-                    echo[*at].st.gain(power, target);
+                match part {
+                    Part::Noise(n) => n.st.gain(power, target),
+                    Part::Echo(e) => e.st.gain(power, target),
                 }
                 if i > 0 {
                     for k in 0..K {
@@ -458,7 +454,7 @@ impl Effects {
             else {
                 continue;
             };
-            if h.spectral() && run.len() < 4 {
+            if h.spectral() && run.len() < MOST_JOINED {
                 run.push(h.clone());
                 continue;
             }

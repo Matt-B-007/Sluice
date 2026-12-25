@@ -1,5 +1,73 @@
 # Changelog
 
+## 0.16.0-beta.14
+**A long list of possible bugs from an automatic review, each one looked up in the code. Most were not there; these were.**
+
+- **One bad sample from a device no longer silences a channel.** It stayed silent until Sluice was closed.
+- **Your own styles are kept when their file is damaged.** The next style you saved wrote over all of them.
+- **A double-click on Download is one download.** Two started, and each threw away what the other had fetched.
+- **Going back a version never deletes the only copy.** If a file cannot be put back, Sluice says so and keeps it.
+- **Apps in a folder with a space in its name** are known by their own name, so they go to their channel.
+
+**Also**
+- A sound far too loud to be real (over +60 dB, from a broken device or program) could keep a mix silent for good.
+- Without `$HOME` set, Sluice kept its settings in the folder it was started in, and a report could show your user name.
+- The report's clean-up takes out short passwords too, and ones written as `server_password` or in quotes. (Sluice's own
+  log never holds OBS's.)
+- When the sound part of Sluice could not start at all, nothing said why.
+- After WirePlumber restarted, every link was made twice. The list of what went wrong with the sound had no end.
+- Sluice's sound thread no longer asks the system for memory for the noise and echo reducers, nor for a new channel.
+- `uninstall.sh` removes an install from the source code that stopped half way.
+- Setting a level in a mix that is not there said that it had worked. (Nothing in Sluice does this.)
+
+**Tests changed, and why**
+- New ones: a bad sample, damaged styles, a program's name in quotes, a mix that is not there, going back when a file is
+  stuck, an unfinished install and, in the test that was
+  there, short passwords.
+
+## 0.16.0-beta.13
+**Every screen looked at again as someone using it, most of all when something is waiting, missing or wrong. The look stays.**
+
+- **Updates: Download, and Skip beside it.** The buttons lay in a pile when an update was waiting.
+- **Mute me everywhere is a quiet button**, coral only while you are muted. It was the brightest thing in the window.
+- **No sound is said across the top.** It was one small line at the bottom, under a mixer that looked fine.
+- **Mic without a microphone says so**, with a button to choose one.
+- **The question about a new app is at the top**, off your voice settings and Output's mutes.
+- **A name that is cut short is shown whole** while the mouse rests on it.
+- **What's new is short**, with all of it behind *All changes*.
+
+**The mixer**
+- *Who hears me* is *Where my voice goes*: *My headphones* (hear myself), *My stream* and *Voice chat*. *Me* did not say where.
+- The number at the top of the scale is gone. It said 158, the most a slider can do; nobody needs it to read the others.
+- In larger text the two numbers under a channel no longer run into each other.
+- After the sound system went away, the line at the bottom could still say *Running*. It says *No sound*.
+- An app that is not playing has a small window beside it, not a ring that looked like something to tick.
+
+**Fine-tune**
+- In larger text and narrow windows the slider goes under its name: *Never loude…* and *Gate opens…* are readable. *Always on* is
+  beside the limit's name; it stood in two tiny lines where the other parts have a switch.
+- One way back to the mixer, not two. *My own styles* and *Back to Natural* are for your voice only, not for a game's effects,
+  and a game's or a call's effects no longer show marks that compare them with a voice.
+
+**Settings**
+- *Heard a glitch?* is in Help, beside the report it is for.
+- *Export* and *Import* are *Save a copy* and *Open*, in that order.
+- *Look again* for devices is gone from Sound: Sluice looks by itself. It is there while there is no sound.
+- *Try again* when looking for an update failed. A download no longer has a greyed-out button beside it.
+
+**On air and your apps**
+- *On air* says why OBS is not connected, and has *Set up OBS* when there is something for you to do. It said *Your stream is on*
+  while OBS was closed.
+- *Set up your apps*: what is not known yet has a small dot. The rings looked like something to tick.
+- *Tune my mic*: the button that goes on is the last one, as in every other window.
+
+**Tests changed, and why**
+- The window's drawing test draws what the demo never comes to by itself: an update waiting, downloading, ready or failed; no
+  sound; no microphone; long names; OBS closed, or its password wrong. And in every picture it now fails when two buttons lie over
+  each other or one is outside its setting's row. With the old Updates page it does.
+- The robot presses through four of those, and checks that a name cut short is shown whole.
+- One new test: What's new in short.
+
 ## 0.16.0-beta.12
 **A search for bugs through every part of Sluice: all of the window's code and most of the rest read again, every button, slider
 and command pressed, settings damaged on purpose, sound devices and the sound system taken away and given back, and a long run.
@@ -141,58 +209,5 @@ Nothing looks different and nothing is new; forty-odd things that were wrong are
   microphone's three mutes do not touch each other.
 - New: *a_channel_has_one_of_each_effect*, *games_from_other_launchers_are_found_by_name_and_program* and
   *muting_the_microphone_in_voice_chats_leaves_the_stream_and_the_others_alone*.
-
-## 0.16.0-beta.9
-**Security: libraries with known flaws are updated.** None of the flaws could be used against Sluice, as far as the code shows;
-they are updated all the same.
-
-- **zip** 2.4.2 → 9.7.3, which unpacks Sluice's own updates (GitHub's six alerts: CVE-2026-115905 "zip cloaking", links with
-  an unreasonable size, encrypted files cut short). Sluice does not use the parts these are in: it reads a zip by its list, not
-  as a stream, refuses any link, never opens encrypted files, and unpacks only a release signed with Sluice's key.
-- **serde_json** 1.0.155/156 → 1.0.157 (RUSTSEC-2026-0649, -0650, -0659) and serde 1.0.230 (1.0.229 was withdrawn).
-- **ed25519-dalek** 2 → 3, for **curve25519-dalek** 5.1.0 (RUSTSEC-2026-0620), which checks a release's signature.
-- `cargo audit` finds nothing known in any of Sluice's three parts now.
-
-**Tests changed, and why**
-- New: *a_cloaked_zip_writes_nothing_outside*, *a_zip_with_a_link_is_refused* and
-  *a_real_signature_is_accepted_and_a_changed_one_is_not* (until now only refusals were tested). No existing test was changed.
-
-## 0.16.0-beta.8
-**Muting your microphone on the stream mutes it in OBS, and Sluice is for CachyOS only for now.**
-
-**Your microphone on the stream**
-- **The microphone's Stream mute and level reach OBS.** *Sluice: Mic* stays at full level because voice chats hear it, and OBS
-  records that same device, so with the microphone's Stream (or the whole Stream) muted Sluice showed *Stream muted* and your
-  viewers still heard you. OBS now gets its own copy, *Sluice: Mic for OBS*, with the microphone's Stream level and mute.
-  Sluice switches OBS to it by itself, whatever *OBS gets all your channels* says and however OBS is set up; nothing in OBS
-  has to be changed. If your microphone's Stream is not at 100%, your viewers hear it at that level from now on.
-- **A second microphone or a capture card** on a channel of its own follows that channel's Stream too; its own device stayed at
-  full level.
-- **The mic card has a button for it**: the Stream level under the dial. Only Shift+M did it.
-- **OBS recording *Sluice: Stream* and your microphone** is said now (you are in the recording twice); it was said for every
-  channel but the microphone.
-
-**On air**
-- It says when your microphone is muted on the stream only; it said *Your microphone is live*.
-- It no longer says that no source in OBS records the stream when OBS records your channels one by one, or is on *Default*.
-
-**Voice**
-- **Your own presets can be deleted** (Advanced › *Your own*). They could be made and replaced, never removed.
-
-**CachyOS only, for now**
-- The package lists for Debian, Ubuntu, Fedora, openSUSE and Void are gone from the installer and `sluice --diagnose`; there it
-  says that Sluice is only for CachyOS. Nothing is blocked. The automatic runs on Debian, Fedora and openSUSE are gone; the
-  one on Arch, which CachyOS is made from, stays. The release is built as before.
-- The README no longer says to install from the AUR: the package is not there yet.
-- The guide, the testing page and the road to 1.0 say what is true today, and notes about the Python version Sluice once was
-  are gone from the code where they said something wrong.
-
-**Tests changed, and why**
-- New Rust tests: *muting_the_microphones_stream_mutes_it_in_obs_and_not_in_voice_chats*,
-  *a_second_input_channels_own_device_follows_stream*, *obs_recording_sluice_mic_is_given_its_own_copy_whatever_else_it_records*.
-- The PipeWire test plays a tone into the microphone and measures what a pretend OBS and a pretend voice chat hear with the
-  microphone's Stream muted. Without the fix it fails.
-- *Set up your apps*: a test expected the words "and Sluice: Mic"; the page says "and your microphone" now.
-- `tests/test-distro.sh` is written again for CachyOS only: what it checked (other systems' package names) is gone.
 
 Earlier versions: CHANGELOG.md in Sluice's source, https://github.com/Matt-B-007/Sluice/blob/main/CHANGELOG.md

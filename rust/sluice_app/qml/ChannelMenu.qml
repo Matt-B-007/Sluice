@@ -29,7 +29,7 @@ Popup {
         Line { icon: "pencil"; text: "Rename"; onClicked: root.done(function(c) { root.win.dialogs.openRename(c) }) }
         Line { visible: !root.isMic && !root.isDesktop; icon: "plus"; text: "Add an app"; tail: root.channel ? root.win.countWords((root.channel.apps || []).length, "app") : ""; onClicked: root.done(function(c) { root.win.dialogs.openApps(c) }) }
         Line { icon: "mic"; text: "Microphones and inputs"; tail: root.channel ? String((root.channel.devices || []).length || "None") : ""; onClicked: root.done(function(c) { root.win.dialogs.openInputs(c) }) }
-        Line { icon: "sliders-horizontal"; text: root.isMic ? "Fine-tune my voice" : "Its effects"; tail: root.channel && !root.isMic ? String((root.channel.effects || []).filter(function(e) { return !e.bypass }).length || "None") : ""; onClicked: root.done(function(c) { root.win.toggleTuning(c) }) }
+        Line { icon: "sliders-horizontal"; text: root.isMic ? "Fine-tune my voice" : "Effects"; tail: root.channel && !root.isMic ? String((root.channel.effects || []).filter(function(e) { return !e.bypass }).length || "None") : ""; onClicked: root.done(function(c) { root.win.toggleTuning(c) }) }
         Rule {}
         Line { icon: "link"; text: "Move together"; onClicked: root.win.mixer.set_linked(root.channel.id, !root.channel.linked)
             SluiceSwitch { checked: !!root.channel && !!root.channel.linked; onToggled: root.win.mixer.set_linked(root.channel.id, checked); Accessible.name: "Move You and Stream together" } }

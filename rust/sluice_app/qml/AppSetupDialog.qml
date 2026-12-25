@@ -82,7 +82,7 @@ SluiceDialog {
         }
     }
 
-    function mark(ok) { return ok === true ? "circle-check" : ok === false ? "circle-alert" : "circle" }
+    function mark(ok) { return ok === true ? "circle-check" : ok === false ? "circle-alert" : "" }      // (0.16.0-beta.13: nothing known yet is a small dot; a ring looked like something to tick)
     function markColor(ok) { return ok === true ? Theme.green : ok === false ? Theme.yellow : Theme.faint }
 
     component CheckRow: RowLayout {
@@ -94,6 +94,7 @@ SluiceDialog {
             name: row.item.avoid ? "circle-x" : root.mark(row.item.ok)
             color: row.item.avoid ? (row.item.ok === false ? Theme.stream : Theme.dim) : root.markColor(row.item.ok)
             size: 17; Layout.rightMargin: 3
+            Rectangle { visible: parent.name === ""; anchors.centerIn: parent; width: 5; height: 5; radius: 3; color: Theme.faint }
         }
         Text { text: row.item.text; color: Theme.text2; wrapMode: Text.WordWrap; Layout.fillWidth: true
                font.family: Theme.textFamily; font.pixelSize: Theme.px(13) }

@@ -37,9 +37,9 @@ Column {
         Item { id: right; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: childrenRect.width; height: childrenRect.height }
     }
 
-    Words { topPadding: 14; bottomPadding: 4; text: "Who hears me"; size: 12; weight: 1; color: Theme.dim }
+    Words { topPadding: 14; bottomPadding: 4; text: "Where my voice goes"; size: 12; weight: 1; color: Theme.dim }
     Repeater {
-        model: [["monitor", "headphones", "Me", "In my headphones"], ["stream", "radio", "My stream", "Everyone watching"], ["chat", "message-circle", "Voice chat", "Discord and games"]]
+        model: [["monitor", "headphones", "My headphones", "Hear myself"], ["stream", "radio", "My stream", "Everyone watching"], ["chat", "message-circle", "Voice chat", "Discord and games"]]
         Item {
             id: who
             required property var modelData
@@ -78,7 +78,7 @@ Column {
         width: root.width; height: Theme.px(36)
         icon: root.win.micMuted ? "mic" : "mic-off"
         text: root.win.micMuted ? "Muted everywhere: unmute" : "Mute me everywhere"
-        checked: true; tone: root.win.micMuted ? Theme.stream : Theme.text
+        checked: root.win.micMuted; tone: root.win.micMuted ? Theme.stream : Theme.text
         onClicked: root.win.setMicMuted(!root.win.micMuted)
     }
     Head { text: "My voice" }
@@ -175,5 +175,5 @@ Column {
             Accessible.name: "Play back 5 s: record five seconds, then play them back"
         }
     }
-    PanelLine { readonly property bool here: root.win.tuning === root.cid && root.cid !== ""; icon: here ? "arrow-left" : "sliders-horizontal"; text: here ? "Back to the mixer" : "Fine-tune my voice"; opens: !here; onClicked: root.win.toggleTuning(root.channel) }
+    PanelLine { readonly property bool here: root.win.tuning === root.cid && root.cid !== ""; visible: !here; icon: here ? "arrow-left" : "sliders-horizontal"; text: here ? "Back to the mixer" : "Fine-tune my voice"; opens: !here; onClicked: root.win.toggleTuning(root.channel) }
 }
