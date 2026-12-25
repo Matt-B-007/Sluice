@@ -82,8 +82,15 @@ pw-metadata -n settings 0 clock.force-quantum 2>/dev/null | grep -q "'512'" || f
 doing "the links"
 # the links: the node to the headphones, the microphone into the node, Stream into its source (You and Stream: the
 # mixes' names from 0.16.0-beta.1, Listen and Broadcast before)
+# (0.16.0-beta.11: waited for, up to ten seconds. They were looked at once, one second after the devices, and on a busy
+# machine Sluice was still making them.)
 sleep 1
-links="$(pw-link -l 2>/dev/null)"
+for _ in $(seq 1 45); do
+    links="$(pw-link -l 2>/dev/null)"
+    if grep -A1 'sluice:out_monitor_L' <<<"$links" | grep -q fake_headphones &&
+        grep -A1 'sluice:out_stream_L' <<<"$links" | grep -q sluice_stream_mic; then break; fi
+    sleep 0.2
+done
 grep -q 'sluice:out_monitor_L' <<<"$links" || fail "You (the headphones' mix) is not linked"
 grep -A1 'sluice:out_monitor_L' <<<"$links" | grep -q fake_headphones || fail "You does not play to the headphones"
 grep -A1 'sluice:out_stream_L' <<<"$links" | grep -q sluice_stream_mic || fail "Stream does not reach Sluice: Stream"
@@ -286,8 +293,17 @@ for _ in $(seq 1 30); do
     fi
     sleep 0.2
 done
+# (0.16.0-beta.11) and they stay there: the game above closed just after it was moved, and PipeWire gives its number to one of
+# these two. Two seconds after the move Sluice looked at that number again, took it for the game, and pointed OBS's
+# recording at the Game channel. (On a slow machine that came before the check above, which then failed now and then.)
+if "$routed"; then
+    sleep 2.5
+    meta="$(pw-metadata -n default 2>/dev/null || true)"
+    grep -q "target.object.*sluice_ch_game" <<<"$meta" &&
+        fail "a recording that got a closed game's number was sent to the game's channel: $(grep target.object <<<"$meta")"
+fi
 kill "$obs" "$zoom" 2>/dev/null || true
-"$routed" || fail "OBS's Desktop Audio was not given the feed, or the call app was not given Sluice: Mic: $(pw-metadata -n default 2>/dev/null | grep target.object)"
+"$routed" || fail "OBS's Desktop Audio was not given the feed, or the call app was not given Sluice: Mic: $(grep target.object <<<"$meta")"
 
 doing "your microphone muted on the stream is muted in OBS, and not in a voice chat"
 # (0.16.0-beta.8) OBS and a call app both pick Sluice: Mic. It stays at full level for the call, so OBS is given its own copy,
@@ -406,6 +422,12 @@ kill -TERM "$pid" 2>/dev/null || true
 for _ in $(seq 1 150); do still_running "$pid" || break; sleep 0.2; done
 still_running "$pid" && fail "the window did not quit within 30 seconds of being asked"
 wait "$pid" || fail "the window did not quit cleanly"
+# (0.16.0-beta.11: up to ten seconds. Sluice gives the choice back before it ends; it is WirePlumber that then says which
+# device is the default, a moment later on a busy machine, and this looked in that moment.)
+for _ in $(seq 1 50); do
+    defaults | grep -q sluice_ || break
+    sleep 0.2
+done
 defaults | grep -q sluice_ && fail "Sluice's devices are still the defaults after it quit"
 after_sink="$(defaults | sed -n 's/.*default.configured.audio.sink.*"name":"\([^"]*\)".*/\1/p')"
 [ "$after_sink" = "$before_sink" ] || fail "the default output was not given back ($before_sink, now $after_sink)"

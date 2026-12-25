@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.16.0-beta.11
+**One fix. GitHub's checks stopped beta.10 because of it, so this is the first version to come out with the new look (see
+0.16.0-beta.10 below).**
+
+**Fixed**
+- **A recording could be sent to a closed app's channel.** Two seconds after Sluice moves an app to its channel it looks whether
+  the app really plays there. If the app had closed by then, PipeWire could have given its number to something new: OBS's
+  recording, or a call app's. Sluice took that for the app, saw that it played into nothing (a recording never plays), and
+  pointed it at the app's channel, so OBS would have recorded only that channel. It now checks that the number still belongs
+  to the same app. It could happen since 0.15.0-beta.21, rarely.
+
+**Tests changed, and why**
+- New: *a_number_given_to_something_else_is_not_the_app_that_was_moved*, and the test against a real PipeWire keeps OBS's and the
+  call app's recordings open until after that second look, so it meets the fault far more often than by luck.
+- That test's message named what was left after both had been stopped, which is always nothing; it names what was there.
+- Two places in it looked once and too soon on a busy computer, though nothing was wrong: the links (one second after the
+  devices were made) and the default devices (the instant Sluice had closed, before WirePlumber had said which device is the
+  default). What must be true is the same; it now has up to ten seconds to become so.
+
 ## 0.16.0-beta.10
 **A whole new look on every screen, a new logo, and a mute for you and for your stream on every channel.**
 
@@ -151,37 +170,5 @@ they are updated all the same.
 - The PipeWire test puts an app back on Desktop just after it was moved, and closes and opens an app's sound five times: it
   must be on its channel again each time. The first of the two fails without its fix.
 - No existing test was changed.
-
-## 0.16.0-beta.6
-**Hearing yourself, and rings that go clear.**
-
-**The mic card**
-- **Listen**: a switch under the mic's dial, beside its Stream level, for the white outer ring (what you hear of your own
-  voice, live). A new install starts with it off, so you do not hear yourself; the mic card had no button to turn it on,
-  as every other card's buttons do when pointed at: it was the M key on a chosen card. On, the white ring moves with your
-  voice. The first time, a note says that you hear yourself a little late (the sound goes through Sluice first). While the
-  microphone is muted the switch is greyed out: it said "off" whatever was set, so a click there turned listening on
-  unseen, and unmuting the microphone later had you hear yourself.
-- **Play back 5 s** is the new name of *Hear myself*, on the mic card, on first run, in its messages and the log: it records
-  five seconds and plays them back, and never listened live, which its name said.
-
-**The rings**
-- A ring lit from -60 dB on the dial's own scale, a tenth of the ring at -59 dB, so a microphone's hiss, a hum or a game
-  left on in the background kept a sliver lit, and the ring never went clear. The rings have their own scale now: nothing
-  under -50 dB, fading in to -40 dB, and from there as before (what speech and music light is unchanged; the dials, their
-  numbers and the mixes are not touched).
-
-**The bug report**
-- Each channel's level as the report was made, You and Stream in dB after the channel's own level, and whether its ring
-  shows clear: a ring that does not go clear says which channel and how loud.
-- *play back 5 s:* instead of *hear myself:* for the last try.
-
-**The guide**
-- The tray icon was still described as one colour that follows the panel's theme (0.16.0-beta.5 changed it); it says the
-  logo's colours now.
-
-**Tests changed, and why**
-- No test was changed. The robot's silent-ring check still passes: its ring goes from sound to silence, which the new scale
-  leaves clear as before.
 
 Earlier versions: CHANGELOG.md in Sluice's source, https://github.com/Matt-B-007/Sluice/blob/main/CHANGELOG.md

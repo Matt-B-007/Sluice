@@ -68,7 +68,11 @@ A narrow window becomes rows, one for each channel:
 
 ![A narrow window: a row for each channel with its two sliders and its two mutes](docs/rows.png)
 
-## What's new in 0.16.0-beta.10
+## What's new in 0.16.0-beta.11
+- **Fixed: a recording could be sent to the wrong channel.** When a game or app closed within two seconds of Sluice moving it,
+  and OBS or a call app started recording at that moment, that recording could be pointed at the closed app's channel.
+
+### In beta.10
 **A whole new look**, on every screen, with a new logo.
 - **A mute for you and one for your stream on every channel**, and three for your microphone: you, your stream, voice chats.
 - **Two sliders per channel** with the sound moving in them, in place of the circles. Everything about the chosen channel is in
@@ -76,9 +80,6 @@ A narrow window becomes rows, one for each channel:
 - **Ctrl+K** finds and does things: mute, go to a channel, change a setting.
 - **Settings** in six plain sections, where the System tab was.
 - **Games from Epic (Heroic), Lutris and Bottles** are in the list again when you add an app.
-
-### In beta.9
-- **Security updates** for the libraries that unpack an update, check its signature and read the settings.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 

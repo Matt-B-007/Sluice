@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.16.0-beta.11
+**One fix. GitHub's checks stopped beta.10 because of it, so this is the first version to come out with the new look (see
+0.16.0-beta.10 below).**
+
+**Fixed**
+- **A recording could be sent to a closed app's channel.** Two seconds after Sluice moves an app to its channel it looks whether
+  the app really plays there. If the app had closed by then, PipeWire could have given its number to something new: OBS's
+  recording, or a call app's. Sluice took that for the app, saw that it played into nothing (a recording never plays), and
+  pointed it at the app's channel, so OBS would have recorded only that channel. It now checks that the number still belongs
+  to the same app. It could happen since 0.15.0-beta.21, rarely.
+
+**Tests changed, and why**
+- New: *a_number_given_to_something_else_is_not_the_app_that_was_moved*, and the test against a real PipeWire keeps OBS's and the
+  call app's recordings open until after that second look, so it meets the fault far more often than by luck.
+- That test's message named what was left after both had been stopped, which is always nothing; it names what was there.
+- Two places in it looked once and too soon on a busy computer, though nothing was wrong: the links (one second after the
+  devices were made) and the default devices (the instant Sluice had closed, before WirePlumber had said which device is the
+  default). What must be true is the same; it now has up to ten seconds to become so.
+
 ## 0.16.0-beta.10
 **A whole new look on every screen, a new logo, and a mute for you and for your stream on every channel.**
 

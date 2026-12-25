@@ -217,6 +217,17 @@ pub(super) enum MoveState {
     },
 }
 
+/// Whether the stream a check is about is still the one that has its number (0.16.0-beta.11). An app that closes within two
+/// seconds of being moved leaves its number to whatever opens next, which can be a recording: OBS's was then taken for the
+/// app, seen to play into nothing (a recording never plays), and pointed at the app's channel.
+pub(super) fn still_there(snap: &Value, index: u32, born: u64) -> bool {
+    snap["nodes"].as_array().into_iter().flatten().any(|n| {
+        n["id"].as_u64() == Some(index as u64)
+            && n["media.class"].as_str().map(str::trim) == Some(APP_STREAM)
+            && n["born"].as_u64().unwrap_or(0) == born
+    })
+}
+
 /// Where stream `index` plays, in a snapshot of the graph, compared with the node named `target`.
 pub(super) fn move_state(snap: &Value, index: u32, target: &str) -> MoveState {
     let nodes = snap["nodes"].as_array().cloned().unwrap_or_default();
@@ -751,6 +762,9 @@ impl Engine {
                 keep.push(c);
                 continue;
             }
+            if !still_there(&snap, c.index, c.born) {
+                continue;
+            }
             match move_state(&snap, c.index, &c.target) {
                 MoveState::Gone | MoveState::Connected => {}
                 MoveState::Elsewhere(nodes) => {
@@ -1064,6 +1078,17 @@ mod move_check_tests {
         // (the target's monitor port is not an input)
         assert_eq!(ins, vec![(501, "FL".to_string()), (502, "FR".to_string())]);
         assert_eq!(pair_ports(&outs, &ins), vec![(701, 501), (702, 502)]);
+    }
+
+    /// (0.16.0-beta.11) an app that closed just after it was moved, and what took its number
+    #[test]
+    fn a_number_given_to_something_else_is_not_the_app_that_was_moved() {
+        let snap = |class: &str, born: u64| json!({"nodes": [{"id": 210, "node.name": "pw-record", "media.class": class, "born": born}]});
+        assert!(still_there(&snap(APP_STREAM, 7), 210, 7));
+        // OBS's recording, or another app's sound, with the number the app had
+        assert!(!still_there(&snap("Stream/Input/Audio", 8), 210, 7));
+        assert!(!still_there(&snap(APP_STREAM, 8), 210, 7));
+        assert!(!still_there(&json!({"nodes": []}), 210, 7));
     }
 
     #[test]
