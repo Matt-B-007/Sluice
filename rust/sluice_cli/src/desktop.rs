@@ -192,6 +192,17 @@ fn icon_pairs(data: &Path) -> Vec<(PathBuf, PathBuf)> {
     pairs
 }
 
+/// Icons of sizes Sluice no longer ships, left by an older one (0.16.0-beta.12). They were never taken away by an update, so the
+/// desktop went on using them: a taskbar 48 or 64 pixels high showed the logo of 0.15.0-beta.28, three logos ago.
+fn old_icons() -> Vec<PathBuf> {
+    OLD_PNG_SIZES
+        .iter()
+        .filter(|s| !PNG_SIZES.contains(s))
+        .map(|s| data_home().join(format!("icons/hicolor/{s}x{s}/apps/{APP_ID}.png")))
+        .filter(|p| p.is_file())
+        .collect()
+}
+
 fn write_script() -> std::io::Result<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     let script = script_path();
@@ -211,6 +222,9 @@ pub fn install(data: &Path) -> std::io::Result<PathBuf> {
             }
             std::fs::copy(&source, &target)?;
         }
+    }
+    for old in old_icons() {
+        let _ = std::fs::remove_file(old);
     }
     let script = write_script()?;
     let launcher = launcher_path();
@@ -282,7 +296,7 @@ pub fn refresh(data: &Path) -> Vec<&'static str> {
         let icons_ok = icon_pairs(data)
             .iter()
             .all(|(s, t)| !s.is_file() || std::fs::read(s).ok() == std::fs::read(t).ok());
-        if !(script_ok && entry_ok && icons_ok) && install(data).is_ok() {
+        if !(script_ok && entry_ok && icons_ok && old_icons().is_empty()) && install(data).is_ok() {
             done.push("the applications-menu entry");
         }
     }

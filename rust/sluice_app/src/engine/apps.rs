@@ -102,6 +102,14 @@ pub(crate) fn generic_stream_name(name: &str) -> bool {
     .any(|g| n.contains(g))
 }
 
+/// Wine trying each of your sound devices, to learn what it can do (0.16.0-beta.12): short silent streams, one after another,
+/// each time a Windows game looks at the devices. Sluice moved every one to the Game channel, 146 times in 29 seconds as one
+/// game started, so Wine asked the wrong device, and nothing else was left in the log. They are left alone, and are no apps.
+pub(crate) fn is_device_test(app: &str, media: &str) -> bool {
+    app.eq_ignore_ascii_case("winepulse device refresh")
+        || media.eq_ignore_ascii_case("format test stream")
+}
+
 pub fn recordings(snap: &Value) -> Vec<Recording> {
     let nodes = snap["nodes"].as_array().cloned().unwrap_or_default();
     let name_of: HashMap<u64, String> = nodes
@@ -474,6 +482,11 @@ impl Engine {
             {
                 continue;
             }
+            if is_device_test(&text(n, "application.name"), &text(n, "media.name"))
+                || is_device_test(&name, "")
+            {
+                continue;
+            }
             if !text(n, "node.link-group").is_empty()
                 || !text(n, "pulse.module.id").is_empty()
                 || matches!(
@@ -633,6 +646,18 @@ impl Engine {
                 Value::from(streams.clone()),
                 plan["actions"]
             );
+        }
+        if let Ok(mut l) = self.live.lock() {
+            l.on_channel = plan["streams"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .zip(&streams)
+                .filter_map(|(p, s)| {
+                    let channel = settings.channels.get(p["channel"].as_u64()? as usize)?;
+                    Some((s["shown_key"].as_str()?.to_string(), channel.id.clone()))
+                })
+                .collect();
         }
         let mut results = Vec::new();
         for action in plan["actions"].as_array().into_iter().flatten() {
@@ -891,14 +916,60 @@ impl Engine {
         // (0.16.0-beta.8: your microphone is in Stream too, so OBS recording both has you twice; that was not said)
         let mut twice = parts.clone();
         twice.insert(MIC_FEED_SOURCE.to_string());
-        let notices = double_recording(&recs, &broadcast, &twice, obs_own.as_deref());
+        // (0.16.0-beta.12: the devices by the names OBS shows; it said "sluice_solo_music_mic")
+        let shown: Vec<(String, String)> = settings
+            .channels
+            .iter()
+            .map(|c| (format!("{}_mic", c.solo_sink_name()), c.solo_description()))
+            .chain(mic.map(|m| {
+                let name = format!("Sluice: {} for OBS", m.label);
+                (MIC_FEED_SOURCE.to_string(), name)
+            }))
+            .collect();
+        let notices: Vec<String> = double_recording(&recs, &broadcast, &twice, obs_own.as_deref())
+            .into_iter()
+            .map(|n| {
+                shown
+                    .iter()
+                    .fold(n, |n, (node, name)| n.replace(node.as_str(), name))
+            })
+            .collect();
         let mut done = vec![];
+        // (0.16.0-beta.12) a recording that stays where it is (its program holds on to it) was asked to move twice a second
+        // for as long as it lasted, with a line in the log and a message in the window each time: now three times, two
+        // seconds apart, and it is told once
+        let born: HashMap<u64, u64> = snap["nodes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|n| Some((n["id"].as_u64()?, n["born"].as_u64().unwrap_or(0))))
+            .collect();
+        let key_of = |index: u32, target: &Option<String>| {
+            (
+                born.get(&(index as u64)).copied().unwrap_or(0),
+                target.clone().unwrap_or_default(),
+            )
+        };
+        // (one that went where it was asked to is no longer in the list, and starts anew if it is ever moved back)
+        let wanted: BTreeSet<(u64, String)> =
+            moves.iter().map(|(i, t, ..)| key_of(*i, t)).collect();
+        self.asked_recordings.retain(|k, _| wanted.contains(k));
         for (index, target, kind, app, was) in moves {
+            let key = key_of(index, &target);
+            let asked = self.asked_recordings.get(&key).copied();
+            if asked.is_some_and(|(n, at)| n >= 3 || at.elapsed() < Duration::from_secs(2)) {
+                continue;
+            }
+            let times = asked.map_or(0, |(n, _)| n) + 1;
+            self.asked_recordings.insert(key, (times, Instant::now()));
             let ok = self
                 .control
                 .set_metadata("default", index, "target.object", None, target.clone())
                 .unwrap_or(false);
-            if ok {
+            if times == 3 {
+                crate::note!("sluice: {app}'s recording stays on {was}; Sluice leaves it alone");
+            }
+            if ok && times == 1 {
                 crate::note!(
                     "sluice: {app}'s recording ({kind}): {was} -> {}",
                     target.as_deref().unwrap_or("its own choice")

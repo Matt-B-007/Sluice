@@ -83,7 +83,9 @@ ApplicationWindow {
                   ["alsa_input.usb-046d_HD_Pro_Webcam_C920.analog-stereo", "HD Pro Webcam C920 Analog Stereo"],
                   ["alsa_output.usb-Elgato_Systems_Elgato_Wave_XLR_Pro.analog-stereo.monitor", "What Elgato Wave XLR Pro Analog Stereo plays"]],
         apps: [["spotify", "Spotify"], ["vlc", "VLC media player (LibVLC 3.0.24)"], ["firefox", "Firefox"], ["steam_app_1086940", "Baldur's Gate 3 (Vulkan) — steam_app_1086940"]] })
-    readonly property var micChannel: channels.find(function(c) { return (c.devices || []).length > 0 }) || null
+    // (as the engine has it: a channel that only carries what an output plays is not a microphone, 0.16.0-beta.12)
+    function hasMic(c) { return (c.devices || []).some(function(d) { return d.slice(-8) !== ".monitor" }) }
+    readonly property var micChannel: channels.find(hasMic) || null
     Binding { target: Theme; property: "dataDir"; value: mixer.data_dir }
     Binding { target: Theme; property: "textSize"; value: win.settings.text_size || "normal" }
     Binding { target: Theme; property: "reduce"; value: !!win.settings.reduce_effects }
@@ -132,12 +134,13 @@ ApplicationWindow {
     function isMuted(id, which) {
         if (id === "output") return !!mixById(which).mute
         var c = channelById(id)
-        return (micMuted && micChannel !== null && id === micChannel.id) || !!(c.mutes && c.mutes[which])
+        // (0.16.0-beta.12: Mute me everywhere silences a second microphone too, and its strip did not say so)
+        return (micMuted && hasMic(c)) || !!(c.mutes && c.mutes[which])
     }
     function setMuted(id, which, on) {
         if (id === "output") { mixer.set_mix_mute(which, on); return }
         var mine = micChannel !== null && id === micChannel.id
-        if (mine && micMuted) return      // (muted everywhere: each on its own says nothing then)
+        if (micMuted && hasMic(channelById(id))) return      // (muted everywhere: each on its own says nothing then)
         mixer.set_mute(id, which, on)
         if (mine && which === "monitor" && !on) listenTurnedOn()
     }
@@ -184,7 +187,7 @@ ApplicationWindow {
         if (id === "output") return { icon: "audio-lines", label: "Output", sub: "All of it", long: "Everything, mixed", alert: false, apps: false, fixed: true, linked: false, locked: false,
                                       youMuted: isMuted("output", "monitor"), streamMuted: isMuted("output", "stream") }
         var c = channelById(id), mine = micChannel !== null && id === micChannel.id
-        var info = { icon: iconOf(c), label: c.label || "", alert: false, apps: false, fixed: false, linked: !!c.linked, locked: mine && micMuted, youMuted: isMuted(id, "monitor"), streamMuted: isMuted(id, "stream") }
+        var info = { icon: iconOf(c), label: c.label || "", alert: false, apps: false, fixed: false, linked: !!c.linked, locked: hasMic(c) && micMuted, youMuted: isMuted(id, "monitor"), streamMuted: isMuted(id, "stream") }
         if (mine) {
             info.icon = micMuted ? "mic-off" : "mic"
             info.alert = micMuted || !!(c.mutes && c.mutes.chat)
@@ -196,6 +199,7 @@ ApplicationWindow {
         var names = inputs.concat(apps.map(function(a) { return a.name })), playing = apps.filter(function(a) { return a.playing }).length
         info.apps = id !== "desktop"
         info.sub = names.length ? names[0] + (names.length > 1 ? " +" + (names.length - 1) : "") : id === "desktop" ? "Other apps" : "No apps yet"
+        if (info.locked) { info.alert = true; info.sub = "Muted with your mic" }
         info.long = id === "desktop" ? "Every other app" : names.length === 0 ? "No apps yet" : (inputs.length ? countWords(inputs.length, "input") + (apps.length ? ", " : "") : "") + (apps.length ? countWords((c.apps || []).length, "app") + (playing ? ", " + playing + " playing" : "") : "")
         return info
     }
@@ -217,9 +221,11 @@ ApplicationWindow {
     }
 
     // keys (F1 lists them)
-    Shortcut { sequence: "Ctrl+K"; onActivated: { if (search.visible) search.close(); else search.open() } }
+    // (0.16.0-beta.12: not over a dialog, where what the search did happened out of sight behind it. On air gives way.)
+    readonly property bool freeToGo: Theme.openDialogs === 0 || shown(onAirLoader)
+    Shortcut { sequence: "Ctrl+K"; enabled: search.visible || win.freeToGo; onActivated: { if (search.visible) search.close(); else { if (win.shown(onAirLoader)) onAirLoader.item.close(); search.open() } } }
     Shortcut { sequence: "Ctrl+M"; context: Qt.ApplicationShortcut; onActivated: win.setMicMuted(!win.micMuted) }
-    Shortcut { sequence: "Ctrl+,"; onActivated: win.tab = win.tab === 1 ? 0 : 1 }
+    Shortcut { sequence: "Ctrl+,"; enabled: win.freeToGo && !search.visible; onActivated: win.tab = win.tab === 1 ? 0 : 1 }
     Shortcut { sequence: "Ctrl+H"; onActivated: win.toggleHear() }
     Shortcut { sequence: "Ctrl+Shift+G"; onActivated: win.say(mixer.mark_glitch()) }
     Shortcut { sequence: "F11"; onActivated: win.toggleFullScreen() }
@@ -233,7 +239,7 @@ ApplicationWindow {
     Shortcut { sequence: "B"; enabled: win.mixing; onActivated: win.flipMute("stream") }
     Shortcut { sequence: "L"; enabled: win.mixing; onActivated: win.flipLink() }
     // (an open dialog takes Escape itself before a window shortcut sees it)
-    Shortcut { sequence: "Escape"; enabled: (win.tuning !== "" || win.panelOpen) && !search.visible; onActivated: { if (win.panelOpen) win.panelOpen = false; else win.closeTuning() } }
+    Shortcut { sequence: "Escape"; enabled: (win.tuning !== "" || win.panelOpen) && !search.visible && Theme.openDialogs === 0; onActivated: { if (win.panelOpen) win.panelOpen = false; else win.closeTuning() } }
     function setMicMuted(on) { if (mixer.demo) demoMuted = on; else mixer.set_mic_muted(on) }
 
     property int appsAttention: 0
@@ -381,7 +387,7 @@ ApplicationWindow {
             x: parent.width - width; y: top.height; height: parent.height - y - statusBar.height
             onClosed: win.panelOpen = false
             onMenuAsked: function(channel, from) {
-                cardMenu.channel = channel
+                cardMenu.asked = channel
                 var p = from.mapToItem(shell, from.width, from.height)
                 cardMenu.x = Math.max(8, Math.min(shell.width - cardMenu.width - 8, p.x - cardMenu.width))
                 cardMenu.y = Math.max(8, Math.min(shell.height - cardMenu.implicitHeight - 8, p.y + 6))
@@ -507,7 +513,8 @@ ApplicationWindow {
         anchors.bottom: parent.bottom; width: parent.width; height: 44
         color: Theme.stream
         Words { x: 18; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 120; elide: Text.ElideRight; text: mixer.problem; color: Theme.ink; weight: 1 }
-        HudButton { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; height: 28; text: "Reset"; onClicked: demoDialog.open() }
+        // (0.16.0-beta.12: only when they could not be read. When a save failed it was offered too, and would have reset them)
+        HudButton { visible: mixer.demo; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; height: 28; text: "Reset"; onClicked: demoDialog.open() }
     }
     function lazy(l) { l.active = true; return l.item }
     function shown(l) { return l.item !== null && l.item.visible }
@@ -535,6 +542,7 @@ ApplicationWindow {
         var k = key.toLowerCase(), n = (name || "").toLowerCase()
         // (0.16.0-beta.10: a game from Epic, Lutris or Bottles plays under its program's name, not the one its channel holds)
         var known = appAliases[k] || appAliases[n] || ""
+        if ((engineLive.on_channel || {})[key]) return true
         return win.channels.some(function(c) { return (c.apps || []).some(function(a) { a = a.toLowerCase(); return a === k || a === n || (known !== "" && a === known) }) })
     }
     // the best guess for a new app's channel, by its name
@@ -826,7 +834,7 @@ ApplicationWindow {
         if (bad.length) out += "\n\nA command in `this style` goes in a terminal (Konsole, GNOME Terminal…): select it, copy, paste, and press Enter."
         return out
     }
-    function raiseWindow() { win.show(); win.raise(); win.requestActivate() }
+    function raiseWindow() { if (win.visibility === Window.Minimized) win.showNormal(); else win.show(); win.raise(); win.requestActivate() }
     function sourceName(name) {
         for (var i = 0; i < sourceList.length; i++) if (sourceList[i][0] === name) return sourceList[i][1]
         return name
@@ -836,7 +844,7 @@ ApplicationWindow {
     property alias addSheet: addSheetItem
     ChannelDialogs { id: dialogsItem; parent: shell; anchors.fill: parent; mixer: theMixer; live: win.engineLive; sources: win.sourceList; apps: win.appList; channels: win.channels }
     AddChannelSheet { id: addSheetItem; parent: shell; win: win }
-    ChannelMenu { id: cardMenu; parent: shell; win: win; channel: null }
+    ChannelMenu { id: cardMenu; parent: shell; win: win }
     MeasureDialog {
         id: measure
         parent: shell
@@ -876,9 +884,13 @@ ApplicationWindow {
     // updates: checked once a day at start (Settings › Updates), shown in the top bar
     property var update: ({})
     function readUpdate() { var t = mixer.update_state(); if (t) win.update = JSON.parse(t) }
+    // (0.16.0-beta.12: and every day after that. It looked once, at the start, so a Sluice left on in the tray never heard of
+    // an update. Not while one is being downloaded or waits to go in.)
+    property bool lookedForUpdate: false
     Timer {
-        interval: 15000; running: !mixer.demo && mixer.snapshot === "" && !!win.settings.check_daily
-        onTriggered: mixer.check_daily(!!win.settings.auto_update)
+        interval: win.lookedForUpdate ? 24 * 3600 * 1000 : 15000; repeat: true
+        running: !mixer.demo && mixer.snapshot === "" && !!win.settings.check_daily
+        onTriggered: { win.lookedForUpdate = true; if (["checking", "downloading", "ready"].indexOf(win.update.state || "") < 0) mixer.check_daily(!!win.settings.auto_update) }
     }
 
     // the tray (optional: see Tray.qml), and what closing the window does (Settings › Startup and display)
@@ -902,8 +914,10 @@ ApplicationWindow {
                 return ""
             })
             item.tooltip = Qt.binding(function() { return "Sluice: " + (win.micMuted ? "microphone muted" : "microphone live") })
-            item.toggleWindow.connect(function() { if (win.visible) win.hide(); else { win.show(); win.raise(); win.requestActivate() } })
-            item.openOnAir.connect(function() { win.show(); lazy(onAirLoader).open() })
+            // (0.16.0-beta.12: a minimized window comes back; it was hidden, and took a second click)
+            item.toggleWindow.connect(function() { if (win.looking()) win.hide(); else win.raiseWindow() })
+            item.openOnAir.connect(function() { win.raiseWindow(); lazy(onAirLoader).open() })
+            item.muteMe.connect(function() { win.setMicMuted(!win.micMuted) })
             item.quitSluice.connect(function() { win.quitting = true; Qt.quit() })
         }
     }
@@ -924,6 +938,8 @@ ApplicationWindow {
         // after an update, once: what's new in this version (not on the first start, and not in the demo or a snapshot)
         interval: 800; running: true
         onTriggered: {
+            var note = mixer.demo ? "" : mixer.start_note()
+            if (note) { win.say(note); return }
             var seen = win.settings.notified_version || ""
             if (!mixer.demo && mixer.snapshot === "" && seen !== "" && seen !== mixer.version) {
                 var notes = mixer.whats_new()
@@ -936,8 +952,12 @@ ApplicationWindow {
     Connections {
         target: mixer
         function onControl_asked(asked) {
-            if (asked.indexOf("show") >= 0) { win.show(); win.raise(); win.requestActivate() }
-            if (asked.indexOf("on-air") >= 0) win.toggleOnAir()
+            if (asked.indexOf("show") >= 0) win.raiseWindow()
+            if (asked.indexOf("on-air") >= 0) {
+                // (0.16.0-beta.12: with the window in the tray the panel opened inside it, where nobody could see it)
+                if (win.looking()) win.toggleOnAir()
+                else { win.raiseWindow(); win.lazy(onAirLoader).open() }
+            }
         }
         function onQuit_asked() { Qt.quit() }
         function onUpdate_changed() { win.readUpdate() }
@@ -953,6 +973,8 @@ ApplicationWindow {
             if (!text) return
             var l = JSON.parse(text)
             win.engineLive = l
+            // (0.16.0-beta.12: switched by `sluice ctl hear-broadcast` too, which the window did not notice)
+            if (l.hear_broadcast !== undefined && win.hearing !== l.hear_broadcast) win.hearing = l.hear_broadcast
             win.keepDevices(l)
             win.noticeLive(l)
             var out = {}
@@ -1017,7 +1039,7 @@ ApplicationWindow {
             else if (v === "apps") dialogs.openApps(win.channels.find(function(c) { return c.id === "music" }) || win.channels[1])
             else if (v === "rename") dialogs.openRename(win.channels.find(function(c) { return c.id === "music" }) || win.channels[1])
             else if (v === "add") addSheetItem.start()
-            else if (v === "menu") { cardMenu.channel = win.channels.find(function(c) { return c.id === "music" }) || win.channels[1]; cardMenu.x = Math.max(8, shell.width / 2 - 100); cardMenu.y = 90; cardMenu.open() }
+            else if (v === "menu") { cardMenu.asked = win.channels.find(function(c) { return c.id === "music" }) || win.channels[1]; cardMenu.x = Math.max(8, shell.width / 2 - 100); cardMenu.y = 90; cardMenu.open() }
             else if (v === "firstrun") firstRun.open()
             else if (v === "firstrun2") { firstRun.open(); firstRun.step = 1 }
             else if (v === "firstrun3") { firstRun.open(); firstRun.step = 2 }

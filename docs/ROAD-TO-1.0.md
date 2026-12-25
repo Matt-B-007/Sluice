@@ -27,7 +27,8 @@ Wave XLR Pro. A report (`sluice --report`) from each of these, with nothing seri
 ### This round
 - [x] Muting the microphone on the stream mutes it in OBS (0.16.0-beta.8)
 - [x] The new look, on every screen, with a mute for You and one for Stream on every channel (0.16.0-beta.10)
-- [ ] A search for bugs and gaps through every button, screen and setting, long runs, and things unplugged while in use
+- [x] A search for bugs and gaps through every button, screen and setting, long runs, and things unplugged while in use
+  (0.16.0-beta.12)
 
 ### Installs like any other app
 - [x] The one-command install (`get.sh`) and the release zip (`install.sh`)

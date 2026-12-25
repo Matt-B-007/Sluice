@@ -154,7 +154,7 @@ impl qobject::Mixer {
             .map(str::to_string)
             .or_else(|| crate::measure::real_default_sink(&crate::engine::state_file()));
         let Some(sink) = device else {
-            return QString::from("Sluice does not know your headphones yet. Choose them on the Output card, then try again.");
+            return QString::from("Sluice does not know your headphones yet. Choose them in Settings › Sound, then try again.");
         };
         if HEAR.0.load(std::sync::atomic::Ordering::Relaxed) != 0 {
             HEAR.1.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -162,7 +162,25 @@ impl qobject::Mixer {
         }
         HEAR.1.store(false, std::sync::atomic::Ordering::Relaxed);
         HEAR.0.store(1, std::sync::atomic::Ordering::Relaxed);
-        let source = format!("sluice_solo_{channel}_mic");
+        // (0.16.0-beta.12) muted in voice chats, Sluice: Mic is silent: it recorded five seconds of nothing. OBS's copy of your
+        // microphone is heard then, unless that is muted too.
+        let muted = |what: &str| {
+            data["channels"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|c| c["id"] == channel.as_str() && c["mutes"][what] == true)
+        };
+        let source = match (muted(crate::engine::CHAT), muted(crate::engine::STREAM)) {
+            (false, _) => format!("sluice_solo_{channel}_mic"),
+            (true, false) => crate::engine::MIC_FEED_SOURCE.to_string(),
+            (true, true) => {
+                HEAR.0.store(0, std::sync::atomic::Ordering::Relaxed);
+                return QString::from(
+                    "Your microphone is muted on your stream and in voice chats, so there is nothing to hear. Unmute it for one of them, then try again.",
+                );
+            }
+        };
         crate::note!("sluice: play back 5 s: {source} for 5 s, then on {sink}");
         std::thread::spawn(move || {
             let result = crate::measure::hear_back(&source, &sink, HEAR_SECONDS, &HEAR.0, &HEAR.1);
@@ -244,8 +262,8 @@ impl qobject::Mixer {
         let Some(source) = crate::measure::source_for(&devices, &crate::engine::state_file())
         else {
             return QString::from(
-                "No microphone is chosen for this channel yet, so there is nothing to listen to. Pick the microphone on \
-                 the channel's input first, then measure again.",
+                "No microphone is chosen for this channel yet, so there is nothing to listen to. Choose one in \
+                 Settings › Sound first, then measure again.",
             );
         };
         // the effects ahead of the gate, which the room is judged through (Measure my room only)

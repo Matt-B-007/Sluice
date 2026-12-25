@@ -14,7 +14,7 @@ FocusScope {
     property int at: 0
     property var all: []
     function open() { all = win.searchable(); field.text = ""; at = 0; visible = true; field.input.forceActiveFocus() }
-    function close() { visible = false; parent.forceActiveFocus() }
+    function close() { visible = false; Theme.focusBack(parent) }
     function refresh() { all = win.searchable() }
     readonly property var heads: ({ "do": "Do something", "channel": "Channels", "setting": "Settings" })
     // [{kind, icon, title, sub, words, keys, run, state}, …] that fit, the best first within each kind

@@ -35,7 +35,7 @@ Rectangle {
         }
         Words {
             id: more
-            visible: !root.temporary && !root.narrow && x + implicitWidth < said.width
+            visible: !root.temporary && !root.narrow && root.win.soundRuns && x + implicitWidth < said.width
             x: words.x + words.width + 10; anchors.verticalCenter: parent.verticalCenter
             text: (root.win.health.delay ? root.win.health.delay + " delay" : "") + (root.win.settings.duck_music && root.win.layout === "full" ? ", music lowers while you talk" : "")
             color: Theme.dim

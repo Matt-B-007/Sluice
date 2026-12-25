@@ -99,8 +99,34 @@ fn main() {
         .is_ok()
     {
         // Sluice already runs: its window comes to the front (one Sluice at a time)
+        if args.iter().any(|a| a == "--reset") {
+            // (0.16.0-beta.12: said; it showed the window and reset nothing)
+            eprintln!("sluice: Sluice is running, so nothing was reset. Quit it first (Ctrl+Q in its window), then run sluice --reset.");
+            std::process::exit(1);
+        }
         return;
     }
+    let real = !args
+        .iter()
+        .any(|a| a == "--demo" || a == "--rollback" || a == "--version")
+        && args.get(1).map(String::as_str) != Some("ctl")
+        && std::env::var_os("SLUICE_SNAPSHOT").is_none();
+    // (held until the program ends; starting again after an update lets go of it by itself)
+    let _only_one = if real {
+        let ask = if args.iter().any(|a| a == "--on-air") {
+            "on-air"
+        } else if args.iter().any(|a| a == "--mute-mic") {
+            "mic-mute"
+        } else {
+            "show"
+        };
+        match control::only_one(&serde_json::json!({"cmd": ask})) {
+            Some(lock) => lock,
+            None => return,
+        }
+    } else {
+        None
+    };
     if args.get(1).map(String::as_str) == Some("ctl") {
         std::process::exit(control::run_cli(&args[2..]));
     }
@@ -227,7 +253,9 @@ fn main() {
             .or_else(|| std::env::current_exe().ok());
         if let Some(exe) = exe {
             use std::os::unix::process::CommandExt;
-            let err = std::process::Command::new(exe).args(&args[1..]).exec();
+            // (0.16.0-beta.12: not --reset again, which cleared the settings a second time when an update restarted Sluice)
+            let again = args[1..].iter().filter(|a| *a != "--reset");
+            let err = std::process::Command::new(exe).args(again).exec();
             crate::note!("sluice: could not start again: {err}");
         }
     }

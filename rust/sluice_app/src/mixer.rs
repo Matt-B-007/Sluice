@@ -64,14 +64,16 @@ pub fn stop_engine() {
     if let Ok(mut o) = OBS.lock() {
         o.take();
     }
+    let engine = ENGINE.lock().ok().and_then(|mut e| e.take());
+    if let Some(e) = engine {
+        e.stop();
+    }
+    // (0.16.0-beta.12: after the engine. A Sluice opened again while this one was still giving your devices back took them at
+    // the same moment; it asks this socket first, and now waits until this one is done.)
     if let Ok(mut l) = LISTENER.lock() {
         if let Some(mut listener) = l.take() {
             listener.close();
         }
-    }
-    let engine = ENGINE.lock().ok().and_then(|mut e| e.take());
-    if let Some(e) = engine {
-        e.stop();
     }
 }
 
@@ -221,11 +223,166 @@ pub fn read_settings_file(path: &std::path::Path, version: Option<i64>) -> Resul
         return Err("That file does not look like Sluice settings, so nothing was changed.".into());
     }
     let mut data = data;
-    for what in sluice_dsp::service::settings::check(&mut data) {
+    let mut fixed = sluice_dsp::service::settings::check(&mut data);
+    fixed.extend(complete(&mut data));
+    for what in fixed {
         crate::note!("sluice: settings in {}: {what}", path.display());
     }
     Ok(data)
 }
+
+/// What Sluice cannot do without, put back from a fresh Sluice's settings when a file lacks it (0.16.0-beta.12): any channel at
+/// all, Desktop (the default output while Sluice runs), You and Stream. Without them there was no sound and no word why.
+pub fn complete(data: &mut Value) -> Vec<String> {
+    let fresh: Value = serde_json::from_str(FRESH).unwrap_or(Value::Null);
+    let mut out = vec![];
+    if !data.is_object() {
+        return out;
+    }
+    if data["version"].as_i64().is_none() {
+        data["version"] = fresh["version"].clone();
+    }
+    if data["channels"].as_array().is_none_or(|c| c.is_empty()) {
+        data["channels"] = fresh["channels"].clone();
+        out.push("there were no channels (a fresh Sluice's are used)".to_string());
+    }
+    for (list, ids) in [
+        ("channels", &[crate::engine::DESKTOP][..]),
+        (
+            "mixes",
+            &[crate::engine::MONITOR, crate::engine::STREAM][..],
+        ),
+    ] {
+        if !data[list].is_array() {
+            data[list] = Value::Array(vec![]);
+        }
+        for id in ids {
+            let has = |l: &Value| {
+                l.as_array()
+                    .and_then(|a| a.iter().find(|x| x["id"] == *id).cloned())
+            };
+            if has(&data[list]).is_none() {
+                if let (Some(one), Some(all)) = (has(&fresh[list]), data[list].as_array_mut()) {
+                    all.push(one);
+                    out.push(format!("{id} was missing from the {list}, and is back"));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Settings from an older Sluice brought up to date: one of each effect, and where each voice started. True when anything
+/// changed.
+fn bring_up_to_date(data: &mut Value, presets: &std::path::Path) -> bool {
+    let mut tidied = false;
+    for (channel, n) in crate::edit::single_effects(data) {
+        crate::note!(
+            "sluice: {channel}: {n} extra copies of its effects taken off (made by a drag before 0.16.0-beta.10)"
+        );
+        tidied = true;
+    }
+    for what in crate::presets::tidy(data, &crate::presets::load_mine(presets)) {
+        crate::note!("sluice: voice: {what} (kept once, for settings from before 0.16.0-beta.2)");
+        tidied = true;
+    }
+    tidied
+}
+
+/// The settings as Sluice starts (load_settings).
+#[derive(Debug, Default)]
+pub struct Loaded {
+    pub data: Value,
+    /// they cannot be reached at all (not allowed, a broken disk): the demo is shown and nothing is written
+    pub problem: String,
+    /// a word for the window: damaged settings were put aside, and which ones are used instead
+    pub said: String,
+    /// to be saved at once (a first start, or put right)
+    pub save: bool,
+}
+
+/// Reads the settings file. (0.16.0-beta.12) One that is damaged (empty after a power cut, half written, not settings at all) is
+/// put aside as config.unreadable.json and the newest of the saved earlier versions is used, or a fresh Sluice's. It was
+/// meant to show the demo with a Reset button, but the window had no settings at all then: it stayed empty, carried no
+/// sound and could not be closed.
+pub fn load_settings(path: &std::path::Path) -> Loaded {
+    let fresh = || serde_json::from_str(FRESH).unwrap_or(Value::Null);
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Loaded {
+                data: fresh(),
+                save: true,
+                ..Default::default()
+            }
+        }
+        // (not one that is only not there: it was taken for a first start, and fresh settings were saved over yours)
+        Err(e) => {
+            return Loaded {
+                data: serde_json::from_str(DEMO).unwrap_or(Value::Null),
+                problem: format!(
+                    "Your settings could not be read ({e}); the demo mixer is shown and nothing is saved."
+                ),
+                ..Default::default()
+            }
+        }
+    };
+    let why = match serde_json::from_slice::<Value>(&bytes) {
+        Ok(mut data) if data.is_object() => {
+            let mut fixed = sluice_dsp::service::settings::check(&mut data);
+            let missing = complete(&mut data);
+            let save = !missing.is_empty();
+            fixed.extend(missing);
+            for what in fixed {
+                crate::note!("sluice: settings: {what}");
+            }
+            return Loaded {
+                data,
+                save,
+                ..Default::default()
+            };
+        }
+        Ok(_) => "they are not a set of named values".to_string(),
+        Err(e) => e.to_string(),
+    };
+    let aside = path.with_file_name("config.unreadable.json");
+    if let Err(e) = std::fs::rename(path, &aside) {
+        return Loaded {
+            data: serde_json::from_str(DEMO).unwrap_or(Value::Null),
+            problem: format!(
+                "Your settings are damaged and could not be put aside ({e}); the demo mixer is shown and nothing is saved."
+            ),
+            ..Default::default()
+        };
+    }
+    let earlier = sluice_dsp::service::settings::list_backups(path)
+        .into_iter()
+        .find_map(|p| read_settings_file(&p, None).ok().map(|d| (d, p)));
+    let (data, used) = match earlier {
+        Some((data, p)) => (
+            data,
+            format!("the ones saved {}", backup_label(&p).replace("  ", " ")),
+        ),
+        None => (
+            fresh(),
+            "a fresh Sluice's (there were no earlier ones)".into(),
+        ),
+    };
+    crate::note!(
+        "sluice: settings: damaged ({why}); put aside as config.unreadable.json, and used {used}"
+    );
+    Loaded {
+        data,
+        said: format!(
+            "Your settings file was damaged, so Sluice uses {used}.\n\nThe damaged file is kept as config.unreadable.json in the settings folder. Earlier settings are in Settings › Backup and reset."
+        ),
+        save: true,
+        ..Default::default()
+    }
+}
+
+/// What load_settings had to say, until the window has asked for it (start_note).
+static START_NOTE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 /// "Dec 08, 07:05  (6 channels) · before 0.15.0-beta.17" for config-20261208-070512[-before-0.15.0-beta.17].json.
 pub fn backup_label(path: &std::path::Path) -> String {
@@ -321,13 +478,9 @@ pub use crate::paths::config_path;
 
 /// Writes the settings whole or not at all (a temporary file, then a rename), readable by you alone.
 fn write_settings(path: &std::path::Path, data: &Value) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("json.tmp");
     let text = serde_json::to_string_pretty(data).map_err(std::io::Error::other)?;
     // the file being replaced is kept as one of the last few versions (every 15 minutes at most), for Settings › Backup
     // and reset › Go back to earlier settings; a backup that cannot be made never stops the save
@@ -340,6 +493,15 @@ fn write_settings(path: &std::path::Path, data: &Value) -> std::io::Result<()> {
     ) {
         crate::note!("sluice: could not keep a backup of the settings: {e}");
     }
+    write_whole(path, &text)
+}
+
+/// Settings written to a file of your choice (Export). (0.16.0-beta.12: apart from write_settings, which keeps the file being
+/// replaced: exporting over an earlier export made a "backups" folder beside it, in your home folder.)
+fn write_whole(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let tmp = path.with_extension("json.tmp");
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create(true)
@@ -411,6 +573,9 @@ pub mod qobject {
         fn set_mic_muted(self: Pin<&mut Mixer>, muted: bool);
         #[qinvokable]
         fn mic_muted(self: &Mixer) -> bool;
+        /// What the window should say once as it opens (damaged settings put aside), or "".
+        #[qinvokable]
+        fn start_note(self: &Mixer) -> QString;
         /// This version's part of the changelog Sluice carries (data/CHANGELOG.md), for What's new.
         #[qinvokable]
         fn whats_new(self: &Mixer) -> QString;
@@ -487,7 +652,7 @@ pub mod qobject {
         fn update_state(self: &Mixer) -> QString;
         /// Goes back to the version before the last update (the window then restarts).
         #[qinvokable]
-        fn go_back(self: &Mixer) -> QString;
+        fn go_back(self: Pin<&mut Mixer>) -> QString;
         /// Starts Sluice again (to put an update in) and quits this one.
         #[qinvokable]
         fn restart(self: &Mixer);
@@ -584,45 +749,26 @@ impl cxx_qt::Initialize for qobject::Mixer {
     fn initialize(mut self: Pin<&mut Self>) {
         WINDOW_UP.store(true, std::sync::atomic::Ordering::Relaxed);
         let start = start();
-        let mut problem = String::new();
-        let mut data = if start.demo {
-            serde_json::from_str(DEMO).unwrap_or(Value::Null)
+        let Loaded {
+            mut data,
+            problem,
+            said,
+            mut save,
+        } = if start.demo {
+            Loaded {
+                data: serde_json::from_str(DEMO).unwrap_or(Value::Null),
+                ..Default::default()
+            }
         } else {
-            match std::fs::read_to_string(config_path()) {
-                Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-                    problem = format!("Your settings could not be read ({e}); the demo mixer is shown and nothing is saved.");
-                    Value::Null
-                }),
-                Err(_) => serde_json::from_str(FRESH).unwrap_or(Value::Null),
-            }
+            load_settings(&config_path())
         };
-        // (0.15.0-beta.29) a value that is wrong goes back to its default, and the log says which
-        let mut tidied = false;
-        if problem.is_empty() {
-            for what in sluice_dsp::service::settings::check(&mut data) {
-                crate::note!("sluice: settings: {what}");
-            }
-            // (0.16.0-beta.2) settings from before: where each voice started (the nearest style and room), kept once
-            if !start.demo {
-                for (channel, n) in crate::edit::single_effects(&mut data) {
-                    crate::note!(
-                        "sluice: {channel}: {n} extra copies of its effects taken off (made by a drag before 0.16.0-beta.10)"
-                    );
-                    tidied = true;
-                }
-                for what in crate::presets::tidy(
-                    &mut data,
-                    &crate::presets::load_mine(&Self::presets_file()),
-                ) {
-                    crate::note!(
-                        "sluice: voice: {what} (kept once, for settings from before 0.16.0-beta.2)"
-                    );
-                    tidied = true;
-                }
-            }
+        // (0.16.0-beta.2) settings from before: where each voice started (the nearest style and room), kept once
+        if problem.is_empty() && !start.demo {
+            save |= bring_up_to_date(&mut data, &Self::presets_file());
         }
-        // no settings file yet: a fresh start, saved right away (it was the demo, where nothing is saved)
-        let first_run = !start.demo && problem.is_empty() && !config_path().is_file();
+        if let Ok(mut n) = START_NOTE.lock() {
+            *n = said;
+        }
         let demo = start.demo || !problem.is_empty();
         if !demo {
             let _ = sluice_dsp::service::settings::backup_before(
@@ -679,8 +825,7 @@ impl cxx_qt::Initialize for qobject::Mixer {
             }
         }
         // (a snapshot draws the window and quits: it never writes your settings)
-        self.as_mut()
-            .publish((first_run || tidied) && start.snapshot.is_empty());
+        self.as_mut().publish(save && start.snapshot.is_empty());
     }
 }
 
@@ -709,9 +854,18 @@ impl qobject::Mixer {
                 let this = self.as_ref();
                 write_settings(&config_path(), &this.rust().data)
             };
-            if let Err(e) = written {
-                let message = format!("Your settings could not be saved: {e}");
-                self.as_mut().set_problem(QString::from(message.as_str()));
+            match written {
+                Err(e) => {
+                    let message = format!(
+                        "Your settings could not be saved ({e}). Sluice tries again at your next change."
+                    );
+                    self.as_mut().set_problem(QString::from(message.as_str()));
+                }
+                // (0.16.0-beta.12: it stayed, red across the window, after the next save had worked)
+                Ok(()) if !self.as_ref().problem().is_empty() => {
+                    self.as_mut().set_problem(QString::default());
+                }
+                Ok(()) => {}
             }
         }
     }
@@ -1078,7 +1232,9 @@ impl qobject::Mixer {
             "sources": l.sources,
             "apps": l.apps,
             "same_game": l.same_game,
+            "on_channel": l.on_channel,
             "mic_muted": MIC_MUTED.load(std::sync::atomic::Ordering::Relaxed),
+            "hear_broadcast": HEAR_BROADCAST.load(std::sync::atomic::Ordering::Relaxed),
             "health": health,
             "moves": l.moves.iter().rev().take(5).map(|(a, k, w)| serde_json::json!([a, k, w])).collect::<Vec<_>>(),
             "moves_total": l.moves_total,
@@ -1193,6 +1349,95 @@ mod tests {
             backup_label(&backup),
             "Dec 08, 07:05  (3 channels)  · before 0.15.0-beta.17"
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn folder(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("sluice-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// (0.16.0-beta.12) damaged settings left an empty window that carried no sound and could not be closed
+    #[test]
+    fn damaged_settings_are_put_aside_and_the_last_good_ones_used() {
+        let dir = folder("damaged");
+        let path = dir.join("config.json");
+        // none yet: a first start
+        let l = load_settings(&path);
+        assert!(l.save && l.problem.is_empty() && l.said.is_empty());
+        assert!(l.data["channels"].as_array().unwrap().len() >= 5);
+        for bad in [
+            &b""[..],
+            b"null",
+            b"[]",
+            b"{\"version\": 2,",
+            b"\xff\xfe\x00",
+        ] {
+            std::fs::write(&path, bad).unwrap();
+            let l = load_settings(&path);
+            assert!(l.save && l.problem.is_empty(), "{bad:?}");
+            assert!(l.said.contains("a fresh Sluice's"), "{}", l.said);
+            assert!(l.data["channels"].as_array().unwrap().len() >= 5);
+            assert!(!path.exists());
+            assert_eq!(
+                std::fs::read(dir.join("config.unreadable.json")).unwrap(),
+                bad
+            );
+        }
+        // with earlier ones kept: the newest that can be read
+        std::fs::create_dir_all(dir.join("backups")).unwrap();
+        let mine = r#"{"version": 2, "channels": [{"id": "mic", "label": "Mine"}]}"#;
+        std::fs::write(dir.join("backups/config-20261201-080000.json"), mine).unwrap();
+        std::fs::write(dir.join("backups/config-20261202-080000.json"), "rubbish").unwrap();
+        std::fs::write(&path, "").unwrap();
+        let l = load_settings(&path);
+        assert_eq!(l.data["channels"][0]["label"], "Mine");
+        assert!(l.said.contains("Dec 01, 08:00"), "{}", l.said);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// (0.16.0-beta.12) without Desktop, You or Stream there was no sound, and no word why
+    #[test]
+    fn what_sluice_cannot_do_without_is_put_back() {
+        let ids = |d: &Value, list: &str| -> Vec<String> {
+            d[list]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x["id"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let mut d = serde_json::json!({"channels": [{"id": "mic"}], "mixes": [{"id": "stream", "gain_db": -3.0}]});
+        assert_eq!(complete(&mut d).len(), 2);
+        assert_eq!(ids(&d, "channels"), ["mic", "desktop"]);
+        assert_eq!(ids(&d, "mixes"), ["stream", "monitor"]);
+        assert_eq!(d["mixes"][0]["gain_db"], -3.0);
+        assert_eq!(d["version"], 2);
+        assert!(complete(&mut d).is_empty());
+        let mut d = serde_json::json!({});
+        complete(&mut d);
+        assert!(ids(&d, "channels").len() >= 5 && ids(&d, "mixes").len() == 2);
+        // a whole set of settings is left as it is
+        for whole in [FRESH, DEMO] {
+            let was: Value = serde_json::from_str(whole).unwrap();
+            let mut now = was.clone();
+            assert!(complete(&mut now).is_empty());
+            assert_eq!(was, now);
+        }
+    }
+
+    /// (0.16.0-beta.12) exporting over an earlier export made a "backups" folder beside it
+    #[test]
+    fn an_export_leaves_nothing_else_behind() {
+        let dir = folder("export");
+        let path = dir.join("mine.json");
+        for text in ["{}", "{\"a\": 1}"] {
+            write_whole(&path, text).unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"a\": 1}\n");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

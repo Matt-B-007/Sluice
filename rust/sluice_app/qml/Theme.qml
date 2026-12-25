@@ -16,6 +16,12 @@ QtObject {
     function px(n) { return Math.round(n * textScale) }
     property string dataDir: ""
     property int openDialogs: 0      // (0.16.0-beta.10: while one is open, the mixer's letter keys do nothing behind it)
+    // (0.16.0-beta.12) what is open, the last one on top. When it closes, the one under it gets the keys again: they went to
+    // nothing, so Escape no longer closed first run after Tune my mic, or a dialog the search had been opened over.
+    property var openStack: []
+    function opened(item) { openStack = openStack.filter(function(x) { return x !== item }).concat([item]); openDialogs = openStack.length }
+    function closed(item) { openStack = openStack.filter(function(x) { return x !== item }); openDialogs = openStack.length }
+    function focusBack(fallback) { if (openStack.length) openStack[openStack.length - 1].forceActiveFocus(); else if (fallback) fallback.forceActiveFocus() }
     // how often the moving parts redraw: 30 times a second, 15 with Reduce motion
     readonly property int frameMs: reduce ? 66 : 33
 

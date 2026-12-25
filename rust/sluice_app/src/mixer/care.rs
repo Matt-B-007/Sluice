@@ -183,15 +183,30 @@ impl qobject::Mixer {
         )
     }
 
-    pub fn go_back(&self) -> QString {
+    pub fn start_note(&self) -> QString {
+        let said = START_NOTE
+            .lock()
+            .map(|mut n| std::mem::take(&mut *n))
+            .unwrap_or_default();
+        QString::from(said.as_str())
+    }
+
+    pub fn go_back(mut self: Pin<&mut Self>) -> QString {
         // (0.16.0-beta.2) the demo changes nothing of your real Sluice
-        if *self.demo() {
+        if *self.as_ref().demo() {
             return QString::from("The demo changes nothing: start Sluice without --demo to go back to the version before.");
         }
         match crate::update::install_root().and_then(|root| crate::update::rollback(&root)) {
-            Ok(v) => QString::from(
-                format!("Went back to Sluice {v}. Start Sluice again to use it.").as_str(),
-            ),
+            Ok(v) => {
+                // (0.16.0-beta.12) the version you left is passed over by the daily look, as if you had pressed Skip: with
+                // Updates on "By themselves" it was downloaded again fifteen seconds later and went in at the next start
+                self.as_mut().rust_mut().data["skipped_version"] =
+                    Value::from(env!("SLUICE_VERSION"));
+                self.publish(true);
+                QString::from(
+                    format!("Went back to Sluice {v}. Start Sluice again to use it.").as_str(),
+                )
+            }
             Err(e) => QString::from(e.as_str()),
         }
     }
@@ -266,7 +281,7 @@ impl qobject::Mixer {
         self.as_mut().rust_mut().data = fresh;
         self.as_mut().publish(true);
         crate::note!("sluice: settings reset to the defaults (yours are kept with the backups)");
-        QString::from("Done: every setting is back to how a fresh Sluice starts. Your previous ones are kept: Go back to earlier settings lists them as “before reset”.")
+        QString::from("Done: every setting is back to how a fresh Sluice starts. Your previous ones are kept: Earlier settings lists them as “before reset”.")
     }
 
     pub fn folder(&self, kind: &QString) -> QString {
@@ -287,7 +302,10 @@ impl qobject::Mixer {
             return QString::from("No file was chosen.");
         }
         QString::from(
-            match write_settings(&path, &self.rust().data) {
+            match serde_json::to_string_pretty(&self.rust().data)
+                .map_err(std::io::Error::other)
+                .and_then(|text| write_whole(&path, &text))
+            {
                 Ok(()) => format!("Your settings are saved in {}.", path.display()),
                 Err(e) => format!("The settings could not be written there ({e})."),
             }
@@ -304,14 +322,23 @@ impl qobject::Mixer {
                 let _ = data;
                 "The demo uses no saved settings, so nothing was imported.".to_string()
             }
-            Ok(data) => {
+            Ok(mut data) => {
                 let config = config_path();
                 let now = sluice_dsp::service::settings::now_seconds();
-                let _ = sluice_dsp::service::settings::backup_as(&config, "import", now);
+                // (0.16.0-beta.12: as Start over does. It went on, and said that yours were kept)
+                if let Err(e) = sluice_dsp::service::settings::backup_as(&config, "import", now) {
+                    return QString::from(
+                        format!(
+                            "Your settings could not be kept aside ({e}), so nothing was imported."
+                        )
+                        .as_str(),
+                    );
+                }
+                bring_up_to_date(&mut data, &Self::presets_file());
                 self.as_mut().rust_mut().data = data;
                 self.as_mut().publish(true);
                 crate::note!("sluice: settings taken from {}", path.display());
-                "Done: Sluice uses these settings now. Your previous ones are kept: Go back to earlier settings lists them as “before import”.".to_string()
+                "Done: Sluice uses these settings now. Your previous ones are kept: Earlier settings lists them as “before import”.".to_string()
             }
         };
         QString::from(message.as_str())

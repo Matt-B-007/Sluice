@@ -112,6 +112,9 @@ Item {
         property real rest: 0
         property real target: NaN
         onWheel: function(w) {
+            // (0.16.0-beta.12: lying in a list or a panel it moves only once it is chosen, as every other slider does.
+            // Scrolling the channels in a narrow window turned your levels up and down on the way.)
+            if (!root.upright && !root.activeFocus) { w.accepted = false; return }
             w.accepted = true
             rest += w.angleDelta.y !== 0 ? w.angleDelta.y : w.pixelDelta.y * 4
             var notches = rest > 0 ? Math.floor(rest / 120) : Math.ceil(rest / 120)

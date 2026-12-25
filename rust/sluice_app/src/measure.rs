@@ -41,7 +41,7 @@ const STFT_N: usize = 1024;
 const STFT_HOP: usize = 256;
 
 const NOTHING_MESSAGE: &str = "I couldn't pick up any sound at all. Either your room is extremely quiet, or this microphone \
-isn't reaching Sluice (check the Mic channel's input and the mute buttons). If the Mic meter moves when you talk, the room is \
+isn't reaching Sluice (check your microphone in Settings › Sound, and its own mute). If the Mic meter moves when you talk, the room is \
 simply quiet, and the quietest gate setting (-60 dB) is fine.";
 const SHORT_MESSAGE: &str = "That was too short to measure. Please try again.";
 const UNCLEAR_ECHO: &str = "The echo died away too quickly to measure: your room may have very little echo. Leave the Echo \
@@ -443,7 +443,7 @@ pub fn record(
     seconds: f64,
     cancel: &AtomicBool,
 ) -> Result<(Vec<f32>, Vec<f32>, u32), String> {
-    let file = std::env::temp_dir().join(format!(
+    let file = recording_folder().join(format!(
         "sluice-measure-{}-{}.wav",
         std::process::id(),
         seconds as u32
@@ -530,6 +530,18 @@ pub fn real_default_sink(state_file: &Path) -> Option<String> {
         .map(str::to_string)
 }
 
+/// The player's name in PipeWire while you hear yourself (its "sluice_" is what the engine leaves alone).
+const PLAYBACK_NODE: &str = "sluice_playback";
+
+/// Where a recording of your microphone is kept while it is needed (0.16.0-beta.12): your own runtime folder, which nobody
+/// else on the computer can read. It was /tmp, where every user of the computer could.
+fn recording_folder() -> std::path::PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(std::path::PathBuf::from)
+        .filter(|d| d.is_dir())
+        .unwrap_or_else(std::env::temp_dir)
+}
+
 /// Hear myself (0.16.0-beta.1): `seconds` of `source` recorded with pw-record, then played on `sink` with pw-play.
 /// `stage` says where it is (1 recording, 2 playing); `cancel` stops either. The recording is deleted afterwards.
 pub fn hear_back(
@@ -539,7 +551,7 @@ pub fn hear_back(
     stage: &std::sync::atomic::AtomicU8,
     cancel: &AtomicBool,
 ) -> Result<(), String> {
-    let file = std::env::temp_dir().join(format!("sluice-hear-{}.wav", std::process::id()));
+    let file = recording_folder().join(format!("sluice-hear-{}.wav", std::process::id()));
     let run = |program: &str, args: Vec<String>, limit: Option<f64>| -> Result<(), String> {
         let mut child = std::process::Command::new(program)
             .args(&args)
@@ -619,7 +631,15 @@ pub fn hear_back(
         stage.store(2, Ordering::Relaxed);
         run(
             "pw-play",
-            vec!["--target".into(), sink.into(), path.clone()],
+            vec![
+                "--target".into(),
+                sink.into(),
+                // (0.16.0-beta.12) by a name of Sluice's own, so Sluice does not take it for an app: it was moved to
+                // Desktop, and your stream heard the recording too
+                "-P".into(),
+                format!("{{ node.name={PLAYBACK_NODE} }}"),
+                path.clone(),
+            ],
             None,
         )
     });
@@ -630,11 +650,12 @@ pub fn hear_back(
 
 /// Where the recording comes from: the channel's first chosen input, or your real default microphone.
 pub fn source_for(devices: &[String], state_file: &Path) -> Option<String> {
-    devices
-        .iter()
-        .find(|d| !d.is_empty())
-        .cloned()
-        .or_else(|| real_default_source(state_file))
+    // (0.16.0-beta.12: the first microphone, your default one too. With your default microphone and another on one channel it
+    // listened to the other; and what an output plays is no microphone.)
+    match devices.iter().find(|d| !d.ends_with(".monitor")) {
+        Some(d) if !d.is_empty() => Some(d.clone()),
+        _ => real_default_source(state_file),
+    }
 }
 
 /// A measurement running in the background, and what it found.
@@ -831,6 +852,17 @@ mod tests {
             Some("alsa_input.usb-mic")
         );
         assert_eq!(source_for(&[], &dir.join("missing.json")), None);
+        // (0.16.0-beta.12: the first microphone, your default one too; never what an output plays)
+        let both = ["".to_string(), "alsa_input.webcam".to_string()];
+        assert_eq!(source_for(&both, &state), source_for(&["".into()], &state));
+        let sound = [
+            "alsa_output.x.monitor".to_string(),
+            "alsa_input.webcam".into(),
+        ];
+        assert_eq!(
+            source_for(&sound, &state).as_deref(),
+            Some("alsa_input.webcam")
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

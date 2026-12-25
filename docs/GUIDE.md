@@ -31,7 +31,10 @@ The [README](../README.md) has what Sluice is, how to install it and the first r
 ## Microphones
 
 The Mic channel starts on **System default**, so it follows whichever microphone your system uses: plug in a headset
-that becomes the default and Sluice switches to it within a couple of seconds. Every connected microphone is also
+that becomes the default and Sluice switches to it within a couple of seconds. Your headphones do the same on *Your default
+output* (0.16.0-beta.12: both really do; Sluice looked once, as it started). Choose another one in the desktop's sound menu and
+Sluice uses it, and stays the default itself; unplug the one you use and Sluice goes on with the next, until yours is back.
+Every connected microphone is also
 listed under its ⋯ menu's *Microphones and inputs*, and a microphone plugged in while Sluice runs appears there within a couple
 of seconds. A microphone is only listed if the sound system exposes it as an input: if a USB device shows up as speakers
 only, `sluice --diagnose` says which sound-card profile to switch (`pactl set-card-profile ...`).
@@ -90,7 +93,7 @@ about: they play for whichever Windows program started them.
 - **OBS gets all your channels.** A fresh OBS records *Desktop Audio* and *Mic/Aux*. Desktop is Sluice: Desktop, which only
   has the apps on no channel, so on its own the stream would miss your browser, games, chat and music. When OBS records
   Sluice: Desktop and nothing else of Sluice's, Sluice points that recording at a hidden device with every channel except
-  your microphones, at your Stream levels; with Mic/Aux on Sluice: Mic the stream has everything, once. If you add a
+  your microphone (a second microphone or a capture card on a channel of its own is in it, since 0.16.0-beta.12), at your Stream levels; with Mic/Aux on Sluice: Mic the stream has everything, once. If you add a
   channel's own device or Sluice: Stream in OBS, Desktop Audio goes back to Sluice: Desktop (you are setting up your
   own sources).
 - **Voice chats use my Sluice mic.** Discord, Zoom, Teams, Slack, Mumble, TeamSpeak, Steam and browser calls set to your
@@ -152,8 +155,8 @@ the one you chose (your current ones are kept as a copy). Exporting never makes 
 **Start Sluice when I log in:** No, With its window, or In the tray (`sluice --autostart window|minimized|off` does
 the same).
 
-**When I close the window:** **Keep it in the tray** (the default when your desktop has a tray: the mixer keeps
-working and the tray icon brings the window back) or **Quit** (the virtual devices are removed and your own devices
+**When I close the window:** **Keep it in the tray** (the mixer keeps working and the tray icon brings the window back) or
+**Quit** (how a new Sluice starts: the virtual devices are removed and your own devices
 are the defaults again). Starting Sluice a second time also brings the window back, and Ctrl+Q always quits. If your
 desktop has no system tray (some GNOME setups need an extension for it), closing quits, so the window can never get lost.
 
@@ -318,7 +321,7 @@ default) gets only tested releases. **Beta** also gets test versions (pre-releas
 released. Switching from Beta back to Stable while running a test version asks whether to **go to the latest stable now**
 (an older version number, but tested) or **stay until stable is newer**, when the normal update simply carries on.
 
-**Settings › Updates › Updates** is one choice: **When I check**, **Tell me** (Sluice asks GitHub once a day, a moment after it starts, and an update button appears in the top
+**Settings › Updates › Updates** is one choice: **When I check**, **Tell me** (Sluice asks GitHub a moment after it starts, and once a day while it runs, and an update button appears in the top
 bar) or **By themselves** (also downloads and checks it in the background; it is installed when you close
 Sluice, never while you are in a call or a game).
 
@@ -400,9 +403,9 @@ program (`~/.local/share/sluice/program/bin/sluice`, or `~/.local/bin/sluice`), 
 search your `PATH`:
 
 ```bash
-~/.local/bin/sluice ctl mute mic                                  # toggle Mic mute (both mixes)
-~/.local/bin/sluice ctl mute music --mix listen                   # toggle Music in what you hear only (You; the command still says listen)
-~/.local/bin/sluice ctl level music --mix listen --step=-2        # 2 dB quieter (use --step=2 for louder)
+~/.local/bin/sluice ctl mute mic                                  # mute Mic for you and your stream; again: unmute both
+~/.local/bin/sluice ctl mute music --mix you                      # toggle Music in what you hear only
+~/.local/bin/sluice ctl level music --mix you --step=-2           # 2 dB quieter (use --step=2 for louder)
 ~/.local/bin/sluice ctl level game --set -10                      # set to exactly -10 dB
 ~/.local/bin/sluice ctl master broadcast --step=-3                # the Stream master (the command still says broadcast)
 ~/.local/bin/sluice ctl master-mute broadcast on                  # on, off or toggle
@@ -415,7 +418,7 @@ search your `PATH`:
 ~/.local/bin/sluice ctl status                                    # print every level and mute
 ```
 
-Channels are named by their id or label (`mic`, `Music`), mixes by `listen` or `broadcast`. Most Linux Stream Deck
+Channels are named by their id or label (`mic`, `Music`), mixes by `you` (or `listen`) and `stream` (or `broadcast`). Most Linux Stream Deck
 programs (for example *streamdeck-ui*) can run a shell command per button: check how yours does it. Whether a
 dial or touch strip on newer models can repeat a command depends on that program, not on sluice. The command exits
 with 0 on success, 1 if Sluice refused it (the reason is printed), and 2 if Sluice is not running. It talks to a private
@@ -584,7 +587,8 @@ microphone's hiss or a hum does not keep it lit.
 
 **Changing a level:** drag anywhere on a slider. The handle moves by as much as your hand does; it never jumps to where you
 pressed, so a stray click cannot blast your stream. The mouse wheel moves 1% a notch (Shift: 5%), as do the arrow keys on the
-slider you reached with Tab. Double-click the number and type a level (`80`, `80%` or `-6 dB`), then Enter; double-click the
+slider you reached with Tab. A slider lying down (in the panel, and in a narrow window) takes the wheel once you have clicked it;
+until then the wheel scrolls (0.16.0-beta.12). Double-click the number and type a level (`80`, `80%` or `-6 dB`), then Enter; double-click the
 slider to put it back to 100%. The sound follows at once and the change is saved when you let go.
 
 **Move together** (L, or the switch in the panel; a small chain shows between the numbers) moves the two by the same amount,

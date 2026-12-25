@@ -118,11 +118,14 @@ fn channels(settings: &Value) -> Vec<Ch> {
         .collect()
 }
 
-/// The channel an app plays on (its key in a channel's apps), or None (Desktop).
-fn channel_of<'a>(chs: &'a [Ch], key: &str) -> Option<&'a Ch> {
+/// The channel an app plays on (its key in a channel's apps), or None (Desktop). (0.16.0-beta.12: or as the engine worked it
+/// out, by every name the app has: a game from Epic, Lutris or Bottles, and an app installed as a Flatpak, was said to play
+/// on Desktop while it played on its channel.)
+fn channel_of<'a>(chs: &'a [Ch], live: &Live, key: &str) -> Option<&'a Ch> {
+    let on = live.on_channel.get(key);
     let key = key.to_lowercase();
     chs.iter()
-        .find(|c| c.id != "desktop" && c.apps.contains(&key))
+        .find(|c| c.id != "desktop" && (c.apps.contains(&key) || on == Some(&c.id)))
 }
 
 /// One line per thing said (0.15.0-beta.29): an app with several streams (Discord's voice and its sounds) or several
@@ -261,7 +264,7 @@ fn voice_card(seen: &Seen, apps: &VoiceApps, problems: &mut Vec<Value>) -> Value
     }
     for (k, n) in &mine {
         let name = friendly(n);
-        match channel_of(chs, k) {
+        match channel_of(chs, live, k) {
             Some(c) => checks.push(check(
                 Some(true),
                 format!("{name}'s sound goes to {}", c.label),
@@ -291,11 +294,13 @@ fn voice_card(seen: &Seen, apps: &VoiceApps, problems: &mut Vec<Value>) -> Value
             problems.push(json!({"title": format!("{name} hears your microphone directly"),
                 "detail": "Your effects and Sluice's mute do not reach it.", "button": ["Use Sluice: Mic", token]}));
         } else {
-            checks.push(check(
-                Some(true),
-                format!("{name} hears {}", r.source),
-                None,
-            ));
+            // (0.16.0-beta.12: by the name people know it by, not PipeWire's "alsa_input.usb-…")
+            let device = live
+                .sources
+                .iter()
+                .find(|(n, _)| *n == r.source)
+                .map_or(r.source.as_str(), |(_, said)| said.as_str());
+            checks.push(check(Some(true), format!("{name} hears {device}"), None));
         }
     }
     let checks = dedupe(checks);
@@ -326,7 +331,7 @@ fn voice_card(seen: &Seen, apps: &VoiceApps, problems: &mut Vec<Value>) -> Value
             ],
             [
                 "Put the app on a channel once",
-                "On the Chat card: … › Apps… › the app",
+                "Click the Chat channel, then Add an app in its panel",
             ],
         ]
     };
@@ -457,15 +462,23 @@ fn obs_card(
         status(&one_checks, true, "Records from Sluice")
     };
     // connecting to OBS's own remote control (its WebSocket server)
-    let connected = obs["connected"].as_bool().unwrap_or(false);
-    let detail = obs["detail"]
-        .as_str()
-        .or_else(|| obs["status"].as_str())
-        .unwrap_or("Not connected to OBS");
+    // (0.16.0-beta.12: by its status. A "connected" was looked for that the connection never had, so this went on saying how
+    // to connect, with an empty line for a check, while Sluice and OBS were connected.)
+    let connected = obs["status"].as_str() == Some("connected");
+    let version = obs["version"].as_str().unwrap_or("");
+    let detail = if connected {
+        format!("Connected to OBS {version}").trim_end().to_string()
+    } else {
+        obs["detail"]
+            .as_str()
+            .filter(|d| !d.is_empty())
+            .unwrap_or("Not connected to OBS")
+            .to_string()
+    };
     let mut connect_checks = vec![];
     let mut connect_steps: Vec<[&str; 2]> = vec![];
     if connected {
-        connect_checks.push(check(Some(true), detail, None));
+        connect_checks.push(check(Some(true), detail.clone(), None));
         let n = obs["sources"].as_array().map(|s| s.len()).unwrap_or(0);
         connect_checks.push(if n > 0 {
             check(
@@ -563,7 +576,7 @@ fn apps_card(chs: &[Ch], live: &Live) -> Value {
             continue; // (Discord, calls and OBS have their own cards)
         }
         let name = friendly(n);
-        match channel_of(chs, k) {
+        match channel_of(chs, live, k) {
             Some(c) => checks.push(check(Some(true), format!("{name} is on {}", c.label), None)),
             None => checks.push(check(
                 None,
@@ -589,7 +602,7 @@ fn apps_card(chs: &[Ch], live: &Live) -> Value {
     json!({"key": "apps", "title": "Games, browsers and music", "icon": "gamepad", "status": status, "running": running,
            "steps": [
                ["Leave the app's sound on Default", "Most games and browsers have no setting at all: nothing to do"],
-               ["Put the app on a channel once", "On a channel's card: … › Apps… › the app"],
+               ["Put the app on a channel once", "Click a channel, then Add an app in its panel"],
                ["That's all", "Sluice remembers it and moves it there every time it plays"]],
            "checks": checks, "switch": "", "sections": []})
 }
@@ -635,6 +648,32 @@ mod tests {
             .to_string()
             .contains("Discord hears Sluice: Mic"));
         assert!(s["problems"].as_array().unwrap().is_empty());
+    }
+
+    /// (0.16.0-beta.12) it said how to connect while OBS was connected, and that a game was on Desktop when its channel
+    /// holds it by the launcher's name for it
+    #[test]
+    fn a_connected_obs_and_a_game_by_another_name_are_recognised() {
+        let live = Live {
+            apps: vec![("rocketleague.exe".into(), "RocketLeague.exe".into())],
+            on_channel: [("rocketleague.exe".to_string(), "music".to_string())].into(),
+            ..Live::default()
+        };
+        let page = |obs: Value| state(&settings(), &live, "", &BTreeSet::new(), &obs);
+        let s =
+            page(json!({"status": "connected", "detail": "", "version": "32.0", "sources": []}));
+        let connect = &s["cards"][1]["sections"][0];
+        assert_eq!(connect["checks"][0]["text"], "Connected to OBS 32.0");
+        assert_eq!(connect["checks"][0]["ok"], true);
+        assert!(connect["steps"].as_array().unwrap().is_empty());
+        assert_eq!(
+            s["cards"][2]["checks"][0]["text"],
+            "RocketLeague.exe is on Music"
+        );
+        let s = page(json!({"status": "not-running", "detail": "OBS is not open"}));
+        let connect = &s["cards"][1]["sections"][0];
+        assert_eq!(connect["checks"][0]["text"], "OBS is not open");
+        assert!(!connect["steps"].as_array().unwrap().is_empty());
     }
 
     #[test]

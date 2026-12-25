@@ -110,6 +110,8 @@ pub struct Live {
     pub sources: Vec<(String, String)>,
     /// the apps playing now: (key, name)
     pub apps: Vec<(String, String)>,
+    /// (0.16.0-beta.12) of those, the ones that belong to a channel: key -> the channel's id
+    pub on_channel: BTreeMap<String, String>,
     /// the last apps Sluice moved to their channel, newest last: (name, channel's device, ms after the app appeared), for
     /// the bug report (0.15.0-beta.27)
     pub app_moves: Vec<(String, String, u64, String)>,
@@ -201,7 +203,14 @@ fn run(mut settings: Settings, rx: Receiver<Cmd>, live: Arc<Mutex<Live>>) {
             last_try = Some(Instant::now());
             say(&live, "Connecting to PipeWire…");
             match Engine::start(&settings, live.clone()) {
-                Ok(e) => engine = Some(e),
+                Ok(e) => {
+                    engine = Some(e);
+                    // (0.16.0-beta.12) it works now: what went wrong before is over. It was kept, and the tray showed its
+                    // yellow dot until Sluice was closed, after one restart of PipeWire or a slow log-in
+                    if let Ok(mut l) = live.lock() {
+                        l.errors.clear();
+                    }
+                }
                 Err(e) => {
                     say(&live, "PipeWire is not reachable");
                     error(&live, format!("Sluice could not start its audio: {e}"));
@@ -261,6 +270,10 @@ fn run(mut settings: Settings, rx: Receiver<Cmd>, live: Arc<Mutex<Live>>) {
                 );
                 if let Ok(mut l) = live.lock() {
                     l.running = false;
+                    // (0.16.0-beta.12: the meters stood still where the sound had stopped)
+                    l.channels.clear();
+                    l.mixes.clear();
+                    l.activity.clear();
                 }
                 engine = None; // (the devices went with PipeWire; they are made again on the next connection)
             }
@@ -275,7 +288,7 @@ fn set_gains(g: &mut GraphCore, settings: &Settings, ducked: bool) {
     let stream = settings.mix(STREAM);
     let mic = settings.voice_mic().map(|c| c.id.as_str());
     for c in &settings.channels {
-        let mic_silenced = settings.mic_muted && !c.devices.is_empty();
+        let mic_silenced = settings.mic_muted && c.has_microphone();
         // (Lower music while I talk: 0.15.0-beta.29; the graph ramps each change over a block, so it is smooth.
         // 0.16.0-beta.7: in the channel's own device for OBS and in OBS's Desktop Audio too, not only in You and Stream)
         let duck = if ducked && settings.ducks(c) {
@@ -301,9 +314,11 @@ fn set_gains(g: &mut GraphCore, settings: &Settings, ducked: bool) {
             };
             ch.gains.insert(m.id.clone(), gain);
         }
-        // the feed for OBS's Desktop Audio: Stream without the microphones
+        // the feed for OBS's Desktop Audio: Stream without your microphone, which OBS has as Mic/Aux. (0.16.0-beta.12: only
+        // that one is left out. Every channel with an input was, so a capture card or a second microphone on a channel of
+        // its own never reached a fresh OBS, though the window says OBS gets all your channels.)
         let feed = match stream {
-            Some(s) if c.devices.is_empty() => c.route_gain(s) * duck,
+            Some(s) if !mic_silenced && mic != Some(c.id.as_str()) => c.route_gain(s) * duck,
             _ => 0.0,
         };
         ch.gains.insert(FEED.into(), feed);
@@ -345,6 +360,11 @@ struct Engine {
     looked: Instant,
     real_sink: Option<String>,
     real_source: Option<String>,
+    /// your real outputs and inputs at the last look, and when Sluice took the default devices back (follow_defaults)
+    real_devices: BTreeSet<String>,
+    retaken: Vec<Instant>,
+    /// (0.16.0-beta.12) how often each recording was asked to move, and when last (autoroute)
+    asked_recordings: HashMap<(u64, String), (u8, Instant)>,
     took_defaults: bool,
     changed_buffer: bool,
     routing_state: Value,
@@ -408,6 +428,9 @@ impl Engine {
             looked: Instant::now(),
             real_sink: None,
             real_source: None,
+            real_devices: BTreeSet::new(),
+            retaken: Vec::new(),
+            asked_recordings: HashMap::new(),
             took_defaults: false,
             changed_buffer: false,
             ducked: false,
@@ -443,6 +466,10 @@ impl Engine {
         );
         engine.take_over(settings);
         engine.defaults_epoch = engine.control.metadata_epoch("default");
+        engine.real_devices = real_devices(&engine.control.snapshot())
+            .into_iter()
+            .map(|d| d.name)
+            .collect();
         engine.applied = Some(settings.clone());
         engine.relink(settings);
         engine.route_apps(settings);
@@ -687,6 +714,80 @@ impl Engine {
         }
     }
 
+    /// Your default output and microphone, as they change while Sluice runs (0.16.0-beta.12; they were read once, at the
+    /// start: headphones unplugged went on being played to, one you chose in the desktop's sound menu was not used, and
+    /// what was chosen there stayed the default in Sluice's place). Looked at twice a second:
+    ///   - one you choose in the desktop's sound menu is the one Sluice uses, and Sluice is the default again;
+    ///   - one that is unplugged: the next best is used, and yours again when it is back;
+    ///   - with none chosen in the desktop, one plugged in that the system would prefer is used.
+    ///
+    /// True when a device changed (the links are to be made again).
+    fn follow_defaults(&mut self, settings: &Settings) -> bool {
+        if !self.took_defaults {
+            return false;
+        }
+        let source = settings
+            .voice_mic()
+            .map(|c| format!("{}_mic", c.solo_sink_name()));
+        let taken = [
+            (SINK_KEY, settings.desktop().map(|d| d.sink_name())),
+            (SOURCE_KEY, source),
+        ];
+        let changed = taken
+            .iter()
+            .any(|(key, name)| name.as_ref().is_some_and(|n| *n != self.configured(key)));
+        // (a program that keeps choosing its own is given way to after five times in twenty seconds, for a minute)
+        self.retaken
+            .retain(|t| t.elapsed() < Duration::from_secs(60));
+        let lately = self
+            .retaken
+            .iter()
+            .filter(|t| t.elapsed() < Duration::from_secs(20))
+            .count();
+        if changed && lately < 5 && self.retaken.len() < 6 {
+            self.retaken.push(Instant::now());
+            self.take_over(settings);
+        }
+        let devices = real_devices(&self.control.snapshot());
+        let names: BTreeSet<String> = devices.iter().map(|d| d.name.clone()).collect();
+        let new: BTreeSet<String> = names.difference(&self.real_devices).cloned().collect();
+        self.real_devices = names;
+        let mut state = read_state();
+        let mut moved = false;
+        for (kind, what) in [("sink", "output"), ("source", "microphone")] {
+            let now = if kind == "sink" {
+                self.real_sink.clone()
+            } else {
+                self.real_source.clone()
+            };
+            let chosen = state
+                .get(&format!("configured_{kind}"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let next = next_default(&devices, kind == "sink", &chosen, now.as_deref(), &new);
+            if next == now {
+                continue;
+            }
+            crate::note!(
+                "sluice: your {what} is now {} (it was {})",
+                next.as_deref().unwrap_or("(none)"),
+                now.as_deref().unwrap_or("(none)")
+            );
+            state.insert(kind.into(), Value::from(next.clone().unwrap_or_default()));
+            if kind == "sink" {
+                self.real_sink = next;
+            } else {
+                self.real_source = next;
+            }
+            moved = true;
+        }
+        if moved {
+            write_state(&state);
+        }
+        moved
+    }
+
     /// Gives back the default devices, the buffer and WirePlumber's memory (also after a crash: see restore_after_crash).
     fn give_back(&mut self) {
         give_back(&self.control, self.took_defaults, self.changed_buffer);
@@ -781,6 +882,10 @@ impl Engine {
                 crate::note!("sluice: WirePlumber restarted; taking the default devices again");
                 self.take_over(settings);
             }
+            if self.follow_defaults(settings) {
+                self.relink(settings);
+                self.route_apps(settings);
+            }
             self.heal_silent_inputs(settings);
             if restarted {
                 self.relink(settings);
@@ -859,7 +964,9 @@ impl Engine {
             let talking = settings
                 .channels
                 .iter()
-                .filter(|c| !c.devices.is_empty())
+                // (0.16.0-beta.12: your microphone's channel only; the sound of a capture card on a channel of its own
+                // lowered the music too)
+                .filter(|c| settings.default_mic().is_some_and(|m| m.id == c.id))
                 .any(|c| channels.get(&c.id).is_some_and(|(after, _)| *after > -40.0));
             if talking {
                 self.voice_heard = Some(Instant::now());
@@ -950,6 +1057,110 @@ mod tests {
             );
         }
         assert_eq!(all("game", false), all("game", true));
+    }
+
+    /// (0.16.0-beta.12) your default output and microphone were read once, as Sluice started
+    #[test]
+    fn the_default_device_follows_what_is_chosen_unplugged_and_plugged_in() {
+        let dev = |name: &str, priority: i64| RealDevice {
+            name: name.into(),
+            output: true,
+            priority,
+        };
+        let new = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<BTreeSet<_>>();
+        let none = BTreeSet::new();
+        let mut all = vec![
+            dev("speakers", 1000),
+            dev("hdmi", 600),
+            dev("headset", 1100),
+        ];
+        all.push(RealDevice {
+            name: "webcam".into(),
+            output: false,
+            priority: 2000,
+        });
+        let pick =
+            |list: &[RealDevice], chosen: &str, now: Option<&str>, new: &BTreeSet<String>| {
+                next_default(list, true, chosen, now, new).unwrap_or_default()
+            };
+        // one chosen in the desktop, whatever is in use or preferred
+        assert_eq!(pick(&all, "hdmi", Some("speakers"), &none), "hdmi");
+        // it is unplugged: what is in use stays, else the best; and it is used again when it is back
+        assert_eq!(pick(&all, "gone", Some("speakers"), &none), "speakers");
+        assert_eq!(pick(&all, "gone", Some("gone"), &none), "headset");
+        assert_eq!(
+            pick(&all[..2], "headset", Some("headset"), &none),
+            "speakers"
+        );
+        assert_eq!(
+            pick(&all, "headset", Some("speakers"), &new(&["headset"])),
+            "headset"
+        );
+        // none chosen: a preferred one that was there all along changes nothing; one just plugged in is used
+        assert_eq!(pick(&all, "", Some("speakers"), &none), "speakers");
+        assert_eq!(
+            pick(&all, "", Some("speakers"), &new(&["headset"])),
+            "headset"
+        );
+        assert_eq!(
+            pick(&all, "", Some("speakers"), &new(&["hdmi"])),
+            "speakers"
+        );
+        // nothing is left (or only inputs)
+        assert_eq!(
+            next_default(&all[3..], true, "", Some("speakers"), &none),
+            None
+        );
+        assert_eq!(
+            next_default(&all, false, "", None, &none).as_deref(),
+            Some("webcam")
+        );
+    }
+
+    /// (0.16.0-beta.12) a game made Sluice move Wine's test of each sound device, 146 times in 29 seconds
+    #[test]
+    fn wine_trying_the_sound_devices_is_no_app() {
+        assert!(is_device_test("winepulse device refresh", ""));
+        assert!(is_device_test("Halo.exe", "format test stream"));
+        assert!(!is_device_test("Halo.exe", "audio stream #1"));
+    }
+
+    /// (0.16.0-beta.12) the sound of an output is not a microphone; a second microphone or a capture card on a channel of its
+    /// own is in what OBS's Desktop Audio gets, and "mute me everywhere" silences every microphone
+    #[test]
+    fn only_microphones_are_microphones_and_obs_gets_every_other_input() {
+        let mut data: Value = serde_json::from_str(include_str!("fresh.json")).unwrap();
+        for (id, device) in [
+            ("game", "alsa_output.hdmi.monitor"),
+            ("music", "alsa_input.guest"),
+        ] {
+            crate::edit::channel_mut(&mut data, id).unwrap()["devices"] = json!([device]);
+        }
+        let gains = |data: &Value, muted: bool, id: &str| {
+            let mut s = Settings::from_json(data);
+            s.mic_muted = muted;
+            let mut g = GraphCore::new(
+                48000,
+                &[MONITOR.into(), STREAM.into(), FEED.into(), MIC_FEED.into()],
+            );
+            g.set_channels(&s.channels.iter().map(|c| c.id.clone()).collect::<Vec<_>>());
+            set_gains(&mut g, &s, false);
+            let c = g.channel_mut(id).unwrap();
+            (c.gains[STREAM], c.gains[FEED])
+        };
+        let on = |g: (f64, f64)| (g.0 > 0.0, g.1 > 0.0);
+        assert_eq!(on(gains(&data, false, "mic")), (true, false));
+        assert_eq!(on(gains(&data, false, "game")), (true, true));
+        assert_eq!(on(gains(&data, false, "music")), (true, true));
+        assert_eq!(on(gains(&data, true, "mic")), (false, false));
+        assert_eq!(on(gains(&data, true, "game")), (true, true));
+        assert_eq!(on(gains(&data, true, "music")), (false, false));
+        // with nothing on Mic, a channel with only an output's sound does not become your microphone
+        crate::edit::channel_mut(&mut data, "mic").unwrap()["devices"] = json!([]);
+        let s = Settings::from_json(&data);
+        assert_eq!(s.voice_mic().map(|c| c.id.as_str()), Some("music"));
+        crate::edit::channel_mut(&mut data, "music").unwrap()["devices"] = json!([]);
+        assert!(Settings::from_json(&data).voice_mic().is_none());
     }
 
     fn rec(index: u32, app: &str, source: &str) -> Recording {

@@ -86,6 +86,20 @@ pub fn write(line: &str) {
             );
         }
     }
+    // (0.16.0-beta.12: rotated while Sluice runs too, not only as it starts: one left on for weeks had one log without end)
+    if file
+        .as_ref()
+        .and_then(|f| f.metadata().ok())
+        .is_some_and(|m| m.len() >= MAX_BYTES)
+    {
+        *file = None;
+        rotate();
+        *file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log_path())
+            .ok();
+    }
     if let Some(f) = file.as_mut() {
         let from = if env!("CARGO_PKG_NAME") == "sluice_app" {
             ""

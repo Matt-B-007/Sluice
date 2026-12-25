@@ -68,18 +68,17 @@ A narrow window becomes rows, one for each channel:
 
 ![A narrow window: a row for each channel with its two sliders and its two mutes](docs/rows.png)
 
-## What's new in 0.16.0-beta.11
-- **Fixed: a recording could be sent to the wrong channel.** When a game or app closed within two seconds of Sluice moving it,
-  and OBS or a call app started recording at that moment, that recording could be pointed at the closed app's channel.
+## What's new in 0.16.0-beta.12
+A search for bugs through every part of Sluice. Nothing looks different; these are the ones you may have met:
+- **Sluice follows your headphones and microphone.** Choose another in the desktop's sound menu, unplug one or plug it back in,
+  and Sluice goes along. It looked only once, as it started, and could stay silent when a device came a moment after it.
+- **Play back 5 s is for you alone.** Your stream could hear it too.
+- **Damaged settings no longer stop Sluice**: it uses the last good ones and says so.
+- **The taskbar shows the new logo**, not one three logos old.
+- Going back a version, updating over slow internet, two Sluices starting at once, and some thirty smaller things.
 
-### In beta.10
-**A whole new look**, on every screen, with a new logo.
-- **A mute for you and one for your stream on every channel**, and three for your microphone: you, your stream, voice chats.
-- **Two sliders per channel** with the sound moving in them, in place of the circles. Everything about the chosen channel is in
-  one panel on the right.
-- **Ctrl+K** finds and does things: mute, go to a channel, change a setting.
-- **Settings** in six plain sections, where the System tab was.
-- **Games from Epic (Heroic), Lutris and Bottles** are in the list again when you add an app.
+### In beta.11
+- A recording could be sent to a closed app's channel.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 

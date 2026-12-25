@@ -60,6 +60,8 @@ SluiceDialog {
     }
     // OBS and Sluice itself are never put on a channel here; by whole words (0.16.0-beta.2: "obs" inside a name locked
     // Obsidian too)
+    // (what the search box does with a name and Enter; a function, so the robot can do it too)
+    function findText(t) { find.text = t; find.accepted() }
     function lockedApp(k) {
         return k.indexOf("sluice") === 0 || k === "obs-studio" || k === "com.obsproject.studio" || k.split(/[^a-z0-9]+/).indexOf("obs") >= 0
     }
@@ -90,7 +92,14 @@ SluiceDialog {
         width: parent.width; icon: "search"
         hint: root.inputs ? "Search inputs" : "Search, or type a program's name and press Enter"
         onTextChanged: root.query = text
-        onAccepted: if (!root.inputs && text.trim()) { root.toggle(text.trim().toLowerCase()); text = "" }
+        // (0.16.0-beta.12: an app or game of that name in the list is the one meant. "Baldur's Gate 3" typed was added as a
+        // program of that name, which nothing is ever called; and OBS, which the list keeps out, went in.)
+        onAccepted: {
+            var t = text.trim().toLowerCase()
+            if (root.inputs || !t || root.lockedApp(t)) return
+            var hit = root.rows.find(function(r) { return !r.locked && (r.key === t || r.name.toLowerCase() === t) })
+            root.toggle(hit ? hit.key : t); text = ""
+        }
     }
     ListView {
         id: list

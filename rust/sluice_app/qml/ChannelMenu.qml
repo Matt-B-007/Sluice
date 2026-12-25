@@ -8,7 +8,9 @@ import Sluice
 Popup {
     id: root
     property var win: null
-    property var channel: null
+    property var asked: null                 // the channel it was opened for
+    // (0.16.0-beta.12: as it is now. It was the one from when the menu opened, so Move together, pressed twice, stayed on)
+    readonly property var channel: asked && win.channels.find(function(c) { return c.id === asked.id }) || null
     readonly property bool isMic: !!channel && win.micChannel !== null && channel.id === win.micChannel.id
     readonly property bool isDesktop: !!channel && channel.id === "desktop"
     // (as the engine lowers: the Music channel, or one with "music" in its name)

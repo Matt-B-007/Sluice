@@ -35,6 +35,76 @@ pub(super) fn write_state(data: &serde_json::Map<String, Value>) {
     }
 }
 
+/// One of your real outputs or inputs (never Sluice's), as follow_defaults chooses among them.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct RealDevice {
+    pub name: String,
+    pub output: bool,
+    pub priority: i64,
+}
+
+pub(super) fn real_devices(snap: &Value) -> Vec<RealDevice> {
+    snap["nodes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|n| {
+            let name = n.get("node.name").and_then(Value::as_str)?;
+            let output = match n.get("media.class").and_then(Value::as_str)? {
+                SINK_CLASS => true,
+                "Audio/Source" | SOURCE_CLASS => false,
+                _ => return None,
+            };
+            let priority = n
+                .get("priority.session")
+                .or_else(|| n.get("priority.driver"))
+                .and_then(Value::as_str)
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
+            (!ours(name)).then(|| RealDevice {
+                name: name.to_string(),
+                output,
+                priority,
+            })
+        })
+        .collect()
+}
+
+/// Which device is your default now: `chosen` (in the desktop's settings, "" for none) while it is there; else the one in
+/// use, while it is there, unless one just plugged in (`new`) is preferred by the system and you chose none; else the best.
+pub(super) fn next_default(
+    devices: &[RealDevice],
+    output: bool,
+    chosen: &str,
+    now: Option<&str>,
+    new: &BTreeSet<String>,
+) -> Option<String> {
+    let of_kind: Vec<&RealDevice> = devices.iter().filter(|d| d.output == output).collect();
+    let there = |name: &str| of_kind.iter().find(|d| d.name == name).copied();
+    if let Some(d) = there(chosen) {
+        return Some(d.name.clone());
+    }
+    let best = |list: Vec<&RealDevice>| {
+        list.into_iter()
+            .max_by(|a, b| (a.priority, &b.name).cmp(&(b.priority, &a.name)))
+            .cloned()
+    };
+    if let Some(current) = now.and_then(there) {
+        let plugged = best(
+            of_kind
+                .iter()
+                .filter(|d| new.contains(&d.name))
+                .copied()
+                .collect(),
+        );
+        return Some(match plugged {
+            Some(p) if chosen.is_empty() && p.priority > current.priority => p.name,
+            _ => current.name.clone(),
+        });
+    }
+    best(of_kind).map(|d| d.name)
+}
+
 pub(super) fn json_name(value: &str) -> String {
     serde_json::from_str::<Value>(value)
         .ok()

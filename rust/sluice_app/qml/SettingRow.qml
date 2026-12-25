@@ -10,6 +10,7 @@ Item {
     property string note: ""
     property string words: ""                // other words people may search for it by
     property bool isSetting: true            // (the search lists it)
+    property bool offered: true              // (0.16.0-beta.12: not one that is not there now, as Go back with nothing to go back to)
     property var toggle: null                // (its switch, which the search can flip)
     property bool first: false               // (no line above it)
     property bool lit: false                 // (the search came here)

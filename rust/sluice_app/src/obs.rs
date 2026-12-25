@@ -387,6 +387,23 @@ pub fn meter_db(levels: &Value) -> f64 {
     }
 }
 
+/// Whether an OBS source of this kind has sound of its own. (0.16.0-beta.12: ALSA's, JACK's and those of the PipeWire audio
+/// plugin as well, "pipewire_audio_application_capture" and the like; the On air panel did not list them.)
+fn has_sound(kind: &str) -> bool {
+    [
+        "pulse",
+        "ffmpeg",
+        "browser",
+        "vlc",
+        "pipewire_audio",
+        "alsa",
+        "jack",
+        "ndi",
+    ]
+    .iter()
+    .any(|k| kind.contains(k))
+}
+
 fn new_key() -> String {
     use base64::Engine;
     let mut b = [0u8; 16];
@@ -402,7 +419,12 @@ fn session(
     settings: &ServerSettings,
     rx: &Receiver<Ask>,
 ) -> Result<(), Option<String>> {
-    set(state, |s| s.status = "connecting".into());
+    // (0.16.0-beta.12: not on every try. Every ten seconds "OBS needs its password" went to "OBS not connected" and back.)
+    set(state, |s| {
+        if s.status.is_empty() {
+            s.status = "connecting".into();
+        }
+    });
     let addr = format!("127.0.0.1:{}", settings.port);
     let Ok(stream) = TcpStream::connect_timeout(
         &addr.parse().map_err(|_| Some("bad address".to_string()))?,
@@ -563,25 +585,30 @@ fn session(
                             s.recording = r["outputActive"].as_bool().unwrap_or(false)
                         }),
                         "GetInputList" => {
+                            // (0.16.0-beta.12: those that are gone go, and the rest stay as they are. The list was emptied
+                            // each time a source changed in OBS, and the On air panel's sliders with it, one of them maybe
+                            // just being dragged.)
+                            let there: Vec<String> = r["inputs"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|i| i["inputName"].as_str().map(str::to_string))
+                                .collect();
+                            set(state, |s| s.sources.retain(|n, _| there.contains(n)));
                             for i in r["inputs"].as_array().into_iter().flatten() {
                                 let name = i["inputName"].as_str().unwrap_or("").to_string();
                                 let kind = i["inputKind"].as_str().unwrap_or("").to_string();
-                                if !kind.contains("pulse")
-                                    && !kind.contains("ffmpeg")
-                                    && !kind.contains("browser")
-                                    && !kind.contains("vlc")
-                                {
+                                if !has_sound(&kind) {
                                     continue; // (only the sources with sound)
                                 }
                                 set(state, |s| {
-                                    s.sources.insert(
-                                        name.clone(),
-                                        Source {
-                                            kind: kind.clone(),
+                                    s.sources
+                                        .entry(name.clone())
+                                        .or_insert_with(|| Source {
                                             level_db: -90.0,
                                             ..Default::default()
-                                        },
-                                    );
+                                        })
+                                        .kind = kind.clone();
                                 });
                                 for (ask, data) in [
                                     ("GetInputMute", json!({"inputName": name})),
@@ -604,6 +631,7 @@ fn session(
                             if let Some(src) = s.sources.get_mut(&input) {
                                 src.device = r["inputSettings"]["device_id"]
                                     .as_str()
+                                    .or_else(|| r["inputSettings"]["TargetName"].as_str())
                                     .unwrap_or("")
                                     .to_string();
                             }
@@ -674,7 +702,6 @@ fn session(
                                 "SetInputAudioMonitorType",
                                 json!({"inputName": e["inputName"], "monitorType": "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT"}),
                             );
-                            set(state, |s| s.sources.clear());
                             if let Ok(id) = conn.request("GetInputList", Value::Null) {
                                 waiting.insert(id, ("GetInputList".into(), String::new()));
                             }
@@ -683,7 +710,6 @@ fn session(
                         | "InputRemoved"
                         | "InputNameChanged"
                         | "InputSettingsChanged" => {
-                            set(state, |s| s.sources.clear());
                             if let Ok(id) = conn.request("GetInputList", Value::Null) {
                                 waiting.insert(id, ("GetInputList".into(), String::new()));
                             }
@@ -700,6 +726,28 @@ fn session(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// (0.16.0-beta.12) only OBS's own sound sources were listed, not the PipeWire audio plugin's or ALSA's
+    #[test]
+    fn every_kind_of_source_with_sound_is_listed() {
+        for kind in [
+            "pulse_input_capture",
+            "ffmpeg_source",
+            "browser_source",
+            "vlc_source",
+            "pipewire_audio_application_capture",
+            "alsa_input_capture",
+        ] {
+            assert!(has_sound(kind), "{kind}");
+        }
+        for kind in [
+            "image_source",
+            "pipewire-screen-capture-source",
+            "text_ft2_source_v2",
+        ] {
+            assert!(!has_sound(kind), "{kind}");
+        }
+    }
 
     #[test]
     fn obs_closed_is_not_open_not_failed() {

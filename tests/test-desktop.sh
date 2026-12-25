@@ -93,6 +93,26 @@ test_an_entry_from_the_python_window_is_brought_up_to_date_and_none_is_made_wher
     assert_contains "$(cat "$HOME/.config/autostart/sluice.desktop")" "--startup --minimized"
 }
 
+# (0.16.0-beta.12) sizes an older Sluice put there were left by an update, so the taskbar went on showing the old logo
+test_an_update_takes_away_the_logos_of_sizes_no_longer_shipped() {
+    fake_tree "$HOME/s"
+    "$HOME/s/bin/sluice-cli" --install-desktop >/dev/null
+    local icons="$HOME/.local/share/icons/hicolor" size
+    for size in 16 24 48 64 128 512; do
+        mkdir -p "$icons/${size}x${size}/apps"
+        echo old > "$icons/${size}x${size}/apps/sluice.png"
+        echo theirs > "$icons/${size}x${size}/apps/other.png"
+    done
+    "$HOME/s/bin/sluice-cli" --refresh-desktop
+    for size in 16 24 48 64 128 512; do
+        assert_no_file "$icons/${size}x${size}/apps/sluice.png"
+        assert_file "$icons/${size}x${size}/apps/other.png"
+    done
+    assert_file "$icons/32x32/apps/sluice.png"
+    assert_file "$icons/256x256/apps/sluice.png"
+    assert_file "$icons/scalable/apps/sluice.svg"
+}
+
 test_the_package_entry_runs_the_system_command() {
     fake_tree "$HOME/s"
     local entry

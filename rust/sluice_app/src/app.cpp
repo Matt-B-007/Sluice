@@ -553,6 +553,16 @@ static void faders()
                 wheel(centre(p), -2, Qt::ShiftModifier);
                 return pace(600);
             });
+            if (!up) inner.push_back([p, n, db]() -> int {
+                if (!p) return 0;
+                // (0.16.0-beta.12) lying in a list it leaves the wheel to the list until it is chosen
+                win->contentItem()->forceActiveFocus();
+                const double was = db();
+                wheel(centre(p), 3);
+                QCoreApplication::processEvents();
+                check("the-wheel-scrolls-past-a-level-not-chosen", std::abs(db() - was) < 1e-9, n);
+                return pace(100);
+            });
             inner.push_back([p, n, db]() -> int {
                 if (!p) return 0;
                 dblclick(centre(p));
@@ -765,6 +775,24 @@ static void new_apps()
            " setMuted(m, 'monitor', true); setMuted(m, 'stream', false); setMuted(m, 'chat', true); out.push(now()); setMuted(m, 'chat', false); setMuted(m, 'stream', true); out.push(now());"
            " setMicMuted(true); setMuted(m, 'stream', false); out.push(now()); setMicMuted(false); setMuted(m, 'stream', false);"
            " return out.join(' ') })()", "true,false,true true,true,false true,true,false");
+        // (0.16.0-beta.12) a second microphone is silenced by Mute me everywhere as well, and its strip says so; what an output
+        // plays is no microphone
+        is("a-second-microphone-shows-muted-everywhere",
+           "(function() { setMuted('game', 'stream', false); edit('set_devices', ['music', ['alsa_input.guest']]); edit('set_devices', ['game', ['alsa_output.x.monitor']]); setMicMuted(true);"
+           " var out = isMuted('music', 'stream') + ' ' + stripInfo('music').locked + ' ' + isMuted('game', 'stream') + ' ' + stripInfo('game').locked;"
+           " setMicMuted(false); edit('set_devices', ['music', []]); edit('set_devices', ['game', []]); return out })()", "true true false false");
+        // the channel's menu knows the channel as it is now, not as it was when it opened
+        is("the-menu-follows-its-channel",
+           "(function() { var c = channelById('music'); cardMenu.asked = c; var was = cardMenu.channel.linked; mixer.set_linked('music', !was); var now = cardMenu.channel.linked;"
+           " mixer.set_linked('music', was); return (now === !was) + ' ' + (cardMenu.channel.linked === was) })()", "true true");
+        // a game typed by its name is the game, and OBS stays out
+        is("a-game-typed-by-its-name-is-the-game",
+           "(function() { addSheetItem.start(); addSheetItem.findText(\"Baldur's Gate 3\"); addSheetItem.findText('obs'); addSheetItem.findText('mytool');"
+           " var out = addSheetItem.chosen.join(); addSheetItem.close(); return out })()", "steam:1086940,mytool");
+        // closing one dialog gives the keys back to the one under it
+        is("a-dialog-under-another-gets-the-keys-back",
+           "(function() { dialogs.openRename(channelById('music')); say('robot'); var two = Theme.openDialogs; textDialog.close(); var one = Theme.openDialogs, f = win.activeFocusItem;"
+           " while (f && f !== dialogs) f = f.parent; var inside = f === dialogs; Theme.openStack[0].close(); return two + ' ' + one + ' ' + inside + ' ' + Theme.openDialogs })()", "2 1 true 0");
         return pace(300);
     });
 }

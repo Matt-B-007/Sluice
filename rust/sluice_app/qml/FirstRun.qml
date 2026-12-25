@@ -18,10 +18,10 @@ FocusScope {
     signal finished()
     anchors.fill: parent
     visible: false
-    onVisibleChanged: Theme.openDialogs += visible ? 1 : -1
+    onVisibleChanged: if (visible) Theme.opened(root); else Theme.closed(root)
     z: 95
     function open() { step = 0; visible = true; forceActiveFocus(); runCheck() }
-    function done() { visible = false; parent.forceActiveFocus(); mixer.edit("mark_seen", JSON.stringify(["firstrun"])); finished() }
+    function done() { visible = false; Theme.focusBack(parent); mixer.edit("mark_seen", JSON.stringify(["firstrun"])); finished() }
     Keys.onEscapePressed: done()
     function runCheck() { checking = true; checks = []; checkTimer.restart() }
     Timer {

@@ -32,7 +32,7 @@ Item {
         function look(item, k) {
             for (var i = 0; i < item.children.length; i++) {
                 var c = item.children[i]
-                if (c.isSetting === true) { if (c.name !== "") out.push({ name: c.name, note: c.note, words: c.words, section: k, row: c }) }
+                if (c.isSetting === true) { if (c.name !== "" && c.offered) out.push({ name: c.name, note: c.note, words: c.words, section: k, row: c }) }
                 else look(c, k)
             }
         }
@@ -255,7 +255,7 @@ Item {
                     SettingsGroup {
                         visible: !!root.update.previous
                         title: "Something wrong with this version?"
-                        SettingRow { first: true; name: "Go back to " + (root.update.previous || "the one before"); note: goBackNote.text || "Your settings stay"; words: "rollback older version"; HudButton { height: Theme.px(28); text: "Go back"; onClicked: goBackNote.text = root.mixer.go_back() } }
+                        SettingRow { first: true; offered: !!root.update.previous; name: "Go back to " + (root.update.previous || "the one before"); note: goBackNote.text || "Your settings stay"; words: "rollback older version"; HudButton { height: Theme.px(28); text: "Go back"; onClicked: goBackNote.text = root.mixer.go_back() } }
                     }
                     Words { id: goBackNote; visible: false }
                 }
@@ -263,7 +263,7 @@ Item {
                 Column {
                     width: parent.width; visible: root.section === 4
                     SettingsGroup {
-                        SettingRow { first: true; name: "Save my settings to a file"; note: "Or use one you saved before"; words: "export import backup"; Row { spacing: 8; HudButton { height: Theme.px(28); text: "Import"; onClicked: importDialog.open() } HudButton { height: Theme.px(28); text: "Export"; onClicked: exportDialog.open() } } }
+                        SettingRow { first: true; name: "Save my settings to a file"; note: "Or use one you saved before"; words: "export import backup"; Row { spacing: 8; HudButton { height: Theme.px(28); text: "Import"; onClicked: importDialog.open() } HudButton { height: Theme.px(28); text: "Export"; onClicked: { exportDialog.currentFile = "file://" + root.home + "/sluice-settings-" + Qt.formatDate(new Date(), "yyyy-MM-dd") + ".json"; exportDialog.open() } } } }
                         SettingRow {
                             name: "Earlier settings"; note: "The last few, and one before each update"; words: "restore backup undo go back"
                             Row {
@@ -324,7 +324,6 @@ Item {
         fileMode: Platform.FileDialog.SaveFile
         nameFilters: ["Settings (*.json)"]
         folder: "file://" + root.home
-        currentFile: "file://" + root.home + "/sluice-settings-" + new Date().toISOString().slice(0, 10) + ".json"
         onAccepted: fileNote.text = root.mixer.export_settings(file.toString())
     }
     Platform.FileDialog {

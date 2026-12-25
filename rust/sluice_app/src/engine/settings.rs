@@ -22,6 +22,12 @@ impl Channel {
     pub fn is_desktop(&self) -> bool {
         self.id == DESKTOP
     }
+    /// Whether a microphone (or another input) plays into it. (0.16.0-beta.12) "What … plays", the sound of one of your
+    /// outputs, is not one: a channel with only that was taken for your microphone if Mic had none, and was silenced,
+    /// unseen, by Mute me everywhere.
+    pub fn has_microphone(&self) -> bool {
+        self.devices.iter().any(|d| !d.ends_with(".monitor"))
+    }
     pub fn sink_name(&self) -> String {
         if self.is_desktop() {
             format!("{PREFIX}desktop")
@@ -231,7 +237,7 @@ impl Settings {
         self.channels.iter().find(|c| c.is_desktop())
     }
     pub fn default_mic(&self) -> Option<&Channel> {
-        self.channels.iter().find(|c| !c.devices.is_empty())
+        self.channels.iter().find(|c| c.has_microphone())
     }
     /// The microphone voice chats hear (Sluice: Mic, the default microphone while Sluice runs).
     pub fn voice_mic(&self) -> Option<&Channel> {

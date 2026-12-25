@@ -1,5 +1,75 @@
 # Changelog
 
+## 0.16.0-beta.12
+**A search for bugs through every part of Sluice: all of the window's code and most of the rest read again, every button, slider
+and command pressed, settings damaged on purpose, sound devices and the sound system taken away and given back, and a long run.
+Nothing looks different and nothing is new; forty-odd things that were wrong are put right.**
+
+**Your sound**
+- **Sluice follows your default headphones and microphone.** It looked once, as it started. One you chose in the desktop's sound
+  menu was not used, and took Sluice's place as the default; one you unplugged was still played to; and a device that came a
+  moment after Sluice (at log-in, or when the sound system restarted) was never found, so there was no sound at all. Now the one
+  you choose is used, the next best stands in while yours is unplugged, and yours is back when it is.
+- **Play back 5 s could be heard on your stream.** Sluice took its own player for an app and put it on Desktop. While you are
+  muted in voice chats it recorded silence; it now uses the microphone your stream gets, or says that both are muted.
+- **A capture card or a second microphone on a channel of its own never reached a fresh OBS**, though OBS "gets all your
+  channels". Only your own microphone is left out now, which OBS has as Mic/Aux.
+- **Mute me everywhere** silenced a second microphone without its strip showing it, and also a channel that only carries what
+  one of your outputs plays. That is not a microphone now, and never becomes yours when Mic has none.
+- *Lower music while I talk* goes by your microphone only; a capture card's sound lowered the music too.
+- **Wine trying your sound devices is left alone.** Sluice moved each try to Game: 146 times in 29 seconds as one game started.
+- A recording that cannot be moved to Sluice: Mic was asked twice a second for as long as it lasted, with a message each time.
+- Two Sluices started in the same moment both ran, with every device there twice.
+- One opened again while the last was still closing could take your devices as they were being given back.
+
+**Your settings**
+- **A damaged settings file left an empty window with no sound that could not be closed.** The last good settings are used now (or
+  a fresh Sluice's), the window says so, and the damaged file is kept beside them as config.unreadable.json.
+- Settings that only could not be reached (not allowed, a failing disk) were taken for a first start, and saved over.
+- Settings without Desktop, You or Stream made no sound and no complaint; what is missing is put back.
+- When a save failed, the red line stayed after the next one had worked, and its button would have reset everything.
+- Importing went on when your own settings could not be kept aside, and said they were.
+- Exporting over an earlier export made a "backups" folder beside it; the file's date was tomorrow's in the evening.
+- `sluice --reset` was repeated when an update restarted Sluice, and cleared your settings again.
+
+**Updates**
+- **An update that failed half way was undone by deleting what had not been moved yet**, which broke Sluice.
+- After *Go back*, updates on *By themselves* fetched the same version again within seconds. The one you left is passed over.
+- A download had twenty seconds for everything, so slow internet never got an update. It now stops after twenty silent seconds.
+- Sluice looked for an update only as it started, not every day while it stays on.
+- **The logo's old sizes are taken away.** The taskbar went on showing one from 0.15.0-beta.28.
+
+**The window**
+- The microphone's list said *Your default microphone* for one that was unplugged; it now says its name and *(not connected)*.
+  Choosing a microphone there took a second one off the channel.
+- *Move together* in a channel's ⋯ menu could be switched once, then not again until the menu was reopened.
+- Scrolling the channels in a narrow window, or a channel's panel, changed the levels under the pointer.
+- A touchpad or a fine mouse wheel moved a setting a whole step for each tiny turn.
+- Escape did nothing in first run or a dialog after another had closed over it. The search and Ctrl+, no longer work behind a
+  dialog.
+- *On air* from a key or the menu opened out of sight while the window was in the tray. A tray click hid a minimized window.
+- *Set up your apps*: it told you how to connect OBS while OBS was connected; said that games from Epic, Lutris and Bottles and
+  Flatpak apps were on Desktop when they were on their channel; and described the window as it was before the new look.
+- *On air*: the list of OBS's sounds was emptied and made again whenever anything changed in OBS, under your hand; the PipeWire
+  audio plugin's and ALSA's sources were missing; and *OBS needs its password* came and went every ten seconds.
+- *Add a channel*: a game typed by its name was added as a program of that name, which nothing is called.
+- The tray's yellow dot stayed for good after one restart of the sound system, and the meters stood still while it was away.
+- The search found *Go back* when there was nothing to go back to. OBS recording a channel twice is said with the names OBS shows.
+
+**The `sluice` command and the log**
+- `sluice ctl mute CHANNEL` swapped the two mutes when only one was on. It mutes both now, and unmutes when both are.
+- `sluice ctl meters` printed nothing. `you` is understood beside `listen`. *Hear my stream* switched there shows in the window.
+- The log is kept short while Sluice runs too, not only as it starts.
+- Your voice, while it is measured or played back, is kept in a folder only you can read; it was in /tmp.
+
+**Tests changed, and why**
+- The test against a real PipeWire chooses, unplugs and plugs in an output, starts two Sluices at once, and sees that Sluice's own
+  player and Wine's tries are left alone. So the output that must come back at the end is the one chosen last; it was the one from
+  before Sluice started. And OBS's recording a channel twice is looked for by the name that is now shown.
+- The robot scrolls over each level lying down, and checks the ⋯ menu, a second microphone, the keys after a dialog closes, and a
+  game typed by its name.
+- Ten new tests of the program, and one that an update takes the old logos away.
+
 ## 0.16.0-beta.11
 **One fix. GitHub's checks stopped beta.10 because of it, so this is the first version to come out with the new look (see
 0.16.0-beta.10 below).**
@@ -124,51 +194,5 @@ they are updated all the same.
   microphone's Stream muted. Without the fix it fails.
 - *Set up your apps*: a test expected the words "and Sluice: Mic"; the page says "and your microphone" now.
 - `tests/test-distro.sh` is written again for CachyOS only: what it checked (other systems' package names) is gone.
-
-## 0.16.0-beta.7
-**Bug fixes: from the beta.6 bug report (No Asteroids stayed on Desktop) and a search through the code.**
-
-**Apps and games**
-- **A game that opens its sound again is moved again, at once.** Such a game (No Asteroids, Halo, Shred a Billion) closes its
-  sound and opens a new one, and PipeWire gives the new one the same number. Sluice took it for the one it had just moved
-  and left it alone; nothing made it look again, so it played on Desktop for 24 or 39 seconds, or for good. Each stream is
-  now told apart from the one that had its number before. An app that is put back on Desktop itself, in the two seconds
-  Sluice looks after a move, is moved again too (*…instead of…; moving it again* in the log).
-- **Desktop sounds and saving.** Only the first of several marks was written down, so a desktop service (kded6) was never
-  marked as placed. Without a System channel, which a new install does not have, one such sound made Sluice "place" it at
-  every look for five minutes: the settings were saved some thirty times a second, and no app was asked about. All marks
-  are written now, and without a System channel these services are left on Desktop, with nothing written down.
-- **A question about a new app waits until you can see it.** With the window in the tray it was asked there, went after 30
-  seconds and was put off for ten minutes.
-- **Wine's own programs** (svchost.exe, explorer.exe and the like) are not asked about: they play for whichever Windows
-  program started them. A game is also known by its Windows folder (compatdata/<number>) when nothing else gives its number.
-- **Reset all settings** forgets which apps were asked about or placed: it took them off their channels, and those asked
-  about before were never asked about again.
-
-**Sound**
-- **A channel removed and added again under the same name has sound.** At 100% and unmuted it was silent until its dial was
-  moved: only levels that had changed were written, against a list that still held the old channel's.
-- **Lower music while I talk** also lowers the channel's own source for OBS (*Sluice: Music*) and OBS's Desktop Audio. Only
-  You and Stream were lowered.
-
-**The mic card**
-- **The silent-microphone warning** counted anything under -90 dB as no sound, so a very quiet microphone could set it off;
-  it goes by no sound at all now (under -120 dB), as the guide says.
-- *Play back 5 s* was cut off in larger windows: the four buttons go in two rows where the card has the height, and in one
-  row it has more room. *Listen* no longer touches the In meter in a compact window.
-
-**The bug report and the guide**
-- The report gives what comes in from the microphone, before its effects (a "silent" mic can be the gate at work), and for a
-  Windows program that is not a known Steam game, its Wine folder and what started it.
-- The guide explains *Lower music while I talk*.
-
-**Tests changed, and why**
-- New Rust tests: *a_new_stream_with_an_old_number_starts_afresh*, *a_channel_added_again_under_its_old_name_has_its_levels*,
-  *music_is_lowered_everywhere_while_you_talk*, *every_hint_given_is_remembered_and_once* and
-  *reset_forgets_which_apps_were_asked_about*. The Steam test also checks the compatdata folder and the Wine words.
-- The robot checks which new apps are placed, asked about or left alone (four checks), and that -100 dB is not silence.
-- The PipeWire test puts an app back on Desktop just after it was moved, and closes and opens an app's sound five times: it
-  must be on its channel again each time. The first of the two fails without its fix.
-- No existing test was changed.
 
 Earlier versions: CHANGELOG.md in Sluice's source, https://github.com/Matt-B-007/Sluice/blob/main/CHANGELOG.md

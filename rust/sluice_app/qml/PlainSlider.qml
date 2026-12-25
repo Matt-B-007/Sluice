@@ -57,9 +57,17 @@ Item {
         onReleased: root.release()
         onCanceled: root.release()
         onDoubleClicked: { root.release(); root.moved(root.home) }
+        // (0.16.0-beta.12: a step for each notch. A touchpad or a fine wheel sends many small turns, and each was a whole
+        // step; a sideways one counted as down.)
+        property real rest: 0
         onWheel: function(w) {
             if (!root.activeFocus) { w.accepted = false; return }
-            w.accepted = true; root.set(root.value + (w.angleDelta.y > 0 ? 1 : -1) * root.stepSize, false)
+            w.accepted = true
+            rest += w.angleDelta.y !== 0 ? w.angleDelta.y : w.pixelDelta.y * 4
+            var notches = rest > 0 ? Math.floor(rest / 120) : Math.ceil(rest / 120)
+            if (notches === 0) return
+            rest -= notches * 120
+            root.set(root.value + notches * root.stepSize, false)
         }
     }
     Keys.onLeftPressed: set(value - stepSize, false)

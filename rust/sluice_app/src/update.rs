@@ -38,8 +38,12 @@ pub struct Release {
 }
 
 fn agent() -> ureq::Agent {
+    // (0.16.0-beta.12: twenty seconds without a word, not twenty for everything. The whole download had to be done in twenty
+    // seconds, so on a connection slower than about 4 Mbit/s an update could never be fetched.)
     ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(20))
+        .timeout_connect(Duration::from_secs(20))
+        .timeout_read(Duration::from_secs(20))
+        .timeout_write(Duration::from_secs(20))
         .user_agent(&format!("Sluice/{}", env!("SLUICE_VERSION")))
         .redirects(5)
         .build()
@@ -415,6 +419,11 @@ fn restore(root: &Path, previous: &Path, moved: &[String], added: &[String]) {
         };
     }
     for name in moved {
+        // (0.16.0-beta.12) only what has its old copy waiting: an update that failed half way had not moved the rest yet,
+        // and those were deleted with nothing to put in their place, so Sluice was broken by the undoing
+        if !previous.join(name).exists() {
+            continue;
+        }
         let p = root.join(name);
         if p.exists() {
             let _ = if p.is_dir() {
@@ -600,6 +609,34 @@ mod tests {
             "old"
         );
         assert!(!root.join("bin").exists());
+    }
+
+    /// (0.16.0-beta.12) an update that fails half way is undone without losing what had not been moved yet
+    #[test]
+    fn undoing_half_an_update_leaves_the_rest_alone() {
+        let root = temp("half");
+        let previous = root.join(PREVIOUS);
+        std::fs::create_dir_all(&previous).unwrap();
+        std::fs::write(previous.join("a"), "old a").unwrap();
+        std::fs::write(root.join("a"), "new a").unwrap();
+        std::fs::write(root.join("b"), "old b").unwrap();
+        std::fs::create_dir_all(root.join("sluice")).unwrap();
+        std::fs::write(root.join("sluice/x"), "old x").unwrap();
+        restore(
+            &root,
+            &previous,
+            &["a".into(), "b".into(), "sluice".into()],
+            &["c".into()],
+        );
+        let read = |n: &str| std::fs::read_to_string(root.join(n)).unwrap_or_default();
+        assert_eq!(
+            (
+                read("a").as_str(),
+                read("b").as_str(),
+                read("sluice/x").as_str()
+            ),
+            ("old a", "old b", "old x")
+        );
     }
 
     #[test]

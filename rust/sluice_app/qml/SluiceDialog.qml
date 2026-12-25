@@ -18,13 +18,13 @@ FocusScope {
     readonly property real shownWidth: Math.min(dialogWidth, width - 32)
     readonly property real availableWidth: shownWidth - 2 * padding
     signal closed()
-    onVisibleChanged: Theme.openDialogs += visible ? 1 : -1
-    Component.onDestruction: if (visible) Theme.openDialogs--
+    onVisibleChanged: if (visible) Theme.opened(root); else Theme.closed(root)
+    Component.onDestruction: Theme.closed(root)
     anchors.fill: parent
     visible: false
     z: 100
     function open() { visible = true; forceActiveFocus() }
-    function close() { if (visible) { visible = false; if (parent) parent.forceActiveFocus(); closed() } }
+    function close() { if (visible) { visible = false; Theme.focusBack(parent); closed() } }
     Keys.onEscapePressed: close()
     Rectangle { anchors.fill: parent; color: Theme.shade; MouseArea { anchors.fill: parent; onClicked: root.close() } }
     Item {

@@ -60,7 +60,6 @@ still_running() {
 # what the test is doing now, so a log that stops shows where
 doing() { echo "  ... $*" >&2; }
 defaults() { pw-metadata -n default 0 2>/dev/null || true; }
-before_sink="$(defaults | sed -n 's/.*default.configured.audio.sink.*"name":"\([^"]*\)".*/\1/p')"
 # (the test tells the window to quit at the end, as a logout does; SLUICE_QUIT_AFTER is only a backstop. It used to be
 # the only way, after 32 seconds, which a slow GitHub machine could reach before the test had finished.)
 SLUICE_TEST_REPORT="$XDG_RUNTIME_DIR/report.txt" SLUICE_DEBUG_LEVELS=1 SLUICE_QUIT_AFTER=240 QT_QPA_PLATFORM=offscreen "$window" >"$XDG_RUNTIME_DIR/window.log" 2>&1 &
@@ -364,7 +363,7 @@ pw-record -P '{ application.name = "OBS" application.process.binary = "obs" }' -
 zoom=$!
 said=false
 for _ in $(seq 1 30); do
-    if grep -q "records Sluice: Stream and also sluice_solo_music_mic" "$XDG_RUNTIME_DIR/window.log"; then
+    if grep -q "records Sluice: Stream and also Sluice: Music for OBS" "$XDG_RUNTIME_DIR/window.log"; then
         said=true
         break
     fi
@@ -372,6 +371,42 @@ for _ in $(seq 1 30); do
 done
 kill "$obs" "$zoom" 2>/dev/null || true
 "$said" || fail "OBS recording Stream and the Music channel's device was not said: $(grep -i 'records' "$XDG_RUNTIME_DIR/window.log" | tail -n 3)"
+
+# (0.16.0-beta.12) your default output was read once, as Sluice started: headphones chosen in the desktop's sound menu were not
+# used, unplugged ones were still played to, and Sluice was not the default any more
+doing "another output is chosen, unplugged and plugged in again"
+plays_to() { # plays_to NODE: within five seconds, your mix goes to it, and Sluice: Desktop is the default
+    for _ in $(seq 1 25); do
+        if pw-link -l 2>/dev/null | grep -A1 '^sluice:out_monitor_L' | grep -q "$1" && defaults | grep -q '"name":"sluice_desktop"'; then return 0; fi
+        sleep 0.2
+    done
+    return 1
+}
+headset="$(pactl load-module module-null-sink sink_name=fake_headset sink_properties=device.description=Headset)"
+sleep 1
+plays_to fake_headphones || fail "an output nobody chose was taken as it was plugged in"
+pactl set-default-sink fake_headset
+plays_to fake_headset || fail "the output chosen in the desktop is not used"
+pactl unload-module "$headset"
+plays_to fake_headphones || fail "with the chosen output unplugged, the other one is not used"
+headset="$(pactl load-module module-null-sink sink_name=fake_headset sink_properties=device.description=Headset)"
+plays_to fake_headset || fail "the chosen output, plugged in again, is not used"
+pactl set-default-sink fake_headphones
+plays_to fake_headphones || fail "the first output, chosen again, is not used"
+pactl unload-module "$headset"
+
+doing "what is not an app is left alone"
+# (0.16.0-beta.12) Play back 5 s's own player (it was moved to Desktop, so your stream heard the recording), and Wine trying the
+# sound devices (moved 146 times as one game started)
+pw-play -P '{ node.name = sluice_playback }' --target fake_headphones "$XDG_RUNTIME_DIR/tone.wav" >/dev/null 2>&1 &
+obs=$!
+pw-play -P '{ application.name = "winepulse device refresh" node.name = "winepulse" }' --target fake_headphones "$XDG_RUNTIME_DIR/tone.wav" >/dev/null 2>&1 &
+zoom=$!
+sleep 2
+for node in sluice_playback winepulse; do
+    pw-link -l 2>/dev/null | grep -A1 "^$node:output_FL" | grep -q fake_headphones || fail "$node does not play where it was told to: $(pw-link -l | grep -A1 "^$node:output_FL" | tail -n 1)"
+done
+kill "$obs" "$zoom" 2>/dev/null || true
 
 doing "WirePlumber restarts"
 # WirePlumber restarts (an update, a crash): Sluice takes the default output back
@@ -430,10 +465,27 @@ for _ in $(seq 1 50); do
 done
 defaults | grep -q sluice_ && fail "Sluice's devices are still the defaults after it quit"
 after_sink="$(defaults | sed -n 's/.*default.configured.audio.sink.*"name":"\([^"]*\)".*/\1/p')"
-[ "$after_sink" = "$before_sink" ] || fail "the default output was not given back ($before_sink, now $after_sink)"
+# (0.16.0-beta.12: the output chosen last while Sluice ran, above. It was the one from before Sluice started.)
+[ "$after_sink" = fake_headphones ] || fail "the output chosen last was not given back (now $after_sink)"
 pactl list short sinks | grep -q sluice_ && fail "Sluice's devices are still there after it quit"
 pw-metadata -n settings 0 clock.force-quantum 2>/dev/null | grep -q "'512'" && fail "the buffer was not given back"
 grep -q "WirePlumber restarted" "$XDG_RUNTIME_DIR/window.log" || fail "the window did not notice WirePlumber restarting"
+# (0.16.0-beta.12) two started in the same moment both found no other one, and both ran, with every device there twice
+doing "two started at once: one runs"
+QT_QPA_PLATFORM=offscreen "$window" >"$XDG_RUNTIME_DIR/one.log" 2>&1 &
+obs=$!
+QT_QPA_PLATFORM=offscreen "$window" >"$XDG_RUNTIME_DIR/two.log" 2>&1 &
+zoom=$!
+for _ in $(seq 1 75); do
+    if pactl list short sinks 2>/dev/null | grep -q sluice_desktop && ! { still_running "$obs" && still_running "$zoom"; }; then break; fi
+    sleep 0.2
+done
+running=0
+for p in "$obs" "$zoom"; do if still_running "$p"; then running=$((running + 1)); fi; done
+[ "$running" = 1 ] || fail "started twice at once, $running Sluices run"
+[ "$(pactl list short sinks | grep -c sluice_desktop)" = 1 ] || fail "started twice at once, Sluice's devices are not there once"
+kill "$obs" "$zoom" 2>/dev/null || true
+for _ in $(seq 1 100); do still_running "$obs" || still_running "$zoom" || break; sleep 0.1; done
 grep "^sluice:" "$XDG_RUNTIME_DIR/window.log" | grep -v levels || true
 echo "The Rust window works with a real PipeWire: devices, defaults, buffer, links, app moving, OBS and call apps set up,"
 echo "and giving back."

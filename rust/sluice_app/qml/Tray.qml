@@ -27,6 +27,7 @@ Item {
     signal toggleWindow()
     signal openOnAir()
     signal quitSluice()
+    signal muteMe()             // (0.16.0-beta.12: the window does it, so it works in the demo as well)
     Platform.SystemTrayIcon {
         id: icon
         visible: root.ready
@@ -34,13 +35,13 @@ Item {
         tooltip: root.tooltip
         onActivated: function(reason) {
             if (reason === Platform.SystemTrayIcon.Trigger) root.toggleWindow()
-            else if (reason === Platform.SystemTrayIcon.MiddleClick && root.mixer) root.mixer.set_mic_muted(!root.mixer.mic_muted())
+            else if (reason === Platform.SystemTrayIcon.MiddleClick) root.muteMe()
         }
         menu: Platform.Menu {
             Platform.MenuItem { text: root.window && root.window.visible ? "Hide Sluice" : "Show Sluice"; onTriggered: root.toggleWindow() }
             Platform.MenuItem {
                 text: root.state === "muted" ? "Unmute me" : "Mute me everywhere"
-                onTriggered: if (root.mixer) root.mixer.set_mic_muted(!root.mixer.mic_muted())
+                onTriggered: root.muteMe()
             }
             Platform.MenuItem { text: "On air"; onTriggered: root.openOnAir() }
             Platform.MenuSeparator {}

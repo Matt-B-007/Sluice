@@ -49,6 +49,42 @@ pub fn socket_path(demo: bool) -> Result<PathBuf, String> {
     Ok(base.join(name))
 }
 
+/// The one Sluice of yours that may run (0.16.0-beta.12): a lock on a file beside the control socket, held until the program ends
+/// however it ends. Two started in the same moment (the log-in entry and a desktop that opens your programs again) both
+/// found no socket yet, and both ran, with every device there twice. None: there is one, and it was asked to show itself.
+/// One that is just closing is waited for, ten seconds at most.
+pub fn only_one(ask: &Value) -> Option<Option<std::fs::File>> {
+    use std::os::fd::AsRawFd;
+    let file = socket_path(false).ok().and_then(|socket| {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(socket.with_file_name("sluice.lock"))
+            .ok()
+    });
+    let Some(file) = file else {
+        return Some(None); // (no place for it: as before, the socket alone)
+    };
+    let started = std::time::Instant::now();
+    loop {
+        // SAFETY: the descriptor is the open file's own
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return Some(Some(file));
+        }
+        if send(ask, Duration::from_secs(2)).is_ok() {
+            return None;
+        }
+        if started.elapsed() > Duration::from_secs(10) {
+            crate::note!(
+                "sluice: another Sluice holds the lock and does not answer; starting all the same"
+            );
+            return Some(None);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// What the commands can change besides the settings: the live switches.
 #[derive(Default, Clone, Debug, PartialEq)]
 pub struct Switches {
@@ -131,7 +167,8 @@ fn mix_id(data: &Value, name: Option<&Value>) -> Result<String, String> {
     }
     let wanted = name.to_lowercase();
     for id in mix_ids(data) {
-        if wanted == id || wanted == mix_label(&id) {
+        // (0.16.0-beta.12: "you" too, as the window has called it since 0.16.0; "stream" is its own id)
+        if wanted == id || wanted == mix_label(&id) || (wanted == "you" && id == "monitor") {
             return Ok(id);
         }
     }
@@ -278,10 +315,16 @@ pub fn handle(
         }
         "mute" => {
             let id = channel_id(data, request)?;
-            for m in mixes_named(data, request)? {
-                let c = channel(data, &id);
-                let current = c["mutes"].get(&m).and_then(Value::as_bool).unwrap_or(false);
-                edit::set_mute(data, &id, &m, state(request, current)?);
+            // (0.16.0-beta.12) one answer for both: with one muted and the other not, a toggle swapped the two, and a
+            // Stream Deck button never made the channel silent. Now it mutes both unless both are muted already.
+            let mixes = mixes_named(data, request)?;
+            let c = channel(data, &id);
+            let current = mixes
+                .iter()
+                .all(|m| c["mutes"].get(m).and_then(Value::as_bool).unwrap_or(false));
+            let muted = state(request, current)?;
+            for m in &mixes {
+                edit::set_mute(data, &id, m, muted);
             }
             let c = channel(data, &id);
             Ok(json!({"channel": id, "muted": muted_of(data, &c)}))
@@ -442,12 +485,14 @@ Control a running sluice (for Stream Deck buttons, scripts and other devices).
   master MIX (--set DB | --step DB)
   master-mute MIX [on|off|toggle]
   hear-broadcast [on|off|toggle]
-  mic-mute [on|off|toggle]
-  chat-mute [on|off|toggle]
+  mic-mute [on|off|toggle]                 (everywhere)
+  chat-mute [on|off|toggle]                (in voice chats only)
   assign APP CHANNEL                       (CHANNEL 'none' releases it)
 
+M and MIX are listen (or you: what you hear) and broadcast (or stream: what OBS gets).
+
 examples:
-  sluice ctl level music --mix listen --step -2
+  sluice ctl level music --mix you --step -2
   sluice ctl mute mic
   sluice ctl master broadcast --set -6";
 
@@ -567,6 +612,11 @@ pub fn run_cli(args: &[String]) -> i32 {
                 eprintln!("sluice ctl: {}", r["error"].as_str().unwrap_or("failed"));
             } else if cmd == "status" {
                 println!("{}", format_status(&r));
+            } else if cmd == "meters" {
+                // (0.16.0-beta.12: it printed nothing without --json)
+                for (name, v) in r["meters"].as_object().into_iter().flatten() {
+                    println!("{name:<28} {:.3}", v.as_f64().unwrap_or(0.0));
+                }
             }
             if ok {
                 0
@@ -660,6 +710,27 @@ mod tests {
         assert_eq!(channel(&d, "mic")["mutes"]["stream"], was["stream"]);
         let r = ask(&mut d, &mut sw, json!({"cmd": "chat-mute"}));
         assert_eq!(r["chat_muted"], json!(false));
+    }
+
+    /// (0.16.0-beta.12) with You muted and Stream not, a toggle of both swapped them
+    #[test]
+    fn a_toggle_of_both_mutes_makes_the_channel_silent() {
+        let mut d = demo();
+        let mut sw = Switches::default();
+        edit::set_mute(&mut d, "music", "monitor", true);
+        edit::set_mute(&mut d, "music", "stream", false);
+        let toggle = json!({"cmd": "mute", "channel": "music"});
+        let r = ask(&mut d, &mut sw, toggle.clone());
+        assert_eq!(r["muted"], json!({"listen": true, "broadcast": true}));
+        let r = ask(&mut d, &mut sw, toggle);
+        assert_eq!(r["muted"], json!({"listen": false, "broadcast": false}));
+        // and the window's own word for it
+        let r = ask(
+            &mut d,
+            &mut sw,
+            json!({"cmd": "mute", "channel": "music", "mix": "You", "state": "on"}),
+        );
+        assert_eq!(r["muted"], json!({"listen": true, "broadcast": false}));
     }
 
     #[test]

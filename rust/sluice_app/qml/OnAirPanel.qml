@@ -11,10 +11,10 @@ FocusScope {
     readonly property var mixer: win.mixer
     anchors.fill: parent
     visible: false
-    onVisibleChanged: Theme.openDialogs += visible ? 1 : -1
+    onVisibleChanged: if (visible) Theme.opened(root); else Theme.closed(root)
     z: 90
     function open() { visible = true; forceActiveFocus() }
-    function close() { visible = false; parent.forceActiveFocus() }
+    function close() { visible = false; Theme.focusBack(parent) }
     Keys.onEscapePressed: close()
     readonly property var stream: { win.settings; return win.mixById("stream") }
     readonly property bool micMuted: win.micMuted
