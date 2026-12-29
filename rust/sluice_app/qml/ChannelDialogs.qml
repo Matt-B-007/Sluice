@@ -7,6 +7,7 @@ import Sluice
 
 Item {
     id: root
+    property var win: null
     property var mixer: null
     property var live: ({})       // the engine's lists: sinks, sources, apps
     property var apps: []         // what plays now, kept until it changes (Main.qml)
@@ -281,7 +282,7 @@ Item {
         Text { text: "Its apps go back to Desktop, and “Sluice: " + (root.channel ? root.channel.label : "") + "” disappears from OBS."; color: Theme.dim; font.family: Theme.textFamily; font.pixelSize: Theme.px(13); wrapMode: Text.WordWrap; width: parent.width }
         buttons: [
             HudButton { text: "Cancel"; onClicked: removeDialog.close() },
-            HudButton { text: "Remove"; checked: true; tone: Theme.stream; onClicked: { root.edit("remove_channel", [root.channel.id]); removeDialog.close() } }
+            HudButton { text: "Remove"; checked: true; tone: Theme.stream; onClicked: { var c = root.channel; removeDialog.close(); root.win.removeChannel(c) } }
         ]
     }
 }

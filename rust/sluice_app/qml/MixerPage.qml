@@ -16,8 +16,13 @@ Item {
     readonly property real scaleW: narrow ? 0 : 34
     readonly property real room: width - scaleW - 20
     readonly property int pinned: (micId ? 1 : 0) + 1
-    // (as wide as fit, at most 240; at least 82, then they scroll)
-    readonly property real stripW: Math.max(82, Math.min(240, Math.floor((room - 3) / (count + pinned))))
+    // (as wide as fit; at least 82, then they scroll. 0.16.0-beta.17: at most 240 until then, and a big window had an empty part)
+    readonly property real stripW: Math.max(82, Math.min(520, Math.floor((room - 3) / (count + pinned))))
+    // (0.16.0-beta.17) how much room a strip has, 0 to 1: the sliders thicken with it, and `full` strips have bigger names and list
+    // their apps
+    readonly property real roomy: Math.max(0, Math.min(1, (stripW - 120) / 100)) * Math.max(0, Math.min(1, (height - 560) / 200))
+    readonly property bool full: stripW >= Theme.px(170) && height >= 760
+    readonly property int appLines: full ? Math.max(1, Math.min(3, Math.max.apply(null, [1].concat(between.map(function(id) { win.settings; win.appList; return (win.stripInfo(id).names || []).length }))))) : 1
     readonly property bool scrolls: count * stripW > width - scaleW - 6 - pinned * stripW - 17 + 1
     // (for the bug report) how many of the channels between show without scrolling
     readonly property int showing: Math.min(count, Math.max(0, Math.floor((middle.width + 1) / stripW)))
@@ -67,7 +72,7 @@ Item {
         active: root.micId !== ""
         x: root.scaleW + 6; y: root.stripsTop
         width: active ? root.stripW : 0; height: root.height - y - (root.low ? 6 : 14) - (root.scrolls ? 8 : 0)
-        sourceComponent: Strip { win: root.win; channel: root.micId; small: root.low; onOpened: root.opened() }
+        sourceComponent: Strip { win: root.win; channel: root.micId; small: root.low; roomy: root.roomy; full: root.full; appLines: root.appLines; onOpened: root.opened() }
     }
     Flickable {
         id: middle
@@ -85,7 +90,7 @@ Item {
                 Strip {
                     required property string modelData
                     width: root.stripW; height: micStrip.active ? micStrip.height : outStrip.height
-                    win: root.win; channel: modelData; small: root.low
+                    win: root.win; channel: modelData; small: root.low; roomy: root.roomy; full: root.full; appLines: root.appLines
                     onOpened: root.opened()
                     onActiveFocusChanged: if (activeFocus) root.show(x)
                 }
@@ -102,7 +107,7 @@ Item {
         id: outStrip
         x: middle.x + middle.width + 3; y: root.stripsTop
         width: root.stripW; height: root.height - y - (root.low ? 6 : 14) - (root.scrolls ? 8 : 0)
-        win: root.win; channel: "output"; small: root.low
+        win: root.win; channel: "output"; small: root.low; roomy: root.roomy; full: root.full; appLines: root.appLines
         onOpened: root.opened()
     }
 }

@@ -1,5 +1,83 @@
 # Changelog
 
+## 0.16.0-beta.17
+**A calmer look that uses your screen.**
+
+- **The mixer fills the window.** In a big one the sliders are thick and each channel lists its apps by name; in a small one the channels stand
+  close together. There was an empty part before the panel.
+- **How loud every channel is right now, in dB**, under its sliders.
+- **A channel's panel has its levels in dB, its apps and its effects**, and Music's *Lower while I talk*. It had the same two sliders again.
+- **A small mark beside a channel's name** when it has effects.
+- **Calmer mutes.** Solid coral is only for your microphone and Output: your viewers don't hear you, or anything.
+- **Undo after removing a channel**, with its levels, apps and effects, in its old place.
+
+**Also**
+- Sluice asks once, in a very big window, whether you would like larger text.
+- The panel's *Set to* takes a level in dB: double-click it and type.
+- Removing your microphone's channel left its panel open, with a button that did nothing.
+- *No microphone is chosen* is not said when there is no microphone channel at all.
+- *Move together* and *Lower while I talk* moved from the ⋯ menu to the panel. (Your microphone's is still in the menu.)
+- A media player's version is left out of its name.
+
+**Tests changed, and why**
+- The drawing test draws big windows (up to 3440 × 1440), Music's panel, a removed channel and the question about larger text.
+- A new one: a removed channel comes back as it was, and an app put elsewhere meanwhile stays there.
+
+## 0.16.0-beta.16
+**Sluice tells the truth about your stream, and keeps telling it until it is right.**
+
+- **The line at the bottom says what is wrong**, and stays until it is right. It said *Everything's working* with no microphone chosen, or
+  with OBS on the wrong one. Click it for the list, each with its button.
+- **Warnings reach you when Sluice is hidden or behind your game**: your desktop says them too.
+- **Talking while only your viewers can't hear you** is pointed out while you stream or record.
+- **OBS gets its sound back when Sluice restarts in the tray.** In beta.15 that worked only with the window open.
+- **Messages have a row of their own** above the mixer. They lay over the names of the channels they asked about.
+- **First run ticks only what OBS really records**, and has a button for the rest.
+
+**Also**
+- *On air* says that your mic is live only while you are live. It said so with OBS closed.
+- A message goes by itself once what it says is no longer true.
+- The mixer does not move for a message while you hold a level.
+- A voice app you took back with *Undo* is not counted as something to fix.
+- Click a message from your desktop, and Sluice's window opens.
+- The bug report says what there was to fix.
+
+**Tests changed, and why**
+- The drawing test draws the list of things to fix, first run with one of them, and the new messages, also in small windows.
+- New ones: what OBS really records, and an app you took back yourself.
+
+## 0.16.0-beta.15
+**OBS and your microphone, found in a bug report and tried with the real OBS.**
+
+- **OBS no longer gets your microphone twice.** With *Sluice: Mic* chosen by name in OBS, it was about 6 dB too loud, and muting
+  *My stream* did not mute you there.
+- **Sluice says so when OBS has the wrong copy of your microphone**, and *Switch it* puts that right in OBS. If you are quieter
+  in OBS after that, raise the source there.
+- **OBS has Sluice's sound back after Sluice restarts.** Until now it stayed silent until you closed OBS and opened it.
+- **Sluice always follows the output you choose in the desktop.** Now and then it missed your choice, kept playing into the old
+  output, and new apps played past it.
+- **Restarting for an update says so first when OBS is open.**
+- **A game that OBS does not record is pointed out**, with a button that puts it on Game.
+- **Games that run in Wine or Godot go by their own names**, so each new one is asked about.
+
+**Also**
+- *Set up your apps* had a tick beside the wrong microphone, and the guide said to choose it. Both name *Sluice: Mic for OBS*.
+- A game's own name goes before the program that runs it: with "godot" on System, a game you put on Game goes to Game.
+- An app that chose its output by name, and asked not to be moved, is left there. It could be heard from two places.
+- The log says what OBS records whenever that changes, so a bug report made with OBS closed still tells.
+
+- The missed choice of output: PipeWire tells the programs that listen nothing of a change made while another program is just
+  connecting. Sluice now reads the default devices again after a program connects, and every five seconds.
+- The log says when Sluice makes its own devices the default again, and what they had been.
+
+**Tests changed, and why**
+- The test with a real PipeWire waits half a second more for the default microphone. It is set just after the output, and
+  the test could look between the two.
+- A new one chooses outputs while programs keep connecting.
+- The drawing test draws the new messages too.
+- New ones: a recording that is not to be moved, OBS on the wrong microphone, a source opened again, and games by their own names.
+- The test with a real PipeWire has a recorder like OBS with a device chosen by name, and counts its links.
+
 ## 0.16.0-beta.14
 **A long list of possible bugs from an automatic review, each one looked up in the code. Most were not there; these were.**
 

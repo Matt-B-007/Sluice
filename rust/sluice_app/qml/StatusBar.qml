@@ -16,7 +16,7 @@ Rectangle {
         id: said
         readonly property string text: words.text
         signal clicked()
-        onClicked: { if (root.win.solo !== "") root.win.setSolo(""); else if (root.win.hearing) root.win.toggleHear(); else { root.win.tab = 1; root.win.settingsPage.section = 0 } }
+        onClicked: { if (root.win.solo !== "") root.win.setSolo(""); else if (root.win.hearing) root.win.toggleHear(); else if (root.win.fixes.length && root.win.soundRuns) root.win.openFixes(); else { root.win.tab = 1; root.win.settingsPage.section = 0 } }
         x: 10; height: parent.height
         width: Math.min(root.width - 20 - (right.visible ? right.width + 10 : 0), words.implicitWidth + more.implicitWidth + 44)
         activeFocusOnTab: true
@@ -37,8 +37,10 @@ Rectangle {
             id: more
             visible: !root.temporary && !root.narrow && root.win.soundRuns && x + implicitWidth < said.width
             x: words.x + words.width + 10; anchors.verticalCenter: parent.verticalCenter
-            text: (root.win.health.delay ? root.win.health.delay + " delay" : "") + (root.win.settings.duck_music && root.win.layout === "full" ? ", music lowers while you talk" : "")
-            color: Theme.dim
+            // (0.16.0-beta.16: what a click there does, while something is to be fixed)
+            text: root.win.fixes.length ? (root.win.fixes.length === 1 ? "Fix it" : "Show them") : (root.win.health.delay ? root.win.health.delay + " delay" : "") + (root.win.settings.duck_music && root.win.layout === "full" ? ", music lowers while you talk" : "")
+            color: root.win.fixes.length ? Theme.yellow : Theme.dim
+            font.underline: root.win.fixes.length > 0 && saidMouse.containsMouse
         }
         MouseArea { id: saidMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: said.clicked() }
     }

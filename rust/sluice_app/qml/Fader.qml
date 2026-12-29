@@ -18,6 +18,8 @@ Item {
     property bool upright: true
     property bool muted: false
     property real live: 0
+    property real roomy: 0                  // (0 to 1: how thick, in a big window. 0.16.0-beta.17)
+    function grown(from, to) { return Math.round((from + (to - from) * roomy) / 2) * 2 }
     property string caption: ""
     readonly property bool isStream: which === "stream"
     readonly property color ink: isStream ? Theme.stream : Theme.you
@@ -28,7 +30,7 @@ Item {
     readonly property real pos: Theme.dbToPos(shownDb)
     signal typeAsked()
     objectName: "fader-" + channel + "-" + which
-    implicitWidth: upright ? 34 : 160; implicitHeight: upright ? 300 : 22
+    implicitWidth: upright ? grown(34, 72) : 160; implicitHeight: upright ? 300 : 22
     activeFocusOnTab: true
     Accessible.role: Accessible.Slider
     Accessible.name: caption + (isStream ? ", on your stream" : ", in your headphones")
@@ -38,7 +40,7 @@ Item {
     Rectangle {   // the track
         id: track
         anchors.centerIn: parent
-        width: root.upright ? 12 : parent.width; height: root.upright ? parent.height : 6
+        width: root.upright ? root.grown(12, 34) : parent.width; height: root.upright ? parent.height : 6
         radius: 3; color: Theme.well; border.color: root.activeFocus && root.focusByKeys ? Theme.text : "#1cffffff"
         Rectangle {   // up to the handle, faintly
             x: root.upright ? 1 : 0; anchors.bottom: parent.bottom
@@ -63,7 +65,7 @@ Item {
     }
     Rectangle {   // the handle
         readonly property bool hot: mouse.containsMouse || mouse.pressed || root.activeFocus && root.focusByKeys
-        width: root.upright ? 24 : 6; height: root.upright ? 6 : 18
+        width: root.upright ? root.grown(24, 52) : 6; height: root.upright ? root.grown(6, 10) : 18
         radius: 3
         x: root.upright ? (root.width - width) / 2 : root.width * root.pos - width / 2
         y: root.upright ? root.height * (1 - root.pos) - height / 2 : (root.height - height) / 2

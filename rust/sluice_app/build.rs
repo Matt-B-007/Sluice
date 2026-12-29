@@ -14,6 +14,7 @@ const QML: &[&str] = &[
     "qml/DevicePick.qml",
     "qml/Fader.qml",
     "qml/FineTune.qml",
+    "qml/FixList.qml",
     "qml/FirstRun.qml",
     "qml/HudButton.qml",
     "qml/Icon.qml",

@@ -667,6 +667,10 @@ pub mod qobject {
         fn obs_state(self: &Mixer) -> QString;
         #[qinvokable]
         fn obs_set_mute(self: &Mixer, source: &QString, muted: bool);
+        #[qinvokable]
+        fn obs_use_its_mic(self: &Mixer) -> i32;
+        #[qinvokable]
+        fn obs_open_again(self: &Mixer, names: &QString);
         /// The programs and games installed (catalog.rs), as JSON: [{name, key, kind}], sorted by name (0.15.0-beta.21).
         /// `again`: look on disk again (a program installed since).
         #[qinvokable]
@@ -1031,6 +1035,10 @@ impl qobject::Mixer {
                     true
                 }
                 "remove_channel" => edit::remove_channel(data, &s(0)),
+                "restore_channel" => {
+                    let at = args.get(1).and_then(Value::as_u64).unwrap_or(0) as usize;
+                    edit::restore_channel(data, args.first().unwrap_or(&Value::Null), at)
+                }
                 "rename_channel" => edit::rename_channel(data, &s(0), &s(1)),
                 "set_channel_color" => edit::set_channel_color(data, &s(0), &s(1)),
                 "set_devices" => {
@@ -1248,6 +1256,11 @@ impl qobject::Mixer {
             "moves": l.moves.iter().rev().take(5).map(|(a, k, w)| serde_json::json!([a, k, w])).collect::<Vec<_>>(),
             "moves_total": l.moves_total,
             "notices": l.notices,
+            "games": l.games,
+            "obs_mic": l.obs_mic,
+            "obs_open": l.recordings.iter().any(|r| r.is_recorder())
+                || l.apps.iter().any(|(k, _)| crate::engine::RECORDERS.contains(&k.to_lowercase().as_str())),
+            "obs_records": l.recordings.iter().filter(|r| r.is_recorder() && !r.source.is_empty()).map(|r| &r.source).collect::<Vec<_>>(),
         });
         QString::from(data.to_string().as_str())
     }

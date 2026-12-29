@@ -171,19 +171,31 @@ FocusScope {
                     visible: root.step === 3; width: parent.width; spacing: 6
                     readonly property bool up: root.win.obs.status === "connected"
                     Title { text: "OBS" }
-                    Say { text: parent.up ? "Your stream always goes to OBS. There is nothing to set up." : "Open OBS whenever you like: Sluice finds it and connects by itself. You can go on." }
+                    // (0.16.0-beta.16) only what Sluice sees OBS record: all three were ticked as soon as OBS was connected
+                    readonly property var gets: root.win.obsGets
+                    readonly property bool twice: root.win.fixes.some(function(f) { return f.id === "twice" })
+                    readonly property bool good: up && gets.mic === true && (gets.all || gets.some) && !twice
+                    Say { text: parent.good ? "Your stream goes to OBS. There is nothing to set up." : parent.up ? "This is what OBS records right now." : "Open OBS whenever you like: Sluice finds it and connects by itself. You can go on." }
                     SettingsGroup {
+                        id: obsRows
+                        readonly property var col: parent
                         Repeater {
-                            model: [[root.win.obs.status === "connected" ? "Connected" + (root.win.obs.version ? " to OBS " + root.win.obs.version : "") : root.win.obs.status === "wrong-password" ? "OBS did not take the password in its own settings" : "Waiting for OBS", root.win.obs.status === "connected"],
-                                    ["OBS gets your mic, with its mutes", root.win.obs.status === "connected"], ["OBS gets everything you play, and nothing twice", root.win.obs.status === "connected"]]
+                            // [words, true: seen, false: wrong, null: not yet; its button, and what that does]
+                            model: {
+                                var g = obsRows.col.gets, up = obsRows.col.up, bad = root.win.obs.status === "wrong-password"
+                                return [[up ? "Connected" + (root.win.obs.version ? " to OBS " + root.win.obs.version : "") : bad ? "OBS did not take the password in its own settings" : "Waiting for OBS", up ? true : bad ? false : null, bad ? "Set up OBS" : "", "obs"],
+                                        g.mic === true ? ["OBS gets your mic, with its mutes", true, "", ""] : g.mic === false ? ["OBS has the wrong copy of your mic", false, "Switch it", "mic"] : [up ? "OBS has no source for your mic yet" : "Your mic in OBS", null, up ? "Show me" : "", "obs"],
+                                        obsRows.col.twice ? ["OBS records something twice", false, "Show me", "apps"] : g.all ? ["OBS gets everything you play, and nothing twice", true, "", ""] : g.some ? ["OBS gets the channels that have a source there", true, "", ""] : [up ? "OBS does not record what you play yet" : "What you play, in OBS", null, up ? "Show me" : "", "obs"]]
+                            }
                             Item {
                                 id: obsRow
                                 required property var modelData
                                 required property int index
-                                width: parent ? parent.width : 0; height: Math.max(42, obsWords.height + 18)
+                                width: parent ? parent.width : 0; height: Math.max(42, obsWords.height + 18, obsFix.visible ? obsFix.height + 12 : 0)
                                 Rectangle { visible: obsRow.index > 0; width: parent.width; height: 1; color: Theme.line }
-                                Icon { anchors.verticalCenter: parent.verticalCenter; size: 17; name: obsRow.modelData[1] ? "circle-check" : "circle"; color: obsRow.modelData[1] ? Theme.green : Theme.dim }
-                                Words { id: obsWords; x: 28; width: parent.width - x; wrapMode: Text.WordWrap; anchors.verticalCenter: parent.verticalCenter; text: obsRow.modelData[0] }
+                                Icon { anchors.verticalCenter: parent.verticalCenter; size: 17; name: obsRow.modelData[1] === true ? "circle-check" : obsRow.modelData[1] === false ? "triangle-alert" : "circle"; color: obsRow.modelData[1] === true ? Theme.green : obsRow.modelData[1] === false ? Theme.yellow : Theme.dim }
+                                HudButton { id: obsFix; visible: text !== ""; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; height: Theme.px(28); text: obsRow.modelData[2]; onClicked: { if (obsRow.modelData[3] === "mic") root.win.fix({ id: "obsmic" }); else root.win.act(obsRow.modelData[3]) } }
+                                Words { id: obsWords; x: 28; width: parent.width - x - (obsFix.visible ? obsFix.width + 10 : 0); wrapMode: Text.WordWrap; anchors.verticalCenter: parent.verticalCenter; text: obsRow.modelData[0] }
                             }
                         }
                     }

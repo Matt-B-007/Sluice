@@ -11,6 +11,7 @@ Item {
     property bool muted: false
     property real size: 13
     property bool percent: false
+    property bool inDb: false               // (the panel's table, 0.16.0-beta.17: "−3.0 dB", and what you type is dB)
     property string caption: ""
     property bool editing: false
     objectName: "number-" + channel + "-" + which
@@ -19,17 +20,18 @@ Item {
         id: words
         visible: !root.editing
         anchors.centerIn: parent
-        text: root.muted ? "Off" : Theme.pctNumber(root.win.levelShown(root.channel, root.which)) + (root.percent ? "%" : "")
+        text: root.muted && !root.inDb ? "Off" : root.inDb ? Theme.dbText(root.win.levelShown(root.channel, root.which)) : Theme.pctNumber(root.win.levelShown(root.channel, root.which)) + (root.percent ? "%" : "")
         size: root.size; weight: root.percent ? 0 : 1
-        color: root.muted ? Theme.dim : root.which === "stream" ? Theme.streamText : Theme.text
+        color: root.muted || root.inDb ? Theme.dim : root.which === "stream" ? Theme.streamText : Theme.text
     }
     MouseArea { anchors.fill: parent; anchors.margins: -3; cursorShape: Qt.IBeamCursor; onClicked: root.win.choose(root.channel); onDoubleClicked: root.type() }
-    function type() { typing.text = Theme.pctNumber(root.win.levelSaved(channel, which)); editing = true; typing.selectAll(); typing.forceActiveFocus() }
+    function type() { typing.text = inDb ? Theme.dbText(root.win.levelSaved(channel, which)).replace(" dB", "") : Theme.pctNumber(root.win.levelSaved(channel, which)); editing = true; typing.selectAll(); typing.forceActiveFocus() }
     function done() { editing = false; root.forceActiveFocus() }
     function typed(text) {
         var t = text.trim().toLowerCase(), v = parseFloat(t.replace("db", "").replace("%", "").replace("−", "-"))
         // ("74" or "74%" is a percentage; "-6", "-6 dB" or "+2 dB" is in dB)
-        var isDb = t.indexOf("db") >= 0 || t.indexOf("-") === 0 || t.indexOf("−") === 0 || t.indexOf("+") === 0
+        // (in the panel "6" is dB, but nothing is louder than +12 dB: "50" there is a percentage too. It was +12 dB, all of it)
+        var isDb = inDb && t.indexOf("%") < 0 && v <= Theme.maxDb || t.indexOf("db") >= 0 || t.indexOf("-") === 0 || t.indexOf("−") === 0 || t.indexOf("+") === 0
         // (the focus goes with the box: left in it, unseen, it swallowed M, B and L)
         done()
         if (!isNaN(v)) win.setLevel(channel, which, Math.max(Theme.minDb, Math.min(Theme.maxDb, isDb ? v : Theme.pctToDb(v))))

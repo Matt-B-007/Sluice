@@ -13,6 +13,7 @@ Item {
     property bool checkable: false
     property bool checked: false
     property bool flat: false
+    property bool quiet: false              // (on, and nothing to look at: an outline, 0.16.0-beta.17)
     property real fontSize: 13
     signal clicked()
     readonly property real wanted: (icon !== "" ? picture.width : 0) + (icon !== "" && text !== "" ? 7 : 0) + (text !== "" ? Math.ceil(label.implicitWidth) : 0)
@@ -28,15 +29,15 @@ Item {
     function activate() { if (enabled) clicked() }  // (the owner changes `checked`, from the mixer)
     readonly property bool hovered: mouse.containsMouse
     readonly property bool plain: Qt.colorEqual(tone, Theme.text)
-    readonly property color ink: checked ? Theme.ink : plain ? (flat && !hovered ? Theme.dim : Theme.text) : Qt.colorEqual(tone, Theme.stream) ? Theme.streamText : tone
+    readonly property color ink: quiet && checked ? Theme.dim : checked ? Theme.ink : plain ? (flat && !hovered ? Theme.dim : Theme.text) : Qt.colorEqual(tone, Theme.stream) ? Theme.streamText : tone
     opacity: enabled ? 1 : 0.45
 
     Rectangle {
         anchors.fill: parent
         visible: !root.flat
         radius: 8
-        color: root.tone
-        border.color: root.activeFocus && root.focusByKeys ? (root.checked ? Theme.yellow : Theme.text) : root.checked ? "transparent" : "#050506"
+        color: root.quiet ? Theme.well : root.tone
+        border.color: root.activeFocus && root.focusByKeys ? (root.checked && !root.quiet ? Theme.yellow : Theme.text) : root.checked ? (root.quiet ? "#33ffffff" : "transparent") : "#050506"
         border.width: root.activeFocus && root.focusByKeys ? 2 : 1
         gradient: root.checked ? null : raised
         Gradient { id: raised
@@ -44,7 +45,7 @@ Item {
             GradientStop { position: 1; color: mouse.pressed ? "#1a1b1e" : root.hovered ? "#26272b" : "#1b1c1f" }
         }
         Rectangle { visible: !root.checked; x: 7; y: 1; width: parent.width - 14; height: 1; color: "#18ffffff" }
-        Rectangle { visible: root.checked && root.hovered; anchors.fill: parent; radius: 8; color: "#18000000" }
+        Rectangle { visible: root.checked && root.hovered; anchors.fill: parent; radius: 8; color: root.quiet ? "#10ffffff" : "#18000000" }
     }
     Rectangle { visible: root.flat && root.activeFocus && root.focusByKeys; anchors.fill: parent; radius: 7; color: "transparent"; border.color: Theme.text }
     Row {

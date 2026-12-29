@@ -32,6 +32,9 @@ count=0
 for view in "" muted channel output many large tune effects solo search menu add newapp notice tuned inputs apps rename onair \
     firstrun firstrun2 firstrun3 firstrun4 uninstall setup measure appsetup shortcuts whatsnew report \
     update-available update-downloading update-ready update-error stopped nomic longnames obs-not-running obs-wrong-password obs-disabled \
+    music removed bigtext "music@2560x1440" "bigtext@2560x1440" "music@1920x1080" "music@1600x900" "@3440x1440" "removed@380x680" "music@380x680" \
+    fix fixes settings-fix firstrun-fix viewers "fix@380x680" "fixes@380x680" "fixes@300x440" "newapp@760x480" "viewers@380x680" \
+    obsmic obsrestart unheard "obsmic@380x680" "obsrestart@380x680" "unheard@760x480" \
     "update-available@1000x640" "update-available@380x680" "stopped@760x480" "stopped@380x680" "nomic@380x680" "newapp@380x680" "tune@1000x640" \
     settings1 settings2 settings3 settings4 settings5 settings6 "@1920x1080" "@1000x640" "@1100x600" "settings1@1000x640" \
     "@760x480" "mic@760x480" "tune@760x480" "search@760x480" "onair@760x480" "@380x680" "channel@380x680" "tune@380x680" \

@@ -11,6 +11,8 @@ pub struct Recording {
     pub app: String,
     pub names: BTreeSet<String>,
     pub source: String,
+    /// its program asked that it is not moved, as OBS does for a device chosen by name (0.16.0-beta.15)
+    pub pinned: bool,
 }
 
 pub const RECORDERS: [&str; 4] = ["obs", "obs-studio", "obs studio", "com.obsproject.studio"];
@@ -110,6 +112,15 @@ pub(crate) fn is_device_test(app: &str, media: &str) -> bool {
         || media.eq_ignore_ascii_case("format test stream")
 }
 
+/// (0.16.0-beta.15) A stream that is not to be moved: its program chose a device by name and told PipeWire so. WirePlumber
+/// then keeps its link, and when it was asked to move the stream anyway, just after that had started, it made a second link
+/// beside the first: OBS had your microphone twice, one of them not muted with your stream. True too while its properties
+/// are still coming, which takes a moment.
+pub(super) fn is_pinned(node: &Value) -> bool {
+    let yes = |k: &str| matches!(node[k].as_str(), Some("true" | "1"));
+    node["full"] == false || yes("node.dont-reconnect") || yes("node.dont-move")
+}
+
 pub fn recordings(snap: &Value) -> Vec<Recording> {
     let nodes = snap["nodes"].as_array().cloned().unwrap_or_default();
     let name_of: HashMap<u64, String> = nodes
@@ -167,6 +178,7 @@ pub fn recordings(snap: &Value) -> Vec<Recording> {
             app,
             names,
             source: source_of.get(&index).cloned().unwrap_or_default(),
+            pinned: is_pinned(n),
         });
     }
     out
@@ -345,7 +357,10 @@ pub fn plan_moves(
         voice_auto,
         skip,
     } = *plan;
-    let recs: Vec<&Recording> = recs.iter().filter(|r| !r.source.is_empty()).collect();
+    let recs: Vec<&Recording> = recs
+        .iter()
+        .filter(|r| !r.source.is_empty() && !r.pinned)
+        .collect();
     let mut moves = vec![];
     let mut apps: BTreeMap<String, Vec<&Recording>> = BTreeMap::new();
     for r in recs.iter().filter(|r| r.is_recorder()) {
@@ -504,7 +519,12 @@ impl Engine {
                 .trim()
                 .to_string();
             let app = text(n, "application.name");
-            let key = if !binary.is_empty() {
+            // (0.16.0-beta.15) a game that runs in Wine or Godot by its own name: every one of them was "wine64-preloader" or
+            // "godot", so only the first was asked about, and one channel held them all
+            let engine = routing::engine_name(&binary);
+            let key = if engine && !app.is_empty() && !generic_stream_name(&app) {
+                app.clone()
+            } else if !binary.is_empty() {
                 binary.clone()
             } else if !app.is_empty() {
                 app.clone()
@@ -556,7 +576,7 @@ impl Engine {
             // what started it: a report could not say whose svchost.exe had played on Desktop)
             let via = match found {
                 Some((_, how)) => how.to_string(),
-                None if key.ends_with(".exe") || key.starts_with("wine") => pid
+                None if key.ends_with(".exe") || binary.to_lowercase().starts_with("wine") => pid
                     .and_then(crate::catalog::wine_origin)
                     .unwrap_or_default(),
                 None => String::new(),
@@ -581,7 +601,8 @@ impl Engine {
                 name
             };
             streams.push(json!({"index": index, "key": key, "shown_key": shown_key, "name": shown, "age_ms": n["seen_ms_ago"].as_u64(),
-                "sink": sinks.get(&index).cloned().unwrap_or_default(), "names": aliases, "steam_via": via}));
+                "sink": sinks.get(&index).cloned().unwrap_or_default(), "names": aliases, "steam_via": via,
+                "game": engine || steam.is_some(), "pinned": is_pinned(n)}));
         }
         if let Ok(mut l) = self.live.lock() {
             let mut apps: Vec<(String, String)> = streams
@@ -648,6 +669,11 @@ impl Engine {
             );
         }
         if let Ok(mut l) = self.live.lock() {
+            l.games = streams
+                .iter()
+                .filter(|s| s["game"] == true)
+                .filter_map(|s| s["shown_key"].as_str().map(str::to_string))
+                .collect();
             l.on_channel = plan["streams"]
                 .as_array()
                 .into_iter()
@@ -666,6 +692,14 @@ impl Engine {
             if action["index"]
                 .as_u64()
                 .is_some_and(|i| self.checks.iter().any(|c| c.index as u64 == i))
+            {
+                continue;
+            }
+            // (0.16.0-beta.15) one that plays where its program wants it to is left there: see is_pinned
+            if action["from"].as_str().is_some_and(|f| !f.is_empty())
+                && streams
+                    .iter()
+                    .any(|s| s["index"] == action["index"] && s["pinned"] == true)
             {
                 continue;
             }
@@ -977,7 +1011,34 @@ impl Engine {
                 done.push((app, kind.to_string(), was));
             }
         }
+        // (0.16.0-beta.15) what OBS records, written down as it changes: a report made with OBS closed could not say
+        let obs: BTreeSet<String> = recs
+            .iter()
+            .filter(|r| r.is_recorder() && !r.source.is_empty())
+            .map(|r| r.source.clone())
+            .collect();
+        if obs != self.obs_records.0 {
+            self.obs_records = (obs, Instant::now(), false);
+        } else if !self.obs_records.2 && self.obs_records.1.elapsed() > Duration::from_secs(2) {
+            self.obs_records.2 = true;
+            if !(self.obs_records.0.is_empty() && self.obs_said.is_empty()) {
+                let list: Vec<&str> = self.obs_records.0.iter().map(String::as_str).collect();
+                self.obs_said = list.join(", ");
+                crate::note!(
+                    "sluice: OBS records {}",
+                    if list.is_empty() {
+                        "nothing from Sluice any more"
+                    } else {
+                        self.obs_said.as_str()
+                    }
+                );
+            }
+        }
         if let Ok(mut l) = self.live.lock() {
+            l.obs_mic = mic_target.as_ref().is_some_and(|m| {
+                recs.iter()
+                    .any(|r| r.is_recorder() && r.pinned && &r.source == m)
+            });
             l.recordings = recs;
             l.moves_total += done.len() as u64;
             for n in notices.iter().filter(|n| !l.notices.contains(n)) {
@@ -1010,6 +1071,7 @@ mod recording_tests {
             app: app.into(),
             names: [app.to_lowercase()].into_iter().collect(),
             source: source.into(),
+            pinned: false,
         }
     }
 

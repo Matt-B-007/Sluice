@@ -24,6 +24,7 @@ Item {
     readonly property bool available: icon.available
     // a message from the tray, for something to know while the window is hidden (0.15.0-beta.29)
     function tell(title, text) { if (icon.supportsMessages) icon.showMessage(title, text) }
+    signal wanted()             // (0.16.0-beta.16: a message was clicked)
     signal toggleWindow()
     signal openOnAir()
     signal quitSluice()
@@ -33,6 +34,7 @@ Item {
         visible: root.ready
         icon.source: root.iconPath
         tooltip: root.tooltip
+        onMessageClicked: root.wanted()
         onActivated: function(reason) {
             if (reason === Platform.SystemTrayIcon.Trigger) root.toggleWindow()
             else if (reason === Platform.SystemTrayIcon.MiddleClick) root.muteMe()

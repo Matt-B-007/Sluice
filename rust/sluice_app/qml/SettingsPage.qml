@@ -135,6 +135,7 @@ Item {
                                     Accessible.name: "Fewer crackles: use a delay of " + (root.h.offer_delay || "")
                                 }
                                 HudButton { visible: !root.win.soundRuns; height: Theme.px(28); text: "Look again"; onClicked: root.mixer.refresh_audio() }
+                                HudButton { visible: root.win.fixes.length > 0 && root.win.soundRuns; height: Theme.px(28); checked: true; text: root.win.fixes.length === 1 ? "Fix it" : "Show them"; onClicked: root.win.openFixes() }
                                 HudButton { height: Theme.px(28); text: "Check my setup"; onClicked: root.action("check") }
                             }
                         }
@@ -189,7 +190,7 @@ Item {
                         SettingRow { first: true; name: "OBS"; note: root.win.obs.status === "connected" ? "Connected" + (root.win.obs.version ? ", OBS " + root.win.obs.version : "") : root.win.obs.status === "wrong-password" ? "OBS did not take the password in its own settings" : "Sluice connects by itself when OBS opens"; words: "stream broadcast websocket"; HudButton { height: Theme.px(28); text: "Set up OBS"; onClicked: root.action("obs") } }
                         SettingRow { name: "OBS gets all your channels"; note: "A fresh OBS hears everything but your mic, with nothing to set up"; words: "desktop audio stream"; toggle: obsAll; SluiceSwitch { id: obsAll; checked: root.settings.obs_desktop_auto !== false; onToggled: root.set("obs_desktop_auto", checked); Accessible.name: "OBS gets all your channels" } }
                         SettingRow { name: "Voice chats use my Sluice mic"; note: "Discord and others get your voice settings and your mutes"; words: "discord zoom teams microphone apps"; toggle: voiceMic; SluiceSwitch { id: voiceMic; checked: root.settings.voice_mic_auto !== false; onToggled: root.set("voice_mic_auto", checked); Accessible.name: "Voice chats use my Sluice mic" } }
-                        SettingRow { name: "Tell me if I talk while muted"; words: "warning microphone"; toggle: tell; SluiceSwitch { id: tell; checked: root.settings.warn_talking_muted !== false; onToggled: root.set("warn_talking_muted", checked); Accessible.name: "Tell me if I talk while muted" } }
+                        SettingRow { name: "Tell me if I talk while muted"; note: "While you are live, also when only your viewers don't hear you"; words: "warning microphone"; toggle: tell; SluiceSwitch { id: tell; checked: root.settings.warn_talking_muted !== false; onToggled: root.set("warn_talking_muted", checked); Accessible.name: "Tell me if I talk while muted" } }
                     }
                     SettingsGroup {
                         title: "Your apps"
@@ -231,7 +232,7 @@ Item {
                                 spacing: 8
                                 HudButton { flat: true; height: Theme.px(28); visible: root.update.state === "available" && root.update.version !== (root.settings.skipped_version || ""); text: "Skip"; onClicked: root.set("skipped_version", root.update.version || ""); Accessible.name: "Skip version " + (root.update.version || "") }
                                 HudButton { height: Theme.px(28); visible: root.update.state === "available" && !!root.update.can_install; checked: true; text: "Download"; onClicked: root.mixer.check_for_update(true) }
-                                HudButton { height: Theme.px(28); visible: root.update.state === "ready"; checked: true; text: "Restart now"; onClicked: root.mixer.restart() }
+                                HudButton { height: Theme.px(28); visible: root.update.state === "ready"; checked: true; text: "Restart now"; onClicked: root.action("restart") }
                                 HudButton { height: Theme.px(28); visible: ["ready", "available", "downloading"].indexOf(root.update.state || "") < 0; enabled: root.update.state !== "checking"; text: root.update.state === "error" ? "Try again" : "Check now"; onClicked: root.mixer.check_for_update(false) }
                             }
                         }

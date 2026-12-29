@@ -188,6 +188,40 @@ pub struct Source {
     pub monitor: String,
 }
 
+/// Before the name of a device a source is about to be opened on again. No device is called that, and if Sluice stops just
+/// then, the source still says which one it belongs to.
+const NOT_THERE: &str = "sluice_not_there.";
+
+fn ask_device(
+    conn: &mut Conn,
+    waiting: &mut std::collections::HashMap<String, (String, String)>,
+    kind: &str,
+    name: &str,
+) {
+    if let Ok(id) = conn.request(kind, json!({"inputName": name})) {
+        waiting.insert(id, (kind.to_string(), name.to_string()));
+    }
+}
+
+/// What SetInputSettings is asked with, to put a source on a device.
+fn on_device(name: &str, device: &str) -> Value {
+    json!({"inputName": name, "inputSettings": {"device_id": device}, "overlay": true})
+}
+
+/// (0.16.0-beta.15) The sources of OBS's that record one of Sluice's devices by name: (source, device).
+pub fn from_sluice(state: &Value) -> Vec<(String, String)> {
+    state["sources"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|s| s["kind"].as_str().is_some_and(|k| k.starts_with("pulse_")))
+        .filter_map(|s| {
+            let device = s["device"].as_str().filter(|d| d.starts_with("sluice_"))?;
+            Some((s["name"].as_str()?.to_string(), device.to_string()))
+        })
+        .collect()
+}
+
 impl State {
     pub fn to_json(&self) -> Value {
         json!({
@@ -208,6 +242,10 @@ pub enum Ask {
     SetVolume(String, f64),
     /// whether you hear a source (Monitor and Output) or not (no monitoring)
     SetHear(String, bool),
+    /// the device a source records (0.16.0-beta.15), by its PipeWire name
+    SetDevice(String, String),
+    /// a source that lost its device, opened again on it: (source, device)
+    OpenAgain(String, String),
     Stop,
 }
 
@@ -482,13 +520,21 @@ fn session(
         }
     }
     let mut identified = false;
+    let mut opening: Vec<(std::time::Instant, String, String)> = vec![];
+    let mut checking: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     let mut waiting: std::collections::HashMap<String, (String, String)> =
         std::collections::HashMap::new(); // id -> (kind, input)
     loop {
         // what the window asked for
         while let Ok(ask) = rx.try_recv() {
             match ask {
-                Ask::Stop => return Err(Some("stop".into())),
+                Ask::Stop => {
+                    // (one half way is finished first)
+                    for (_, name, device) in &opening {
+                        let _ = conn.request("SetInputSettings", on_device(name, device));
+                    }
+                    return Err(Some("stop".into()));
+                }
                 Ask::SetMute(name, muted) if identified => {
                     let _ = conn.request(
                         "SetInputMute",
@@ -512,9 +558,29 @@ fn session(
                         json!({"inputName": name, "monitorType": kind}),
                     );
                 }
+                Ask::SetDevice(name, device) if identified => {
+                    let _ = conn.request("SetInputSettings", on_device(&name, &device));
+                    // (OBS 30 does not say that a source's device changed)
+                    ask_device(&mut conn, &mut waiting, "GetInputSettings", &name);
+                }
+                // (OBS opens a source again only when its device changes, and one it lost still has the same name: first one
+                // that is not there, and a second later the right one. At once, OBS 30 kept both open; and by way of
+                // Default, a microphone muted on the stream was heard for that second. What it is set to is asked first: it
+                // may have been changed in OBS since, and is then not touched.)
+                Ask::OpenAgain(name, device) if identified => {
+                    checking.insert(name.clone(), device);
+                    ask_device(&mut conn, &mut waiting, "GetInputSettings", &name);
+                }
                 _ => {}
             }
         }
+        opening.retain(|(at, name, device)| {
+            let wait = std::time::Instant::now() < *at;
+            if !wait {
+                let _ = conn.request("SetInputSettings", on_device(name, device));
+            }
+            wait
+        });
         let mut messages = std::mem::take(&mut pending);
         match conn.read() {
             Ok(m) => messages.extend(m),
@@ -627,15 +693,30 @@ fn session(
                                 src.muted = r["inputMuted"].as_bool().unwrap_or(false);
                             }
                         }),
-                        "GetInputSettings" => set(state, |s| {
-                            if let Some(src) = s.sources.get_mut(&input) {
-                                src.device = r["inputSettings"]["device_id"]
-                                    .as_str()
-                                    .or_else(|| r["inputSettings"]["TargetName"].as_str())
-                                    .unwrap_or("")
-                                    .to_string();
+                        "GetInputSettings" => {
+                            let set_to = r["inputSettings"]["device_id"]
+                                .as_str()
+                                .or_else(|| r["inputSettings"]["TargetName"].as_str())
+                                .unwrap_or("");
+                            let device = set_to.strip_prefix(NOT_THERE).unwrap_or(set_to);
+                            set(state, |s| {
+                                if let Some(src) = s.sources.get_mut(&input) {
+                                    src.device = device.to_string();
+                                }
+                            });
+                            if checking.remove(&input).is_some_and(|d| d == device) {
+                                crate::note!(
+                                    "sluice: OBS had lost {device}; its source “{input}” is opened again"
+                                );
+                                let gone = format!("{NOT_THERE}{device}");
+                                let _ = conn.request("SetInputSettings", on_device(&input, &gone));
+                                opening.push((
+                                    std::time::Instant::now() + Duration::from_secs(1),
+                                    input.clone(),
+                                    device.to_string(),
+                                ));
                             }
-                        }),
+                        }
                         "GetInputVolume" => set(state, |s| {
                             if let Some(src) = s.sources.get_mut(&input) {
                                 src.volume_db = r["inputVolumeDb"].as_f64().unwrap_or(0.0);
@@ -802,7 +883,10 @@ mod tests {
     }
 
     /// A pretend OBS: the handshake, Hello, Identified, and answers to the requests Sluice makes.
-    fn pretend_obs(listener: std::net::TcpListener) {
+    fn pretend_obs(
+        listener: std::net::TcpListener,
+        asked: std::sync::mpsc::Sender<(String, std::time::Instant)>,
+    ) {
         let (mut s, _) = listener.accept().unwrap();
         s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         let mut req = Vec::new();
@@ -855,6 +939,16 @@ mod tests {
                             "GetInputSettings" => {
                                 json!({"inputSettings": {"device_id": "sluice_stream_mic"}})
                             }
+                            "SetInputSettings" => {
+                                let _ = asked.send((
+                                    v["d"]["requestData"]["inputSettings"]["device_id"]
+                                        .as_str()
+                                        .unwrap()
+                                        .to_string(),
+                                    std::time::Instant::now(),
+                                ));
+                                json!({})
+                            }
                             "GetStreamStatus" => json!({"outputActive": true}),
                             "GetInputVolume" => json!({"inputVolumeDb": -6.0}),
                             "GetInputAudioMonitorType" => {
@@ -877,7 +971,8 @@ mod tests {
     fn sluice_signs_in_to_obs_and_learns_its_sources() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        std::thread::spawn(move || pretend_obs(listener));
+        let (asked, changes) = std::sync::mpsc::channel();
+        std::thread::spawn(move || pretend_obs(listener, asked));
         let state: Arc<Mutex<State>> = Arc::default();
         let (tx, rx) = std::sync::mpsc::channel();
         let settings = ServerSettings {
@@ -913,9 +1008,42 @@ mod tests {
                 break;
             }
         }
-        let _ = tx.send(Ask::Stop);
         let s = state.lock().unwrap().clone();
         assert!(ok, "{s:?}");
+        assert_eq!(
+            from_sluice(&s.to_json()),
+            [(
+                "Sluice Broadcast".to_string(),
+                "sluice_stream_mic".to_string()
+            )]
+        );
+        // (0.16.0-beta.15) a source that lost its device: another one first, and a second later its own again. At once, the
+        // real OBS (30.0) kept both open
+        tx.send(Ask::OpenAgain(
+            "Sluice Broadcast".into(),
+            "sluice_stream_mic".into(),
+        ))
+        .unwrap();
+        let next = || changes.recv_timeout(Duration::from_secs(4)).unwrap();
+        let (first, then) = (next(), next());
+        assert_eq!(
+            (first.0.as_str(), then.0.as_str()),
+            ("sluice_not_there.sluice_stream_mic", "sluice_stream_mic")
+        );
+        assert!(then.1 - first.1 >= Duration::from_millis(700));
+        // (set to something else in OBS meanwhile: not touched)
+        tx.send(Ask::OpenAgain(
+            "Sluice Broadcast".into(),
+            "sluice_solo_mic_mic".into(),
+        ))
+        .unwrap();
+        tx.send(Ask::SetDevice(
+            "Sluice Broadcast".into(),
+            "sluice_obs_mic".into(),
+        ))
+        .unwrap();
+        assert_eq!(next().0, "sluice_obs_mic");
+        let _ = tx.send(Ask::Stop);
         assert!(
             !s.sources.contains_key("Camera"),
             "a source without sound was listed"

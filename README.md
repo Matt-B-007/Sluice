@@ -21,8 +21,8 @@ An open-source virtual audio mixer for **CachyOS** (PipeWire). Put your mic, gam
 - **Channels** (a new install starts with Mic, Game, Chat, Music, Browser and Desktop; add as many more as you like). Each
   channel has a list of **sources**: capture devices (microphones, capture cards) and **apps**. Every app plays on **Desktop**
   until you put it on a channel of its own, and when a new one starts there, Sluice asks once which channel it belongs on,
-  with its best guess lit. The **⋯** menu of a channel renames it, adds apps, chooses its inputs, and has *Move together* and
-  *Remove channel*. **Add channel** makes a new one: a name, then the apps and games (or inputs) it gets. Games are found in
+  with its best guess lit. The **⋯** menu of a channel renames it, adds apps, chooses its inputs, and has
+  *Remove channel*, with Undo. **Add channel** makes a new one: a name, then the apps and games (or inputs) it gets. Games are found in
   Steam (all your libraries, recognised by their game id, so they work through Proton and before the game has started) and in
   the lists of Epic (through Heroic or Legendary), Lutris and Bottles.
 - **Two levels for each channel, each with its own mute**: **You** (white, what you hear) and **Stream** (coral, what your
@@ -48,7 +48,7 @@ An open-source virtual audio mixer for **CachyOS** (PipeWire). Put your mic, gam
   out, the limit, input level), each part with a switch and an ear to hear it alone, and **Hold to compare**. The starting
   values suit an ordinary, noisy, echoing room, not a studio. See *Effects*.
 - **Search and do anything with Ctrl+K**: mute something, go to a channel, find a setting.
-- **Lower music while I talk** (*Settings › Sound*, or Music's ⋯ menu): the Music channel goes down 12 dB while your
+- **Lower music while I talk** (*Settings › Sound*, or Music's panel): the Music channel goes down 12 dB while your
   microphone hears you. And when you talk while your microphone is muted, Sluice says so.
 - **One calm, dark look** that adapts to the window: the mixer with its side panel, the mixer alone, or a row for each
   channel when the window is narrow. Only the meters move.
@@ -68,14 +68,15 @@ A narrow window becomes rows, one for each channel:
 
 ![A narrow window: a row for each channel with its two sliders and its two mutes](docs/rows.png)
 
-## What's new in 0.16.0-beta.14
-An automatic review's list of possible bugs, each one looked up in the code. Most were not there; these were:
-- **One bad sample from a device no longer silences a channel** until Sluice is closed.
-- **Your own styles are kept when their file is damaged**, and going back a version never deletes the only copy.
-- **A double-click on Download is one download**, and apps in a folder with a space in its name go to their channel.
+## What's new in 0.16.0-beta.17
+A calmer look that uses your screen:
+- **The mixer fills the window**: thick sliders and every app by name in a big one, close together in a small one.
+- **How loud every channel is, in dB**, under its sliders.
+- **A channel's panel shows its apps and effects**, not the same two sliders again.
+- **Only what matters is solid coral**: your viewers don't hear you, or anything. And removing a channel has **Undo**.
 
-### In beta.13
-- Every screen looked at again as someone using it: updates, no sound, no microphone, new apps, larger text, What's new.
+### In beta.16
+- The line at the bottom says what is wrong, with a button to fix it, and warnings reach you behind a game.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 
@@ -186,7 +187,7 @@ The first time, Sluice walks you through four short steps (Settings › Help ›
    becomes everything but your mic, so nothing is recorded twice.
 
 Then, on the mixer: play some music; it plays on **Desktop** until you answer Sluice's question (or add the player from
-Music's ⋯ menu). To have it quiet on the stream but loud for you, switch *Move together* off (L) and drag
+Music's panel). To have it quiet on the stream but loud for you, switch *Move together* off (L) and drag
 its coral slider down. Discord and games already use **Sluice: Mic** (your microphone with its voice settings), the
 default microphone while Sluice runs.
 

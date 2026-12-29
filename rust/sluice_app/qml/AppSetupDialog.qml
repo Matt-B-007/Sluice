@@ -11,6 +11,7 @@ import Sluice
 SluiceDialog {
     id: root
     property var mixer: null
+    property var win: null
     property var channels: []
     property var settings: ({})
     property var page: ({ problems: [], cards: [] })
@@ -54,6 +55,8 @@ SluiceDialog {
             mixer.choose_setting("mic_auto_skip", JSON.stringify(skip))
             mixer.choose_setting("voice_mic_auto", JSON.stringify(true))
             said = "Done: Sluice points it at Sluice: Mic (it takes a moment)."
+        } else if (what === "obsmic") {
+            said = root.win.switchObsMic()
         } else if (what === "obschannel") {
             mixer.edit("give_obs_channel", "[]")
             said = "Done: OBS has a channel of its own, off your Stream."

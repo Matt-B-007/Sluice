@@ -35,6 +35,8 @@ struct NodeEntry {
     /// which appearance this is (0.16.0-beta.7): PipeWire gives a new stream the number of one just closed, and only this
     /// tells the two apart
     born: u64,
+    /// its whole list of properties has come (0.16.0-beta.15: the first, short one does not say that it is not to be moved)
+    full: bool,
 }
 
 #[derive(Default, Clone)]
@@ -55,8 +57,20 @@ struct LinkEntry {
 type MetaTable = BTreeMap<(u32, String), (String, String)>;
 /// Bound node proxies (for their full properties), kept alive with their listeners.
 type NodeProxies = Rc<RefCell<HashMap<u32, (Node, Box<dyn pw::proxy::Listener>)>>>;
-/// Bound metadata proxies: global id -> (metadata name, proxy, listener).
-type MetaProxies = Rc<RefCell<HashMap<u32, (String, Metadata, Box<dyn pw::proxy::Listener>)>>>;
+/// Where a metadata's entries go while it is being read again: None once they go into the shared picture.
+type Staging = Rc<RefCell<Option<MetaTable>>>;
+
+/// One bound metadata. (0.16.0-beta.15) `global` is kept to bind it again: see Cmd::Reread.
+struct BoundMeta {
+    name: String,
+    global: Rc<pw::registry::GlobalObject<pw::properties::PropertiesBox>>,
+    meta: Metadata,
+    _listener: Box<dyn pw::proxy::Listener>,
+}
+/// Bound metadata proxies: global id -> the proxy with its listener.
+type MetaProxies = Rc<RefCell<HashMap<u32, BoundMeta>>>;
+/// Metadata being read again: the sync that ends it -> (global id, the new proxy, what it has heard, who waits for it).
+type Rereads = Rc<RefCell<HashMap<i32, (u32, BoundMeta, Staging, Option<mpsc::Sender<()>>)>>>;
 
 #[derive(Default)]
 struct Graph {
@@ -70,6 +84,10 @@ struct Graph {
     metadata: HashMap<String, MetaTable>,
     // metadata name -> how many times it has appeared (a new one after WirePlumber restarts)
     meta_epochs: HashMap<String, u64>,
+    // (0.16.0-beta.15) metadata name -> how many times reading it again showed something PipeWire had not said
+    meta_missed: HashMap<String, u64>,
+    // how many programs have connected so far
+    clients_seen: u64,
     generation: u64,
     connected: bool,
     error: String,
@@ -99,6 +117,7 @@ enum Cmd {
         mpsc::Sender<bool>,
     ),
     Sync(mpsc::Sender<()>),
+    Reread(String, Option<mpsc::Sender<()>>),
     Quit,
 }
 
@@ -112,6 +131,51 @@ fn parse_u32(map: &BTreeMap<String, String>, key: &str) -> u32 {
     map.get(key)
         .and_then(|v| v.parse().ok())
         .unwrap_or(u32::MAX)
+}
+
+/// Listens to one metadata: its entries go into `staging` while it is being read again, else into the shared picture.
+fn listen_to(
+    graph: &Arc<Mutex<Graph>>,
+    name: &str,
+    meta: &Metadata,
+    staging: Staging,
+) -> Box<dyn pw::proxy::Listener> {
+    fn enter(
+        table: &mut MetaTable,
+        subject: u32,
+        key: Option<&str>,
+        type_: Option<&str>,
+        value: Option<&str>,
+    ) {
+        match (key, value) {
+            (None, _) => table.retain(|(s, _), _| *s != subject),
+            (Some(k), None) => {
+                table.remove(&(subject, k.to_string()));
+            }
+            (Some(k), Some(v)) => {
+                table.insert(
+                    (subject, k.to_string()),
+                    (type_.unwrap_or("").to_string(), v.to_string()),
+                );
+            }
+        }
+    }
+    let graph = graph.clone();
+    let name = name.to_string();
+    Box::new(
+        meta.add_listener_local()
+            .property(move |subject, key, type_, value| {
+                if let Some(table) = staging.borrow_mut().as_mut() {
+                    enter(table, subject, key, type_, value);
+                } else if let Ok(mut g) = graph.lock() {
+                    let table = g.metadata.entry(name.clone()).or_default();
+                    enter(table, subject, key, type_, value);
+                    g.changed();
+                }
+                0
+            })
+            .register(),
+    )
 }
 
 /// The loop thread: owns every PipeWire object, applies commands, keeps the shared picture up to date.
@@ -150,16 +214,43 @@ fn run_loop(
     let created_nodes: Rc<RefCell<HashMap<String, Node>>> = Rc::default();
     let created_links: Rc<RefCell<HashMap<(u32, u32), Link>>> = Rc::default();
     let pending_syncs: Rc<RefCell<HashMap<i32, mpsc::Sender<()>>>> = Rc::default();
+    let rereads: Rereads = Rc::default();
 
     let _core_listener = {
         let graph = graph.clone();
         let pending = pending_syncs.clone();
+        let rereads = rereads.clone();
+        let meta_proxies = meta_proxies.clone();
+        let graph_done = graph.clone();
         let mainloop_weak = mainloop.downgrade();
         core.add_listener_local()
             .done(move |id, seq| {
                 if id == pw::core::PW_ID_CORE {
                     if let Some(reply) = pending.borrow_mut().remove(&seq.seq()) {
                         let _ = reply.send(());
+                    }
+                    // a metadata has been read again: what it says now is the truth, and the new proxy listens from here on
+                    let read = rereads.borrow_mut().remove(&seq.seq());
+                    if let Some((id, bound, staging, reply)) = read {
+                        let table = staging.borrow_mut().take().unwrap_or_default();
+                        // (gone meanwhile: WirePlumber stopped)
+                        let old = match meta_proxies.borrow_mut().get_mut(&id) {
+                            Some(place) if place.name == bound.name => {
+                                if let Ok(mut g) = graph_done.lock() {
+                                    if g.metadata.get(&bound.name) != Some(&table) {
+                                        *g.meta_missed.entry(bound.name.clone()).or_insert(0) += 1;
+                                        g.metadata.insert(bound.name.clone(), table);
+                                        g.changed();
+                                    }
+                                }
+                                std::mem::replace(place, bound)
+                            }
+                            _ => bound,
+                        };
+                        drop(old);
+                        if let Some(reply) = reply {
+                            let _ = reply.send(());
+                        }
                     }
                 }
             })
@@ -201,6 +292,7 @@ fn run_loop(
                                     props: props.clone(),
                                     seen: Some(std::time::Instant::now()),
                                     born,
+                                    full: false,
                                 },
                             );
                             g.changed();
@@ -217,6 +309,7 @@ fn run_loop(
                                             if let Ok(mut g) = graph_info.lock() {
                                                 if let Some(entry) = g.nodes.get_mut(&id) {
                                                     entry.props.extend(dict_to_map(dict));
+                                                    entry.full = true;
                                                     g.changed();
                                                 }
                                             }
@@ -232,6 +325,7 @@ fn run_loop(
                     ObjectType::Client => {
                         if let Ok(mut g) = graph_add.lock() {
                             g.clients.insert(global.id, props);
+                            g.clients_seen += 1;
                         }
                     }
                     ObjectType::Port => {
@@ -267,39 +361,14 @@ fn run_loop(
                                     *g.meta_epochs.entry(name.clone()).or_insert(0) += 1;
                                     g.changed();
                                 }
-                                let graph_meta = graph_add.clone();
-                                let meta_name = name.clone();
-                                let listener = meta
-                                    .add_listener_local()
-                                    .property(move |subject, key, type_, value| {
-                                        if let Ok(mut g) = graph_meta.lock() {
-                                            let table =
-                                                g.metadata.entry(meta_name.clone()).or_default();
-                                            match (key, value) {
-                                                (None, _) => {
-                                                    table.retain(|(s, _), _| *s != subject)
-                                                }
-                                                (Some(k), None) => {
-                                                    table.remove(&(subject, k.to_string()));
-                                                }
-                                                (Some(k), Some(v)) => {
-                                                    table.insert(
-                                                        (subject, k.to_string()),
-                                                        (
-                                                            type_.unwrap_or("").to_string(),
-                                                            v.to_string(),
-                                                        ),
-                                                    );
-                                                }
-                                            }
-                                            g.changed();
-                                        }
-                                        0
-                                    })
-                                    .register();
-                                meta_proxies_add
-                                    .borrow_mut()
-                                    .insert(global.id, (name, meta, Box::new(listener)));
+                                let listener = listen_to(&graph_add, &name, &meta, Rc::default());
+                                let bound = BoundMeta {
+                                    name,
+                                    global: Rc::new(global.to_owned()),
+                                    meta,
+                                    _listener: listener,
+                                };
+                                meta_proxies_add.borrow_mut().insert(global.id, bound);
                             }
                         }
                     }
@@ -308,9 +377,9 @@ fn run_loop(
             })
             .global_remove(move |id| {
                 node_proxies_remove.borrow_mut().remove(&id);
-                if let Some((name, _, _)) = meta_proxies_remove.borrow_mut().remove(&id) {
+                if let Some(bound) = meta_proxies_remove.borrow_mut().remove(&id) {
                     if let Ok(mut g) = graph_remove.lock() {
-                        g.metadata.remove(&name);
+                        g.metadata.remove(&bound.name);
                     }
                 }
                 if let Ok(mut g) = graph_remove.lock() {
@@ -330,6 +399,7 @@ fn run_loop(
         let meta_proxies = meta_proxies.clone();
         let core = core.clone();
         let mainloop_weak = mainloop.downgrade();
+        let rereads = rereads.clone();
         let registry = registry.clone();
         let graph = graph.clone();
         receiver.attach(mainloop.loop_(), move |cmd| match cmd {
@@ -412,10 +482,12 @@ fn run_loop(
             }
             Cmd::SetMeta(name, subject, key, type_, value, reply) => {
                 let proxies = meta_proxies.borrow();
-                let found = proxies.values().find(|(n, _, _)| *n == name);
+                let found = proxies.values().find(|b| b.name == name);
                 let ok = match found {
-                    Some((_, meta, _)) => {
-                        meta.set_property(subject, &key, type_.as_deref(), value.as_deref());
+                    Some(bound) => {
+                        bound
+                            .meta
+                            .set_property(subject, &key, type_.as_deref(), value.as_deref());
                         true
                     }
                     None => false,
@@ -430,6 +502,41 @@ fn run_loop(
                     let _ = reply.send(());
                 }
             },
+            // (0.16.0-beta.15) PipeWire tells the programs that listen to a metadata nothing of a change made while another
+            // program is just connecting to it (module-metadata, `pending`: 1.0.5 and 1.6.12 alike), so what was heard
+            // can be out of date for good. A new binding is always told everything.
+            Cmd::Reread(name, reply) => {
+                let found = meta_proxies
+                    .borrow()
+                    .iter()
+                    .find(|(_, b)| b.name == name)
+                    .map(|(id, b)| (*id, b.global.clone()));
+                let under_way = rereads.borrow().values().any(|(_, b, _, _)| b.name == name);
+                let bound = match found {
+                    Some((id, global)) if !(under_way && reply.is_none()) => registry
+                        .bind::<Metadata, _>(&*global)
+                        .ok()
+                        .map(|meta| (id, global, meta)),
+                    _ => None,
+                };
+                if let Some((id, global, meta)) = bound {
+                    let staging: Staging = Rc::new(RefCell::new(Some(MetaTable::new())));
+                    let listener = listen_to(&graph, &name, &meta, staging.clone());
+                    let bound = BoundMeta {
+                        name,
+                        global,
+                        meta,
+                        _listener: listener,
+                    };
+                    if let Ok(seq) = core.sync(0) {
+                        rereads
+                            .borrow_mut()
+                            .insert(seq.seq(), (id, bound, staging, reply));
+                    }
+                } else if let Some(reply) = reply {
+                    let _ = reply.send(());
+                }
+            }
             Cmd::Quit => {
                 if let Some(m) = mainloop_weak.upgrade() {
                     m.quit();
@@ -451,6 +558,7 @@ fn run_loop(
     // dropping everything here destroys the objects this connection made (devices and links), and disconnects
     node_proxies.borrow_mut().clear();
     meta_proxies.borrow_mut().clear();
+    rereads.borrow_mut().clear();
 }
 
 /// Sluice's control connection to PipeWire (see the module comment). A call that waits for PipeWire gives up after five seconds.
@@ -565,6 +673,7 @@ impl ControlCore {
                     .collect();
                 d.insert("id".into(), Value::from(*id));
                 d.insert("born".into(), Value::from(node.born));
+                d.insert("full".into(), Value::from(node.full));
                 if let Some(seen) = node.seen {
                     d.insert(
                         "seen_ms_ago".into(),
@@ -634,6 +743,30 @@ impl ControlCore {
             .lock()
             .map(|g| g.meta_epochs.get(name).copied().unwrap_or(0))
             .unwrap_or(0)
+    }
+
+    /// (0.16.0-beta.15) Read this metadata again, all of it: PipeWire does not tell of every change (Cmd::Reread). With
+    /// `wait`, returns once it has been read.
+    pub fn reread_metadata(&self, name: &str, wait: bool) -> Result<(), ControlError> {
+        if !wait {
+            return self.send(Cmd::Reread(name.to_string(), None));
+        }
+        let (tx, rx) = mpsc::channel();
+        self.send(Cmd::Reread(name.to_string(), Some(tx)))?;
+        Self::wait(rx)
+    }
+
+    /// How many times reading this metadata again showed something PipeWire had not said.
+    pub fn metadata_missed(&self, name: &str) -> u64 {
+        self.graph
+            .lock()
+            .map(|g| g.meta_missed.get(name).copied().unwrap_or(0))
+            .unwrap_or(0)
+    }
+
+    /// How many programs have connected to PipeWire since Sluice did.
+    pub fn clients_seen(&self) -> u64 {
+        self.graph.lock().map(|g| g.clients_seen).unwrap_or(0)
     }
 
     /// Whether this metadata exists (WirePlumber 0.5 has "sm-settings"; 0.4 does not).

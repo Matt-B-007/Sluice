@@ -134,6 +134,18 @@ pub struct World {
     channels: Vec<(String, Vec<App>)>,
 }
 
+/// A program that runs other people's games, so its name says nothing about which one plays (0.16.0-beta.15): Wine's
+/// loader and Godot.
+pub fn engine_name(name: &str) -> bool {
+    let n = name.to_lowercase();
+    matches!(
+        n.as_str(),
+        "wine" | "wine64" | "wine-preloader" | "wine64-preloader" | "godot"
+    ) || n.strip_prefix("godot").is_some_and(|r| {
+        r.starts_with(|c: char| !c.is_ascii_alphabetic()) || r.starts_with("engine")
+    })
+}
+
 impl World {
     pub fn from_json(v: &Value) -> World {
         let channels = v
@@ -182,10 +194,17 @@ impl World {
 
     /// The channel (its place in the list) a program known by these names belongs to.
     pub fn channel_for(&self, names: &[String]) -> Option<usize> {
-        self.channels.iter().position(|(_, apps)| {
-            apps.iter()
-                .any(|(app, same)| names.contains(app) || same.iter().any(|n| names.contains(n)))
-        })
+        let by = |names: &[String]| {
+            self.channels.iter().position(|(_, apps)| {
+                apps.iter().any(|(app, same)| {
+                    names.contains(app) || same.iter().any(|n| names.contains(n))
+                })
+            })
+        };
+        // (0.16.0-beta.15: by its own names first. "godot" on System took every game made with Godot along, also one that
+        // you put on Game under its own name.)
+        let own: Vec<String> = names.iter().filter(|n| !engine_name(n)).cloned().collect();
+        by(&own).or_else(|| by(names))
     }
 
     /// An output another program made for its own use (Discord's screen share): an app there is left alone.
@@ -452,6 +471,28 @@ mod tests {
             "virtual_sinks": ["discord_capture"],
             "channels": [{"sink": "sluice_ch_music", "apps": [["spotify", ["spotify", "Spotify"]]]}],
         }))
+    }
+
+    /// (0.16.0-beta.15) every game made with Godot was on the channel that "godot" is on, whatever its own name was put on
+    #[test]
+    fn a_game_goes_by_its_own_name_before_the_program_that_runs_it() {
+        let w = World::from_json(&json!({"channels": [
+            {"sink": "sluice_ch_system", "apps": [["godot", ["godot"]]]},
+            {"sink": "sluice_ch_game", "apps": [["block builder", ["block builder"]]]}]}));
+        let names = |l: &[&str]| l.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(w.channel_for(&names(&["godot", "block builder"])), Some(1));
+        assert_eq!(w.channel_for(&names(&["godot", "another game"])), Some(0));
+        for n in [
+            "wine64-preloader",
+            "godot",
+            "Godot_v4.5-stable_linux.x86_64",
+            "godot4",
+        ] {
+            assert!(engine_name(n), "{n}");
+        }
+        for n in ["winecfg.exe", "godothello", "spotify", "block builder"] {
+            assert!(!engine_name(n), "{n}");
+        }
     }
 
     #[test]

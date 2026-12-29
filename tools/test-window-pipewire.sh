@@ -16,7 +16,7 @@ eval "$started"
 # (the window's settings and its record of what it changed live in the private folder too)
 export XDG_CONFIG_HOME="$XDG_RUNTIME_DIR/config" XDG_STATE_HOME="$XDG_RUNTIME_DIR/state"
 # (the window and the test's players are stopped too, if a failure left them running)
-trap 'kill ${pid:-} ${player:-} ${obs:-} ${zoom:-} 2>/dev/null || true; xargs kill <"$XDG_RUNTIME_DIR/pids" 2>/dev/null || true; rm -rf "$XDG_RUNTIME_DIR"' EXIT
+trap 'kill ${pid:-} ${player:-} ${obs:-} ${zoom:-} ${pinned:-} ${busy[@]:-} 2>/dev/null || true; xargs kill <"$XDG_RUNTIME_DIR/pids" 2>/dev/null || true; rm -rf "$XDG_RUNTIME_DIR"' EXIT
 mkdir -p "$XDG_CONFIG_HOME/sluice"
 python3 - "$XDG_CONFIG_HOME/sluice/config.json" <<'PY'
 import json, sys
@@ -68,6 +68,7 @@ doing "the window makes its devices and takes the defaults"
 ok=false
 for _ in $(seq 1 60); do
     if pactl list short sinks 2>/dev/null | grep -q sluice_desktop && defaults | grep -q '"name":"sluice_desktop"'; then
+        sleep 0.5 # (the microphone is made the default a moment after the output, 0.16.0-beta.15)
         ok=true
         break
     fi
@@ -353,6 +354,17 @@ echo "      heard: muted in voice chats, the call app $call_muted and OBS $obs_s
 [ "$obs_still" -gt 300 ] || fail "OBS no longer hears the microphone when only voice chats are muted ($obs_still)"
 kill "$player" 2>/dev/null || true
 
+doing "OBS with Sluice: Mic chosen by name is left with one microphone"
+# (0.16.0-beta.15: OBS says then that it is not to be moved; asked to move all the same, WirePlumber 0.5 gave it a second one)
+asked_before="$(grep -c "recording (obs-mic)" "$XDG_RUNTIME_DIR/window.log" || true)"
+pw-record -P '{ application.name = "OBS" application.process.binary = "obs" node.name = "pinned-obs" node.dont-reconnect = true }' \
+    --target sluice_solo_mic_mic "$XDG_RUNTIME_DIR/pinned.wav" >/dev/null 2>&1 &
+pinned=$!
+sleep 4
+from="$(pw-link -l 2>/dev/null | sed -n '/^pinned-obs:input_FL/,/^[^ ]/p' | grep -c '|<-' || true)"
+kill "$pinned" 2>/dev/null || true
+[ "$from" = 1 ] || fail "OBS's recording has $from links, not one"
+[ "$(grep -c "recording (obs-mic)" "$XDG_RUNTIME_DIR/window.log" || true)" = "$asked_before" ] || fail "a recording that is not to be moved was asked to move"
 doing "OBS recording a channel twice is said"
 # (0.15.0-beta.21) OBS recording Sluice: Stream (Sluice: Broadcast before 0.16.0-beta.1) and the Music channel's own device has Music in it twice
 pw-record -P '{ application.name = "OBS" application.process.binary = "obs" }' --target sluice_stream_mic \
@@ -393,6 +405,26 @@ headset="$(pactl load-module module-null-sink sink_name=fake_headset sink_proper
 plays_to fake_headset || fail "the chosen output, plugged in again, is not used"
 pactl set-default-sink fake_headphones
 plays_to fake_headphones || fail "the first output, chosen again, is not used"
+pactl unload-module "$headset"
+
+doing "an output chosen while programs connect is followed"
+# (0.16.0-beta.15) PipeWire tells the programs that listen nothing of a change made while another program is just
+# connecting: Sluice went on playing into the old output, and apps played past it. Three programs connect over and over
+# here, so most changes are lost, as when a game starts.
+headset="$(pactl load-module module-null-sink sink_name=fake_headset sink_properties=device.description=Headset)"
+sleep 1
+busy=()
+for _ in 1 2 3; do
+    (while :; do timeout 5 pw-metadata -n default 0 >/dev/null 2>&1 || true; done) &
+    busy+=($!)
+done
+followed=""
+for output in fake_headset fake_headphones; do
+    pactl set-default-sink "$output"
+    plays_to "$output" || followed="$output"
+done
+kill "${busy[@]}" 2>/dev/null || true
+[ -z "$followed" ] || fail "$followed, chosen while programs connect, is not used"
 pactl unload-module "$headset"
 
 doing "what is not an app is left alone"

@@ -6,7 +6,7 @@
 //!
 //! A check is {"ok": true | false | null, "text", "button": [label, token] | null, "avoid"}: true is a tick, false needs a
 //! look, null is "not yet" (the app is not open). The window acts on a button's token: "assign:<channel>:<app>",
-//! "pick:<app>", "mic:<app>", "copy:<name>", "obsconnect:on", "obssources:".
+//! "pick:<app>", "mic:<app>", "obsmic:", "copy:<name>", "obsconnect:on", "obssources:".
 
 use std::collections::BTreeSet;
 
@@ -154,7 +154,7 @@ fn status(checks: &[Value], running: bool, idle: &str) -> Value {
     json!({"ok": true, "text": if good.is_empty() { idle.to_string() } else { good.join(" · ") }})
 }
 
-/// What the page shows: {"problems": [...], "cards": [...]}. `mic_target`: Sluice: Mic's node; `raw_mics`: the real
+/// What the page shows: {"problems": [...], "cards": [...], "obs_gets": {...}}. `mic_target`: Sluice: Mic's node; `raw_mics`: the real
 /// microphones Sluice's microphone channels use; `obs`: the OBS connection's state (JSON, or null).
 pub fn state(
     settings: &Value,
@@ -171,6 +171,7 @@ pub fn state(
         .filter(|r| !r.source.is_empty())
         .collect();
     let seen = Seen {
+        settings,
         chs: &chs,
         live,
         recs: &recs,
@@ -205,11 +206,40 @@ pub fn state(
     for n in &live.notices {
         problems.push(json!({"title": "Recorded twice", "detail": n}));
     }
-    json!({"problems": problems, "cards": cards})
+    if live.obs_mic {
+        problems.push(json!({"title": "OBS has the wrong copy of your microphone",
+            "detail": "It records Sluice: Mic, which is for voice chats: muting My stream does not mute you in OBS. The right one is Sluice: Mic for OBS.",
+            "button": ["Switch it", "obsmic:"]}));
+    }
+    json!({"problems": problems, "cards": cards, "obs_gets": obs_gets(&recs, live, mic_target)})
+}
+
+/// (0.16.0-beta.16) What OBS records of Sluice's at this moment, for first run and On air, which said that OBS gets your mic and
+/// all you play as soon as OBS was connected. "mic": true its own copy, false the wrong one, null none; "all": every channel
+/// in one source; "some": one or more channels, each from its own.
+fn obs_gets(recs: &[&Recording], live: &Live, mic_target: &str) -> Value {
+    let has = |wanted: &dyn Fn(&str) -> bool| {
+        recs.iter()
+            .any(|r| r.is_recorder() && wanted(r.source.trim_end_matches(".monitor")))
+    };
+    let mic = if live.obs_mic {
+        Some(false)
+    } else if has(&|s| s == MIC_FEED_SOURCE) {
+        Some(true)
+    } else {
+        None
+    };
+    let feed = FEED_SINK.trim_end_matches(".monitor");
+    json!({
+        "mic": mic,
+        "all": has(&|s| s == feed || s == "sluice_stream" || s == "sluice_stream_mic"),
+        "some": has(&|s| s.starts_with("sluice_solo_") && s != mic_target),
+    })
 }
 
 /// What the cards are made from (0.15.0-beta.22: one value, not five arguments each, which needed a lint switched off).
 struct Seen<'a> {
+    settings: &'a Value,
     chs: &'a [Ch],
     live: &'a Live,
     recs: &'a [&'a Recording],
@@ -227,6 +257,7 @@ struct VoiceApps<'a> {
 
 fn voice_card(seen: &Seen, apps: &VoiceApps, problems: &mut Vec<Value>) -> Value {
     let Seen {
+        settings,
         chs,
         live,
         recs,
@@ -239,6 +270,13 @@ fn voice_card(seen: &Seen, apps: &VoiceApps, problems: &mut Vec<Value>) -> Value
         icon,
         group,
     } = *apps;
+    let auto = settings["voice_mic_auto"].as_bool() != Some(false);
+    let skip: Vec<&str> = settings["mic_auto_skip"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
     let mine: Vec<&(String, String)> = live
         .apps
         .iter()
@@ -292,7 +330,9 @@ fn voice_card(seen: &Seen, apps: &VoiceApps, problems: &mut Vec<Value>) -> Value
                 Some(("Use Sluice: Mic", token.clone())),
             ));
             problems.push(json!({"title": format!("{name} hears your microphone directly"),
-                "detail": "Your effects and Sluice's mute do not reach it.", "button": ["Use Sluice: Mic", token]}));
+                "detail": "Your effects and Sluice's mute do not reach it.", "button": ["Use Sluice: Mic", token],
+                // (0.16.0-beta.16) you pressed Undo for it, or turned the switch off: said here, not as something to fix
+                "chosen": !auto || r.names.iter().any(|n| skip.contains(&n.as_str()))}));
         } else {
             // (0.16.0-beta.12: by the name people know it by, not PipeWire's "alsa_input.usb-…")
             let device = live
@@ -384,6 +424,12 @@ fn obs_card(
         .iter()
         .any(|n| *n != MIC_FEED_SOURCE && wanted.iter().any(|(w, _)| w == n));
     let auto = settings["obs_desktop_auto"].as_bool() != Some(false);
+    // (0.16.0-beta.15: there was a tick for this)
+    let wrong_mic = check(
+        Some(false),
+        "OBS records Sluice: Mic, which is for voice chats: muting My stream does not mute you there",
+        Some(("Switch it", "obsmic:".into())),
+    );
     let one_checks = vec![
         check(
             if nodes.contains(FEED_SINK) {
@@ -396,16 +442,22 @@ fn obs_card(
             "Desktop Audio gets all your channels except your mic",
             None,
         ),
-        check(
-            if has_mic { Some(true) } else { None },
-            "Mic/Aux is Sluice: Mic",
-            None,
-        ),
+        if live.obs_mic {
+            wrong_mic.clone()
+        } else {
+            check(
+                if has_mic { Some(true) } else { None },
+                "OBS has its own copy of your microphone",
+                None,
+            )
+        },
     ];
     let mut per_checks: Vec<Value> = wanted
         .iter()
         .map(|(node, name)| {
-            if nodes.contains(node.as_str()) {
+            if node == MIC_FEED_SOURCE && live.obs_mic {
+                wrong_mic.clone()
+            } else if nodes.contains(node.as_str()) {
                 check(Some(true), name.clone(), None)
             } else {
                 check(
@@ -443,11 +495,13 @@ fn obs_card(
     ];
     let per_steps = vec![
         ["Turn off OBS's own audio", "File › Settings › Audio › Global Audio Devices: Desktop Audio and Mic/Auxiliary Audio to Disabled"],
-        ["Add a source for each channel", "Sources › + › Audio Input Capture (PipeWire) › name it › pick its device below"],
+        ["Add a source for each channel", "Sources › + › Audio Input Capture (PulseAudio) › name it › pick its device below"],
         ["Using more than one scene?", "In each other scene: + › Audio Input Capture › Add Existing"],
         ["Separate recording tracks (optional)", "Edit › Advanced Audio Properties › Tracks"],
     ];
-    let status = if obs_recs.is_empty() {
+    let status = if live.obs_mic {
+        json!({"ok": false, "text": "Records the wrong copy of your microphone"})
+    } else if obs_recs.is_empty() {
         json!({"ok": null, "text": if running { "OBS is open, not recording from Sluice yet" } else { "Not open now" }})
     } else if nodes.contains(FEED_SINK) {
         json!({"ok": true, "text": format!("Records all your channels{}", if has_mic { " and your microphone" } else { "" })})
@@ -617,6 +671,7 @@ mod tests {
             app: app.into(),
             names: [app.to_lowercase()].into_iter().collect(),
             source: source.into(),
+            pinned: false,
         }
     }
 
@@ -698,6 +753,52 @@ mod tests {
             "Zoom hears your microphone directly"
         );
         assert_eq!(s["problems"][0]["button"][1], "mic:zoom");
+        assert_eq!(s["problems"][0]["chosen"], false);
+        let mut own = settings();
+        own["mic_auto_skip"] = json!(["zoom"]);
+        let s = state(&own, &live, "sluice_solo_mic_mic", &raw, &Value::Null);
+        assert_eq!(s["problems"][0]["chosen"], true);
+    }
+
+    /// (0.16.0-beta.16) first run said that OBS gets your mic and all you play as soon as OBS was connected
+    #[test]
+    fn what_obs_gets_is_what_it_records() {
+        let gets = |sources: &[&str], obs_mic: bool| {
+            let live = Live {
+                recordings: sources.iter().map(|s| rec("obs", s)).collect(),
+                obs_mic,
+                ..Live::default()
+            };
+            let connected = json!({"status": "connected"});
+            state(
+                &settings(),
+                &live,
+                "sluice_solo_mic_mic",
+                &BTreeSet::new(),
+                &connected,
+            )["obs_gets"]
+                .clone()
+        };
+        let said = |mic: Option<bool>, all: bool, some: bool| json!({"mic": mic, "all": all, "some": some});
+        assert_eq!(gets(&[], false), said(None, false, false));
+        assert_eq!(
+            gets(&[MIC_FEED_SOURCE, FEED_SINK], false),
+            said(Some(true), true, false)
+        );
+        let game = "sluice_solo_game_mic";
+        assert_eq!(
+            gets(&[MIC_FEED_SOURCE, game], false),
+            said(Some(true), false, true)
+        );
+        assert_eq!(
+            gets(&["sluice_solo_mic_mic", game], true),
+            said(Some(false), false, true)
+        );
+        // (the wrong copy of the microphone alone is not "one or more channels")
+        assert_eq!(
+            gets(&["sluice_solo_mic_mic"], true),
+            said(Some(false), false, false)
+        );
     }
 
     #[test]
@@ -732,6 +833,30 @@ mod tests {
             !apps.contains("Firefox"),
             "browsers are calls' and Discord's business: {apps}"
         );
+    }
+
+    /// (0.16.0-beta.15) there was a tick beside the microphone your stream's mute does not reach
+    #[test]
+    fn obs_on_the_voice_chats_microphone_is_a_problem_with_a_button() {
+        for others in [vec![], vec![rec("obs", "sluice_solo_chat_mic")]] {
+            let mut recordings = vec![rec("obs", "sluice_solo_mic_mic")];
+            recordings.extend(others);
+            let live = Live {
+                recordings,
+                obs_mic: true,
+                ..Live::default()
+            };
+            let s = state(
+                &settings(),
+                &live,
+                "sluice_solo_mic_mic",
+                &BTreeSet::new(),
+                &Value::Null,
+            );
+            assert_eq!(s["cards"][1]["status"]["ok"], false);
+            assert!(s["cards"][1]["checks"].to_string().contains("obsmic:"));
+            assert_eq!(s["problems"][0]["button"][1], "obsmic:");
+        }
     }
 
     #[test]

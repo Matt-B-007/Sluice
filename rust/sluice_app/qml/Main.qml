@@ -153,6 +153,21 @@ ApplicationWindow {
         var d = levelDbs[id]
         return d && d[which] !== undefined ? d[which] : -90
     }
+    // (0.16.0-beta.17: every channel's at once, five times a second, so that they can be read)
+    property var nowDbs: ({})
+    Timer {
+        interval: 200; repeat: true; triggeredOnStart: true; running: win.showingSound && win.tab === 0
+        onTriggered: {
+            var out = {}, mixes = levels.__mixes || {}
+            channelIds.forEach(function(id) { out[id] = { monitor: nowDb(id, "monitor"), stream: nowDb(id, "stream") } })
+            out.output = mixer.demo ? { monitor: nowDb("output", "monitor"), stream: nowDb("output", "stream") } : { monitor: mixes.monitor, stream: mixes.stream }
+            nowDbs = out
+        }
+    }
+    function nowWords(id, which, muted) {
+        var d = (nowDbs[id] || {})[which]
+        return muted || d === undefined || d <= -60 ? "–" : Math.round(d).toString().replace("-", "−") + " dB"
+    }
     function countWords(n, word) { return n === 0 ? "None" : n + " " + word + (n === 1 ? "" : "s") }
     readonly property string micName: !micChannel ? "No microphone" : (micChannel.devices || [])[0] ? sourceName(micChannel.devices[0]) : "Your default microphone"
     // (without the sound card's words after it: "Elgato Wave XLR Pro", not "… Multichannel Input")
@@ -182,6 +197,8 @@ ApplicationWindow {
         if (unknown) out.push({ key: "", name: unknown === 1 ? "A Steam game not installed" : unknown + " Steam games not installed", playing: false })
         return out
     }
+    // "VLC media player", without "(LibVLC 3.0.24)" (0.16.0-beta.17)
+    function shortName(n) { return n.replace(/ \((Lib|Vulkan|OpenGL|DirectX|ALSA)[^)]*\)$/, "") }
     // what a strip, a row and the side panel say about a channel
     function stripInfo(id) {
         if (id === "output") return { icon: "audio-lines", label: "Output", sub: "All of it", long: "Everything, mixed", alert: false, apps: false, fixed: true, linked: false, locked: false,
@@ -201,8 +218,11 @@ ApplicationWindow {
             return info
         }
         var apps = appsOf(c), inputs = (c.devices || []).map(function(d) { return d === "" ? "Default mic" : sourceName(d) })
-        var names = inputs.concat(apps.map(function(a) { return a.name })), playing = apps.filter(function(a) { return a.playing }).length
+        var names = inputs.concat(apps.map(function(a) { return shortName(a.name) })), playing = apps.filter(function(a) { return a.playing }).length
         info.apps = id !== "desktop"
+        // (0.16.0-beta.17: by its name each, and without the version, for a wide strip; and what the mark by the name says)
+        if (names.length && !(hasMic(c) && micMuted)) info.names = names
+        info.fx = (c.effects || []).filter(function(e) { return !e.bypass && e.type !== "limiter" }).map(function(e) { return effectWords[e.type] || e.type }).join(", ")
         info.sub = names.length ? names[0] + (names.length > 1 ? " +" + (names.length - 1) : "") : id === "desktop" ? "Other apps" : "No apps yet"
         if (info.locked) { info.alert = true; info.sub = "Muted with your mic" }
         info.long = id === "desktop" ? "Every other app" : names.length === 0 ? "No apps yet" : (inputs.length ? countWords(inputs.length, "input") + (apps.length ? ", " : "") : "") + (apps.length ? countWords((c.apps || []).length, "app") + (playing ? ", " + playing + " playing" : "") : "")
@@ -219,10 +239,69 @@ ApplicationWindow {
     property bool stoppedShown: demoStopped
     Timer { interval: 2500; running: win.soundAway; onTriggered: win.stoppedShown = true }
     onSoundAwayChanged: if (!soundAway) stoppedShown = false
+    // (0.16.0-beta.16) What is wrong at this moment and can be put right: [{id, title, detail, button, …}]. The line at the bottom said
+    // "Everything's working" by the crackles alone, with no microphone chosen, or with OBS on the wrong copy of it, and a
+    // message about it was gone for good after 30 seconds. These stay until they are right.
+    property var fixes: []
+    property var setup: ({})                // (app_setup(): what plays, what records, and what OBS gets)
+    property string demoFix: ""             // (the drawing test's: "one" or "two")
+    readonly property var obsGets: mixer.demo ? (demoFix !== "" ? { mic: false, all: false, some: true } : { mic: true, all: true, some: false }) : setup.obs_gets || ({})
+    readonly property string obsMicName: "Sluice: " + (micChannel ? micChannel.label : "Mic") + " for OBS"
+    function readSetup() { if (!mixer.demo) { setup = JSON.parse(mixer.app_setup() || "{}"); lookForFixes() } }
+    function lookForFixes() {
+        var out = []
+        var wrongMic = { id: "obsmic", title: "OBS has the wrong copy of your mic", detail: "Muting My stream does not mute you there. It needs “" + obsMicName + "”.", button: "Switch it" }
+        if (mixer.demo) {
+            if (demoFix !== "") out.push(wrongMic)
+            if (demoFix === "two") out.push({ id: "unheard", title: "OBS does not record Block Builder", detail: "It plays on System, which has no source in OBS. Your viewers do not hear it.", button: "Put it on Game", app: "block builder", to: "game", leave: true })
+        }
+        if (micChannel === null && channelIds.indexOf("mic") >= 0 && stripInfo("mic").empty) out.push({ id: "nomic", title: "No microphone is chosen", detail: "Nobody hears you.", button: "Choose a mic" })
+        if (soundRuns && !mixer.demo) {
+            if (micSilent && !micMuted) out.push({ id: "silent", title: "Your mic sends no sound at all", detail: "Is it plugged in, or muted on the device itself?", button: "Choose a mic" })
+            ;(setup.problems || []).forEach(function(p) {
+                var token = (p.button || [])[1] || ""
+                if (token === "obsmic:") out.push(wrongMic)
+                else if (p.title === "Recorded twice") out.push({ id: "twice", title: "Something is recorded twice", detail: p.detail, button: "Show me" })
+                else if (!p.chosen) out.push({ id: "app", title: p.title, detail: p.detail, button: "Show me" })
+            })
+            if (obs.status === "wrong-password") out.push({ id: "password", title: "OBS needs its password", detail: "OBS did not take the password in its own settings.", button: "Set up OBS" })
+            unheardGames().forEach(function(g) {
+                out.push({ id: "unheard", title: "OBS does not record " + g.name, detail: "It plays on " + g.on + ", which has no source in OBS. Your viewers do not hear it.", button: g.to ? "Put it on " + g.toName : "Show me", app: g.key, to: g.to, leave: true })
+            })
+        }
+        if (JSON.stringify(out) !== JSON.stringify(fixes)) fixes = out
+        if (notice.visible && notice.until !== "" && notice.until !== "muted" && !out.some(function(f) { return f.id === notice.until })) notice.visible = false
+        if (!out.length && fixList.visible) fixList.close()
+    }
+    Timer { interval: 1000; repeat: true; running: mixer.snapshot === "" || mixer.demo; triggeredOnStart: true; onTriggered: win.lookForFixes() }
+    function fix(f) {
+        if (f.id === "obsmic") win.say(win.switchObsMic())
+        else if (f.id === "nomic" || f.id === "silent") dialogs.openInputs(win.micChannel || win.channelById("mic"))
+        else if (f.id === "password") win.act("obs")
+        else if (f.id === "unheard" && f.to) win.edit("assign_app", [f.app, f.to])
+        else win.act("apps")
+    }
+    function leaveFix(f) { mixer.edit("mark_seen", JSON.stringify([f.id + ":" + f.app])); lookForFixes() }
+    function openFixes() { fixList.open() }
+    // (0.16.0-beta.16) said in the window, and by the desktop as well when you are somewhere else: in the tray, or behind a game
+    // (`quietly`: by the desktop only when the window is hidden)
+    // `about`: what is wrong, as in fixes, or "muted": the message goes once that is right again
+    function tellAnywhere(about, words, act, look, quietly) {
+        if (looking()) { notice.show(words, act, "", [], "", look); notice.until = about }
+        if (!(looking() && (win.active || quietly)) && tray.up) tray.item.tell("Sluice", words.replace(/\.?\n/, ". ").replace(/([^.?!])$/, "$1."))
+    }
     readonly property int bannerHeight: stoppedShown ? Math.max(44, Theme.px(40)) : 0
-    readonly property string healthIcon: !soundRuns ? (engineLive.running === undefined ? "activity" : "circle-x") : !health.state || health.state === "ok" ? "circle-check" : "triangle-alert"
-    readonly property color healthColor: !soundRuns ? (engineLive.running === undefined ? Theme.dim : Theme.stream) : health.state === "bad" ? Theme.stream : health.state === "crackle" ? Theme.yellow : Theme.green
-    readonly property string healthTitle: !soundRuns ? (engineLive.running === undefined ? "Starting" : "No sound") : !health.state || health.state === "ok" ? "Everything's working" : health.state === "bad" ? "Many crackles" : "A few crackles"
+    // (0.16.0-beta.16) a message has a row of its own, above the mixer: it lay over the names of the channels it asked about. The
+    // mixer does not move under a level you are holding, nor in a window too low for both.
+    readonly property int noticeWanted: notice.visible && height - top.height - bannerHeight - notice.height - 54 > 280 ? notice.height + 12 : 0
+    property int noticeSpace: 0
+    function makeRoom() { if (heldChannel === "") noticeSpace = noticeWanted }
+    onNoticeWantedChanged: makeRoom()
+    onHeldChannelChanged: makeRoom()
+    Behavior on noticeSpace { enabled: !Theme.reduce && mixer.snapshot === ""; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+    readonly property string healthIcon: !soundRuns ? (engineLive.running === undefined ? "activity" : "circle-x") : fixes.length ? "triangle-alert" : !health.state || health.state === "ok" ? "circle-check" : "triangle-alert"
+    readonly property color healthColor: !soundRuns ? (engineLive.running === undefined ? Theme.dim : Theme.stream) : health.state === "bad" && !fixes.length ? Theme.stream : fixes.length || health.state === "crackle" ? Theme.yellow : Theme.green
+    readonly property string healthTitle: !soundRuns ? (engineLive.running === undefined ? "Starting" : "No sound") : fixes.length === 1 ? fixes[0].title : fixes.length ? fixes.length + " things to fix" : !health.state || health.state === "ok" ? "Everything's working" : health.state === "bad" ? "Many crackles" : "A few crackles"
     readonly property string healthLine: {
         var h = health, parts = []
         if (!soundRuns) return "No sound goes through Sluice right now. It tries again by itself."
@@ -258,10 +337,13 @@ ApplicationWindow {
     property int appsAttention: 0
     function countAttention() {
         if (mixer.demo) { appsAttention = 1; return }
-        var a = JSON.parse(mixer.app_setup() || "{}")
+        readSetup()
+        var a = setup
         appsAttention = (a.problems || []).length + (a.cards || []).filter(function(c) { return c.status && c.status.ok === false }).length
     }
     Timer { interval: 10000; repeat: true; running: win.visible && win.visibility !== Window.Minimized; triggeredOnStart: true; onTriggered: win.countAttention() }
+    // (0.16.0-beta.16: often while something is to be fixed, or while what OBS gets is on the screen)
+    Timer { interval: 2000; repeat: true; triggeredOnStart: true; running: !mixer.demo && win.soundRuns && (win.fixes.length > 0 || win.shown(onAirLoader) || (firstRun.visible && firstRun.step === 3)); onTriggered: win.readSetup() }
     property bool hearing: false
     function toggleHear() {
         var on = !mixer.hear_broadcast()
@@ -312,10 +394,11 @@ ApplicationWindow {
         if (mixer.snapshot === "" && (win.settings.hints_seen || []).indexOf("firstrun") < 0 && !mixer.demo) firstRun.open()
     }
 
-    // OBS, once a second (the top bar's On air, Output's "connected")
+    // OBS, once a second (the top bar's On air, Output's "connected"). (0.16.0-beta.16: in the tray too, every two. It stopped there, so
+    // Sluice started in the tray did not see that OBS had lost its sound, nor that you were live.)
     property var obs: ({})
     Timer {
-        interval: 1000; repeat: true; running: !mixer.demo && win.visible
+        interval: win.showingSound ? 1000 : 2000; repeat: true; running: !mixer.demo
         triggeredOnStart: true
         onTriggered: win.obs = JSON.parse(mixer.obs_state() || "{}")
     }
@@ -323,6 +406,7 @@ ApplicationWindow {
 
     Item {   // everything in the window (a snapshot is taken of this)
         id: shell
+        readonly property var theWin: win      // (for a dialog with a property of that name)
         anchors.fill: parent
         Rectangle { anchors.fill: parent; color: Theme.bg }
         Canvas {   // the light at the top
@@ -354,7 +438,7 @@ ApplicationWindow {
         }
         Item {
             id: area
-            y: top.height + win.bannerHeight; width: parent.width - (sidePanel.docked ? sidePanel.width : 0)
+            y: top.height + win.bannerHeight + win.noticeSpace; width: parent.width - (sidePanel.docked ? sidePanel.width : 0)
             height: parent.height - y - statusBar.height
             MixerPage {
                 id: mixerPage
@@ -384,7 +468,7 @@ ApplicationWindow {
         }
         SettingsPage {
             id: settingsPage
-            y: top.height + win.bannerHeight; width: parent.width; height: parent.height - y - statusBar.height
+            y: top.height + win.bannerHeight + win.noticeSpace; width: parent.width; height: parent.height - y - statusBar.height
             visible: win.tab === 1
             win: win
             onAction: function(what) { win.act(what) }
@@ -410,6 +494,27 @@ ApplicationWindow {
         StatusBar { id: statusBar; win: win; width: parent.width; y: parent.height - height }
     }
     property alias settingsPage: settingsPage
+    function openTuning(channel) { if (channel && tuning !== channel.id) toggleTuning(channel) }
+    // (0.16.0-beta.17) with Undo, as it was the one thing in the mixer that could not be taken back
+    function removeChannel(c) {
+        var at = channels.findIndex(function(x) { return x.id === c.id })
+        if (at < 0) return
+        var was = JSON.parse(JSON.stringify(channels[at]))
+        win.edit("remove_channel", [c.id])
+        if (channels.some(function(x) { return x.id === c.id })) return
+        // (the panel went on showing it, without a name)
+        if (tuning === c.id) closeTuning()
+        if (selected === c.id) choose(channels.length ? channels[Math.min(at, channels.length - 1)].id : "output")
+        notice.show(c.label + " is removed." + ((c.apps || []).length ? "\nIts apps play on Desktop now" : ""), "Undo", "", [], "", ["trash-2"])
+        notice.removed = { channel: was, at: at }
+    }
+    // (0.16.0-beta.17) once, in a big window: larger text
+    Timer {
+        interval: 20000; repeat: true
+        running: !mixer.demo && mixer.snapshot === "" && win.width >= 2200 && win.height >= 1200 && (win.settings.text_size || "normal") === "normal" && (win.settings.hints_seen || []).indexOf("big-window") < 0
+        onTriggered: { if (looking() && win.active && !notice.visible && !firstRun.visible && Theme.openDialogs === 0) { mixer.edit("mark_seen", JSON.stringify(["big-window"])); offerText() } }
+    }
+    function offerText() { notice.show("Your window is big. Is the text easy to read?\nText size is in Settings › Startup and display", "Make it larger", "", [], "", ["sparkles"]) }
     function toggleTuning(channel) { if (!channel || tuning === channel.id) closeTuning(); else { setSolo(""); tab = 0; panelOpen = false; tuning = channel.id; choose(channel.id) } }
     function closeTuning() { setSolo(""); tuning = "" }
     onSelectedChanged: if (tuning !== "" && selected !== tuning) closeTuning()
@@ -457,6 +562,7 @@ ApplicationWindow {
     }
     // one part of the voice heard alone (the ear in Fine-tune); said in the line at the bottom while it is on
     property string solo: ""
+    readonly property var effectWords: ({ noise_gate: "Gate", noise_reducer: "Noise removal", echo_reducer: "Room echo", highpass: "Cut low rumble", eq: "Tone", deesser: "Soften S sounds", compressor: "Even out", gain: "Input level" })
     readonly property string soloName: {
         var c = tuning !== "" ? channelById(tuning) : null, e = c ? (c.effects || []).find(function(x) { return x.id === solo }) : null
         var names = { noise_gate: "the gate", noise_reducer: "Noise removal", echo_reducer: "Room echo", highpass: "Cut low rumble", eq: "Tone", deesser: "Soften S sounds", compressor: "Even out", limiter: "the limit", gain: "Input level" }
@@ -561,11 +667,73 @@ ApplicationWindow {
         }
         movesSeen = total
         var newNotices = (l.notices || []).filter(function(n) { return noticesSeen.indexOf(n) < 0 })
-        if (newNotices.length) notice.show(newNotices[0], "Show me", "", [], "", ["triangle-alert", Theme.yellow])
+        if (newNotices.length) { tellAnywhere("twice", newNotices[0], "Show me", ["triangle-alert", Theme.yellow]); readSetup() }
+        else if (noticesSeen.length && !(l.notices || []).length) readSetup()
         noticesSeen = l.notices || []
         sameGame(l.same_game)
         var recent = rememberApps(l.apps || [])
         if (!newNotices.length) askAboutDesktop(recent)
+        watchObs(l)
+    }
+    // --- OBS and Sluice's devices (0.16.0-beta.15)
+    property bool toldObsMic: false
+    property bool obsMicWas: false
+    readonly property bool obsMicShown: notice.visible && notice.action === "Switch it"   // (the others wait)
+    property var obsLostSince: ({})     // OBS's source → since when it records nothing, though its device is there
+    property var obsOpened: ({})        // → opened again already (once: OBS may have it otherwise for a reason)
+    property var toldUnheard: ({})
+    readonly property bool obsOpen: win.obs.status === "connected" || !!engineLive.obs_open
+    function watchObs(l) {
+        if (!!l.obs_mic !== obsMicWas) { obsMicWas = !!l.obs_mic; readSetup() }
+        if (!l.obs_mic) toldObsMic = false
+        else if (!toldObsMic && !(notice.visible && notice.choices.length)) {   // (your viewers may hear you muted: before the other messages)
+            toldObsMic = true
+            tellAnywhere("obsmic", "OBS has the wrong copy of your mic.\nMuting My stream does not mute you there. It needs “" + obsMicName + "”", "Switch it", ["triangle-alert", Theme.yellow])
+        }
+        if (win.obs.status !== "connected" || !l.running) { obsLostSince = {}; obsOpened = {}; return }
+        var records = l.obs_records || [], now = Date.now(), since = {}, lost = []
+        ;(win.obs.sources || []).forEach(function(s) {
+            var device = (s.device || "").replace(/\.monitor$/, "")
+            if ((s.kind || "").indexOf("pulse_") !== 0 || device.indexOf("sluice_") !== 0 || records.indexOf(device) >= 0) return
+            since[s.name] = obsLostSince[s.name] || now
+            if (now - since[s.name] > 6000 && !obsOpened[s.name]) lost.push(s.name)
+        })
+        obsLostSince = since
+        if (lost.length) {
+            var done = Object.assign({}, obsOpened)
+            lost.forEach(function(n) { done[n] = true })
+            obsOpened = done
+            mixer.obs_open_again(JSON.stringify(lost))
+        }
+        if (!notice.visible) sayUnheard()
+    }
+    // What to say after OBS's microphone was switched, or could not be
+    function switchObsMic() {
+        return mixer.obs_use_its_mic() > 0 ? "Done: OBS has its own copy of your mic now. If it is quieter than before, raise it in OBS."
+            : "Sluice is not connected to OBS, so please do it there: your mic source's properties › Device › " + obsMicName + "."
+    }
+    // A game on a channel that OBS, set up with a source for each channel, does not record: your viewers do not hear it
+    // (0.16.0-beta.16: all of them, for as long as they play so. "Leave it" writes one down as meant so.)
+    function unheardGames() {
+        var l = engineLive, records = l.obs_records || []
+        var solo = function(id) { return "sluice_solo_" + id + "_mic" }
+        if (win.obs.status !== "connected") return []
+        if (!records.some(function(r) { return r.indexOf("sluice_solo_") === 0 }) || records.some(function(r) { return ["sluice_stream", "sluice_stream_mic", "sluice_desktop", "sluice_obs_desktop"].indexOf(r) >= 0 })) return []
+        var seen = win.settings.hints_seen || [], had = {}
+        return (l.apps || []).map(function(a) {
+            var key = a[0], id = (l.on_channel || {})[key]
+            if (!id || had[key] || (l.games || []).indexOf(key) < 0 || records.indexOf(solo(id)) >= 0 || seen.indexOf("unheard:" + key) >= 0) return null
+            had[key] = true
+            var c = win.channelById(id), to = win.channels.find(function(x) { return x.id === "game" && records.indexOf(solo(x.id)) >= 0 })
+            return { key: key, name: a[1], on: c ? c.label : id, to: to ? to.id : "", toName: to ? to.label : "" }
+        }).filter(function(g) { return g !== null })
+    }
+    function sayUnheard() {
+        var g = unheardGames().find(function(x) { return !toldUnheard[x.key] })
+        if (!g) return
+        var told = Object.assign({}, toldUnheard); told[g.key] = true; toldUnheard = told
+        tellAnywhere("unheard", "OBS does not record " + g.name + ".\nIt plays on " + g.on + ", which has no source in OBS", g.to ? "Put it on " + g.toName : "Show me", ["radio", Theme.yellow])
+        notice.about = [g.key, g.to]
     }
     function onAChannel(key, name) {
         var k = key.toLowerCase(), n = (name || "").toLowerCase()
@@ -732,17 +900,18 @@ ApplicationWindow {
     // after sound came back.
     property real silentSince: 0
     property bool toldSilent: false
+    property bool micSilent: false      // (0.16.0-beta.16: for as long as it is so)
     property real silentToldAt: 0   // (for the bug report)
     function watchSilentMic(inDb) {
-        if (win.micMuted || inDb === undefined || mixer.demo || mixer.snapshot !== "") { silentSince = 0; return }
-        if (!noSound(inDb)) { silentSince = 0; toldSilent = false; return }
+        if (win.micMuted || inDb === undefined || mixer.demo || mixer.snapshot !== "") { silentSince = 0; micSilent = false; return }
+        if (!noSound(inDb)) { silentSince = 0; toldSilent = false; micSilent = false; return }
         if (!silentSince) { silentSince = Date.now(); return }
-        if (toldSilent || Date.now() - silentSince < 10000) return
+        if (Date.now() - silentSince < 10000) return
+        micSilent = true
+        if (toldSilent || obsMicShown) return
         toldSilent = true
         silentToldAt = Date.now()
-        var words = "Your mic sends no sound at all.\nIs it plugged in, or muted on the device itself?"
-        if (win.visible && win.visibility !== Window.Minimized) notice.show(words, "Choose a mic", "", [], "", ["mic", Theme.yellow])
-        else if (tray.up) tray.item.tell("Sluice", words.replace("\n", " "))
+        tellAnywhere("silent", "Your mic sends no sound at all.\nIs it plugged in, or muted on the device itself?", "Choose a mic", ["mic", Theme.yellow], true)   // (you may have muted it there yourself)
     }
     // (0.16.0-beta.6) the first time Listen is turned on: why it sounds a little late
     function listenTurnedOn() {
@@ -752,16 +921,21 @@ ApplicationWindow {
     }
     // talking while your microphone is muted: said once each time it is muted, after 1.5 s of voice
     property real talkingSince: 0
-    property bool toldMuted: false
+    property string toldMuted: ""        // how it was muted when it was said
+    // (0.16.0-beta.16: also while you are live, or recording, with your microphone muted for your viewers only. It was said for
+    // Mute me everywhere alone.)
+    readonly property bool wholeStreamMuted: !!(mixById("stream") || {}).mute
+    readonly property string mutedFor: win.micMuted ? "everyone" : airState === "" || !micChannel ? "" : wholeStreamMuted ? "stream" : micChannel.mutes && micChannel.mutes.stream ? "viewers" : ""
     function watchMutedTalk(inDb) {
-        if (!win.micMuted || inDb === undefined || win.settings.warn_talking_muted === false) { talkingSince = 0; toldMuted = false; return }
+        if (mutedFor === "" || inDb === undefined || win.settings.warn_talking_muted === false) { talkingSince = 0; toldMuted = ""; if (notice.visible && notice.until === "muted" && mutedFor === "") notice.visible = false; return }
         if (inDb > -30) {
             if (!talkingSince) talkingSince = Date.now()
-            else if (!toldMuted && Date.now() - talkingSince > 1500) {
-                toldMuted = true
-                var words = "You're talking, but your mic is muted."
-                if (win.visible && win.visibility !== Window.Minimized) notice.show(words, "Unmute", "", [], "", ["mic-off", Theme.stream])
-                else if (tray.up) tray.item.tell("Sluice", words + " Ctrl+M or the tray's menu unmutes it.")
+            else if (toldMuted !== mutedFor && !obsMicShown && Date.now() - talkingSince > 1500) {
+                toldMuted = mutedFor
+                var who = airState === "recording" ? "You're talking, but the recording doesn't get it." : "You're talking, but your viewers can't hear you."
+                if (mutedFor === "everyone") tellAnywhere("muted", "You're talking, but your mic is muted." + (looking() ? "" : "\nCtrl+M or the tray's menu unmutes it"), "Unmute", ["mic-off", Theme.stream])
+                else if (mutedFor === "stream") tellAnywhere("muted", who + "\nYour whole stream is muted", "Unmute stream", ["mic-off", Theme.stream])
+                else tellAnywhere("muted", who + "\nYour mic is muted on stream", "Unmute on stream", ["mic-off", Theme.stream])
             }
         } else if (inDb < -45) talkingSince = 0
     }
@@ -783,7 +957,8 @@ ApplicationWindow {
         z: 50
         win: win
         // (0.16.0-beta.13: at the top of the mixer. At the bottom right it covered the voice settings and Output's mutes)
-        x: (parent.width - (sidePanel.docked ? sidePanel.width : 0) - width) / 2; y: top.height + win.bannerHeight + 6
+        room: parent.width - (sidePanel.docked ? sidePanel.width : 0)
+        x: (room - width) / 2; y: top.height + win.bannerHeight + 8
         onChose: function(channel) { if (channel !== "") win.edit("assign_app", [app, channel]); win.answered(app, channel); visible = false }
         onLater: { win.putOff(app); visible = false }
         onActed: {
@@ -792,13 +967,22 @@ ApplicationWindow {
                 var key = app.toLowerCase()
                 if (skip.indexOf(key) < 0) skip.push(key)
                 mixer.choose_setting("mic_auto_skip", JSON.stringify(skip))
+            } else if (action === "Undo" && removed) {
+                win.edit("restore_channel", [removed.channel, removed.at])
+                win.choose(removed.channel.id)
             } else if (action === "Undo") win.undoTune(undo)
+            else if (action === "Make it larger") mixer.choose_setting("text_size", "\"large\"")
             else if (action === "Unmute") win.setMicMuted(false)
+            else if (action === "Unmute on stream") { if (win.micChannel) win.setMuted(win.micChannel.id, "stream", false) }
+            else if (action === "Unmute stream") win.setMuted("output", "stream", false)
+            else if (action === "Switch it") { visible = false; win.say(win.switchObsMic()); return }
+            else if (about.length && about[1]) win.edit("assign_app", about)
             else if (action === "Choose a mic") { if (win.micChannel) dialogs.openInputs(win.micChannel) }
             else win.act("apps")
             visible = false
         }
     }
+    FixList { id: fixList; parent: shell; win: self; x: 10; y: shell.height - statusBar.height - height - 6 }
     // what Settings, the search and the messages ask for
     property string lastCheckWords: ""
     property real lastCheckAt: 0
@@ -815,6 +999,8 @@ ApplicationWindow {
             lastCheckAt = Date.now(); lastCheckWords = "just now"
         }
         else if (what === "glitch") win.say(mixer.mark_glitch())
+        // (0.16.0-beta.15) OBS loses every device of Sluice's while it restarts
+        else if (what === "restart") { if (win.obsOpen) restartDialog.open(); else mixer.restart() }
         else if (what === "report") { var r = lazy(reportLoader); r.extra = win.reportExtra(); r.start() }
         else if (what === "hear") win.toggleHear()
         else if (what === "onair") lazy(onAirLoader).open()
@@ -833,6 +1019,7 @@ ApplicationWindow {
         if (win.layout !== "rows")
             lines.push("mixer: " + mixerPage.showing + " of " + mixerPage.count + " channels between the mic and Output show without scrolling, each " + mixerPage.stripW + " px wide")
         lines.push("microphone muted: everywhere " + (win.micMuted ? "yes" : "no") + "; on its own: " + ["monitor", "stream", "chat"].map(function(w) { return (w === "monitor" ? "for you " : w === "stream" ? "on stream " : "in voice chats ") + (win.micChannel && win.micChannel.mutes && win.micChannel.mutes[w] ? "yes" : "no") }).join(", "))
+        lines.push("to fix now: " + (win.fixes.length ? win.fixes.map(function(f) { return f.title }).join("; ") : "nothing"))
         lines.push("hearing one part of the voice only: " + (win.solo ? win.soloName : "no"))
         lines.push("icons: " + (Theme.iconFamily !== "" ? "loaded" : "NOT LOADED (the icon font is missing)"))
         lines.push("setup check " + (lastCheckAt ? "run " + agoWords(lastCheckAt) : "not run in this session"))
@@ -884,7 +1071,7 @@ ApplicationWindow {
     function toggleOnAir() { if (shown(onAirLoader)) onAirLoader.item.close(); else lazy(onAirLoader).open() }
     property alias dialogs: dialogsItem
     property alias addSheet: addSheetItem
-    ChannelDialogs { id: dialogsItem; parent: shell; anchors.fill: parent; mixer: theMixer; live: win.engineLive; sources: win.sourceList; apps: win.appList; channels: win.channels }
+    ChannelDialogs { id: dialogsItem; parent: shell; win: win; anchors.fill: parent; mixer: theMixer; live: win.engineLive; sources: win.sourceList; apps: win.appList; channels: win.channels }
     AddChannelSheet { id: addSheetItem; parent: shell; win: win }
     ChannelMenu { id: cardMenu; parent: shell; win: win }
     MeasureDialog {
@@ -904,6 +1091,22 @@ ApplicationWindow {
     Loader { id: shortcutsLoader; active: false; sourceComponent: Component { ShortcutsDialog { parent: shell } } }
     Loader { id: whatsNewLoader; active: false; sourceComponent: Component { WhatsNew { parent: shell; mixer: theMixer } } }
     TextDialog { id: textDialog; parent: shell }
+    SluiceDialog {   // (0.16.0-beta.15) before Sluice restarts for an update while OBS is open
+        id: restartDialog; parent: shell
+        readonly property bool live: !!win.obs.streaming || !!win.obs.recording
+        title: live ? (win.obs.streaming ? "OBS is streaming" : "OBS is recording") : "OBS is open"
+        dialogWidth: 440
+        Text {
+            width: parent.width; wrapMode: Text.WordWrap
+            text: win.obs.status === "connected" ? "It gets no sound from Sluice while Sluice restarts. Sluice connects it again by itself, which takes up to half a minute."
+                                                 : "It loses Sluice's sound, and has it again only after you close OBS and open it."
+            color: Theme.text2; font.family: Theme.textFamily; font.pixelSize: Theme.px(13)
+        }
+        buttons: [
+            HudButton { text: "Not now"; onClicked: restartDialog.close() },
+            HudButton { text: "Restart Sluice"; checked: true; onClicked: { restartDialog.close(); mixer.restart() } }
+        ]
+    }
     SluiceDialog {
         id: demoDialog; parent: shell
         title: mixer.problem !== "" ? "Your settings could not be read" : "This is the demo"
@@ -920,7 +1123,7 @@ ApplicationWindow {
         ]
     }
     Loader { id: uninstallLoader; active: false; sourceComponent: Component { UninstallDialog { parent: shell; mixer: theMixer } } }
-    Loader { id: appSetupLoader; active: false; sourceComponent: Component { AppSetupDialog { parent: shell; mixer: theMixer; channels: win.channels; settings: win.settings } } }
+    Loader { id: appSetupLoader; active: false; sourceComponent: Component { AppSetupDialog { parent: shell; win: shell.theWin; mixer: theMixer; channels: win.channels; settings: win.settings } } }
     Loader { id: reportLoader; active: false; sourceComponent: Component { ReportDialog { parent: shell; mixer: theMixer } } }
 
     // updates: checked once a day at start (Settings › Updates), shown in the top bar
@@ -952,10 +1155,11 @@ ApplicationWindow {
             item.dot = Qt.binding(function() {
                 var h = win.engineLive.health || {}
                 if (h.state === "bad") return "problem"
-                if (h.state === "crackle" || (win.engineLive.errors || []).length) return "warning"
+                if (h.state === "crackle" || (win.engineLive.errors || []).length || win.fixes.length) return "warning"
                 return ""
             })
-            item.tooltip = Qt.binding(function() { return "Sluice: " + (win.micMuted ? "microphone muted" : "microphone live") })
+            item.tooltip = Qt.binding(function() { return "Sluice: " + (win.micMuted ? "microphone muted" : "microphone live") + (win.fixes.length ? ". " + (win.fixes.length === 1 ? win.fixes[0].title : win.fixes.length + " things to fix") : "") })
+            item.wanted.connect(function() { win.raiseWindow() })
             // (0.16.0-beta.12: a minimized window comes back; it was hidden, and took a second click)
             item.toggleWindow.connect(function() { if (win.looking()) win.hide(); else win.raiseWindow() })
             item.openOnAir.connect(function() { win.raiseWindow(); lazy(onAirLoader).open() })
@@ -1093,7 +1297,7 @@ ApplicationWindow {
         if (win.snapView === "") return
         {
             var v = win.snapView, mic = win.micChannel
-            if (v.indexOf("settings") === 0) { win.tab = 1; settingsPage.section = parseInt(v.slice(8) || "1") - 1 }
+            if (/^settings\d*$/.test(v)) { win.tab = 1; settingsPage.section = parseInt(v.slice(8) || "1") - 1 }
             else if (v === "tune" && mic) { if (win.tuning !== mic.id) win.toggleTuning(mic) }
             else if (v === "effects") { var g = win.channels.find(function(c) { return c.id === "game" }) || win.channels[1]; if (win.tuning !== g.id) win.toggleTuning(g) }
             else if (v === "solo" && mic) { if (win.tuning !== mic.id) win.toggleTuning(mic); var e = (mic.effects || []).find(function(x) { return x.type === "noise_reducer" }) || (mic.effects || [])[0]; if (e) win.solo = e.id }
@@ -1132,6 +1336,20 @@ ApplicationWindow {
             else if (v === "stopped") { win.demoStopped = true; win.engineLive = { running: false } }
             else if (v === "nomic") { win.edit("set_devices", ["mic", []]); win.selected = "mic"; if (win.layout !== "full") win.panelOpen = true }
             else if (v === "longnames") { win.edit("rename_channel", ["game", "A channel with a rather long name"]); win.selected = "game" }
+            // (0.16.0-beta.15) OBS's own messages
+            else if (v === "obsmic") { win.demoFix = "one"; win.lookForFixes(); win.watchObs({ obs_mic: true }) }
+            else if (v === "obsrestart") { win.obs = { status: "connected", streaming: true }; restartDialog.open() }
+            else if (v === "unheard") notice.show("OBS does not record Block Builder.\nIt plays on System, which has no source in OBS", "Put it on Game", "", [], "", ["radio", Theme.yellow])
+            // (0.16.0-beta.16) what is to be fixed, and first run and On air with it
+            // (0.16.0-beta.17)
+            else if (v === "music") { win.selected = "music"; if (win.layout !== "full") win.panelOpen = true }
+            else if (v === "removed") win.removeChannel(win.channelById("music"))
+            else if (v === "bigtext") win.offerText()
+            else if (v === "fix") { win.demoFix = "one"; win.lookForFixes() }
+            else if (v === "fixes") { win.demoFix = "two"; win.lookForFixes(); win.openFixes() }
+            else if (v === "settings-fix") { win.demoFix = "two"; win.lookForFixes(); win.tab = 1; settingsPage.section = 0 }
+            else if (v === "firstrun-fix") { win.demoFix = "one"; win.lookForFixes(); firstRun.open(); firstRun.step = 3 }
+            else if (v === "viewers") notice.show("You're talking, but your viewers can't hear you.\nYour mic is muted on stream", "Unmute on stream", "", [], "", ["mic-off", Theme.stream])
             else if (v.indexOf("obs-") === 0) { win.obs = { status: v.slice(4) }; var oa = lazy(onAirLoader); oa.demoObs = v.slice(4); oa.open() }
             else if (v === "setup") { textDialog.title = "Setup check"; textDialog.plain = false; textDialog.notes = win.setupText("OK   PipeWire: running\nFAIL WirePlumber: not running or not installed (it connects apps to devices). To install: sudo pacman -S --needed wireplumber; then: systemctl --user enable --now wireplumber\n--   Sound card inputs: none"); textDialog.open() }
         }

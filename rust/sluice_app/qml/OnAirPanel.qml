@@ -21,6 +21,9 @@ FocusScope {
     // (0.16.0-beta.8) muted for your audience only: the panel said your microphone was live
     readonly property var mic: win.micChannel
     readonly property bool micOffStream: !!(mic && mic.mutes && mic.mutes.stream) || !!stream.mute
+    // (0.16.0-beta.16) "live on stream" was said with OBS closed too, and whatever OBS recorded
+    readonly property var gets: win.obsGets
+    readonly property bool wrongMic: gets.mic === false && !micMuted
     property var obs: ({})
     // OBS's state, five times a second while the panel is open (its sources' levels move). The rows are made from the
     // sources' names, which change only when a source is added, removed or renamed: made from the state itself, a fader
@@ -96,8 +99,9 @@ FocusScope {
                         x: 16; width: parent.width - 32
                         Line {
                             first: true
-                            text: root.micMuted ? "Your mic is muted everywhere" : root.micOffStream ? "Your mic is muted on stream" : "Your mic is live on stream"
-                            sub: !root.micMuted && root.micOffStream ? (root.mic && root.mic.mutes && root.mic.mutes.chat ? "Voice chats do not hear you either" : "Voice chats still hear you") : ""
+                            text: root.micMuted ? "Your mic is muted everywhere" : root.micOffStream ? "Your mic is muted on stream" : root.wrongMic ? "OBS has the wrong copy of your mic"
+                                : root.win.airState === "streaming" ? "Your mic is live on stream" : root.win.airState === "recording" ? "Your mic is being recorded" : root.up ? "Your mic is ready" : "Your mic is ready for OBS"
+                            sub: !root.micMuted && root.micOffStream ? (root.mic && root.mic.mutes && root.mic.mutes.chat ? "Voice chats do not hear you either" : "Voice chats still hear you") : root.wrongMic ? "Muting it on stream does not mute you there" : root.up && root.gets.mic === null ? "But OBS has no source for it" : ""
                             HudButton {
                                 height: Theme.px(28)
                                 readonly property bool off: root.micMuted || !!(root.mic && root.mic.mutes && root.mic.mutes.stream)
@@ -108,7 +112,7 @@ FocusScope {
                             }
                         }
                         Line {
-                            text: root.stream.mute ? "Your stream is muted" : root.up ? "Your stream is on" : "Your stream is ready for OBS"
+                            text: root.stream.mute ? "Your stream is muted" : root.up ? (root.win.airState !== "" ? "Your stream is on" : "Your stream is ready") : "Your stream is ready for OBS"
                             sub: root.stream.mute ? "Your viewers hear nothing from Sluice" : !root.up ? "It starts as soon as OBS records it" : root.obsRecords ? "OBS gets it" : "But nothing in OBS records from Sluice"
                             HudButton { height: Theme.px(28); text: root.stream.mute ? "Unmute" : "Mute stream"; checked: !!root.stream.mute; tone: root.stream.mute ? Theme.stream : Theme.text; onClicked: root.win.setMuted("output", "stream", !root.stream.mute) }
                         }

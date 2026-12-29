@@ -1,5 +1,83 @@
 # Changelog
 
+## 0.16.0-beta.17
+**A calmer look that uses your screen.**
+
+- **The mixer fills the window.** In a big one the sliders are thick and each channel lists its apps by name; in a small one the channels stand
+  close together. There was an empty part before the panel.
+- **How loud every channel is right now, in dB**, under its sliders.
+- **A channel's panel has its levels in dB, its apps and its effects**, and Music's *Lower while I talk*. It had the same two sliders again.
+- **A small mark beside a channel's name** when it has effects.
+- **Calmer mutes.** Solid coral is only for your microphone and Output: your viewers don't hear you, or anything.
+- **Undo after removing a channel**, with its levels, apps and effects, in its old place.
+
+**Also**
+- Sluice asks once, in a very big window, whether you would like larger text.
+- The panel's *Set to* takes a level in dB: double-click it and type.
+- Removing your microphone's channel left its panel open, with a button that did nothing.
+- *No microphone is chosen* is not said when there is no microphone channel at all.
+- *Move together* and *Lower while I talk* moved from the ⋯ menu to the panel. (Your microphone's is still in the menu.)
+- A media player's version is left out of its name.
+
+**Tests changed, and why**
+- The drawing test draws big windows (up to 3440 × 1440), Music's panel, a removed channel and the question about larger text.
+- A new one: a removed channel comes back as it was, and an app put elsewhere meanwhile stays there.
+
+## 0.16.0-beta.16
+**Sluice tells the truth about your stream, and keeps telling it until it is right.**
+
+- **The line at the bottom says what is wrong**, and stays until it is right. It said *Everything's working* with no microphone chosen, or
+  with OBS on the wrong one. Click it for the list, each with its button.
+- **Warnings reach you when Sluice is hidden or behind your game**: your desktop says them too.
+- **Talking while only your viewers can't hear you** is pointed out while you stream or record.
+- **OBS gets its sound back when Sluice restarts in the tray.** In beta.15 that worked only with the window open.
+- **Messages have a row of their own** above the mixer. They lay over the names of the channels they asked about.
+- **First run ticks only what OBS really records**, and has a button for the rest.
+
+**Also**
+- *On air* says that your mic is live only while you are live. It said so with OBS closed.
+- A message goes by itself once what it says is no longer true.
+- The mixer does not move for a message while you hold a level.
+- A voice app you took back with *Undo* is not counted as something to fix.
+- Click a message from your desktop, and Sluice's window opens.
+- The bug report says what there was to fix.
+
+**Tests changed, and why**
+- The drawing test draws the list of things to fix, first run with one of them, and the new messages, also in small windows.
+- New ones: what OBS really records, and an app you took back yourself.
+
+## 0.16.0-beta.15
+**OBS and your microphone, found in a bug report and tried with the real OBS.**
+
+- **OBS no longer gets your microphone twice.** With *Sluice: Mic* chosen by name in OBS, it was about 6 dB too loud, and muting
+  *My stream* did not mute you there.
+- **Sluice says so when OBS has the wrong copy of your microphone**, and *Switch it* puts that right in OBS. If you are quieter
+  in OBS after that, raise the source there.
+- **OBS has Sluice's sound back after Sluice restarts.** Until now it stayed silent until you closed OBS and opened it.
+- **Sluice always follows the output you choose in the desktop.** Now and then it missed your choice, kept playing into the old
+  output, and new apps played past it.
+- **Restarting for an update says so first when OBS is open.**
+- **A game that OBS does not record is pointed out**, with a button that puts it on Game.
+- **Games that run in Wine or Godot go by their own names**, so each new one is asked about.
+
+**Also**
+- *Set up your apps* had a tick beside the wrong microphone, and the guide said to choose it. Both name *Sluice: Mic for OBS*.
+- A game's own name goes before the program that runs it: with "godot" on System, a game you put on Game goes to Game.
+- An app that chose its output by name, and asked not to be moved, is left there. It could be heard from two places.
+- The log says what OBS records whenever that changes, so a bug report made with OBS closed still tells.
+
+- The missed choice of output: PipeWire tells the programs that listen nothing of a change made while another program is just
+  connecting. Sluice now reads the default devices again after a program connects, and every five seconds.
+- The log says when Sluice makes its own devices the default again, and what they had been.
+
+**Tests changed, and why**
+- The test with a real PipeWire waits half a second more for the default microphone. It is set just after the output, and
+  the test could look between the two.
+- A new one chooses outputs while programs keep connecting.
+- The drawing test draws the new messages too.
+- New ones: a recording that is not to be moved, OBS on the wrong microphone, a source opened again, and games by their own names.
+- The test with a real PipeWire has a recorder like OBS with a device chosen by name, and counts its links.
+
 ## 0.16.0-beta.14
 **A long list of possible bugs from an automatic review, each one looked up in the code. Most were not there; these were.**
 
@@ -67,147 +145,5 @@
   each other or one is outside its setting's row. With the old Updates page it does.
 - The robot presses through four of those, and checks that a name cut short is shown whole.
 - One new test: What's new in short.
-
-## 0.16.0-beta.12
-**A search for bugs through every part of Sluice: all of the window's code and most of the rest read again, every button, slider
-and command pressed, settings damaged on purpose, sound devices and the sound system taken away and given back, and a long run.
-Nothing looks different and nothing is new; forty-odd things that were wrong are put right.**
-
-**Your sound**
-- **Sluice follows your default headphones and microphone.** It looked once, as it started. One you chose in the desktop's sound
-  menu was not used, and took Sluice's place as the default; one you unplugged was still played to; and a device that came a
-  moment after Sluice (at log-in, or when the sound system restarted) was never found, so there was no sound at all. Now the one
-  you choose is used, the next best stands in while yours is unplugged, and yours is back when it is.
-- **Play back 5 s could be heard on your stream.** Sluice took its own player for an app and put it on Desktop. While you are
-  muted in voice chats it recorded silence; it now uses the microphone your stream gets, or says that both are muted.
-- **A capture card or a second microphone on a channel of its own never reached a fresh OBS**, though OBS "gets all your
-  channels". Only your own microphone is left out now, which OBS has as Mic/Aux.
-- **Mute me everywhere** silenced a second microphone without its strip showing it, and also a channel that only carries what
-  one of your outputs plays. That is not a microphone now, and never becomes yours when Mic has none.
-- *Lower music while I talk* goes by your microphone only; a capture card's sound lowered the music too.
-- **Wine trying your sound devices is left alone.** Sluice moved each try to Game: 146 times in 29 seconds as one game started.
-- A recording that cannot be moved to Sluice: Mic was asked twice a second for as long as it lasted, with a message each time.
-- Two Sluices started in the same moment both ran, with every device there twice.
-- One opened again while the last was still closing could take your devices as they were being given back.
-
-**Your settings**
-- **A damaged settings file left an empty window with no sound that could not be closed.** The last good settings are used now (or
-  a fresh Sluice's), the window says so, and the damaged file is kept beside them as config.unreadable.json.
-- Settings that only could not be reached (not allowed, a failing disk) were taken for a first start, and saved over.
-- Settings without Desktop, You or Stream made no sound and no complaint; what is missing is put back.
-- When a save failed, the red line stayed after the next one had worked, and its button would have reset everything.
-- Importing went on when your own settings could not be kept aside, and said they were.
-- Exporting over an earlier export made a "backups" folder beside it; the file's date was tomorrow's in the evening.
-- `sluice --reset` was repeated when an update restarted Sluice, and cleared your settings again.
-
-**Updates**
-- **An update that failed half way was undone by deleting what had not been moved yet**, which broke Sluice.
-- After *Go back*, updates on *By themselves* fetched the same version again within seconds. The one you left is passed over.
-- A download had twenty seconds for everything, so slow internet never got an update. It now stops after twenty silent seconds.
-- Sluice looked for an update only as it started, not every day while it stays on.
-- **The logo's old sizes are taken away.** The taskbar went on showing one from 0.15.0-beta.28.
-
-**The window**
-- The microphone's list said *Your default microphone* for one that was unplugged; it now says its name and *(not connected)*.
-  Choosing a microphone there took a second one off the channel.
-- *Move together* in a channel's ⋯ menu could be switched once, then not again until the menu was reopened.
-- Scrolling the channels in a narrow window, or a channel's panel, changed the levels under the pointer.
-- A touchpad or a fine mouse wheel moved a setting a whole step for each tiny turn.
-- Escape did nothing in first run or a dialog after another had closed over it. The search and Ctrl+, no longer work behind a
-  dialog.
-- *On air* from a key or the menu opened out of sight while the window was in the tray. A tray click hid a minimized window.
-- *Set up your apps*: it told you how to connect OBS while OBS was connected; said that games from Epic, Lutris and Bottles and
-  Flatpak apps were on Desktop when they were on their channel; and described the window as it was before the new look.
-- *On air*: the list of OBS's sounds was emptied and made again whenever anything changed in OBS, under your hand; the PipeWire
-  audio plugin's and ALSA's sources were missing; and *OBS needs its password* came and went every ten seconds.
-- *Add a channel*: a game typed by its name was added as a program of that name, which nothing is called.
-- The tray's yellow dot stayed for good after one restart of the sound system, and the meters stood still while it was away.
-- The search found *Go back* when there was nothing to go back to. OBS recording a channel twice is said with the names OBS shows.
-
-**The `sluice` command and the log**
-- `sluice ctl mute CHANNEL` swapped the two mutes when only one was on. It mutes both now, and unmutes when both are.
-- `sluice ctl meters` printed nothing. `you` is understood beside `listen`. *Hear my stream* switched there shows in the window.
-- The log is kept short while Sluice runs too, not only as it starts.
-- Your voice, while it is measured or played back, is kept in a folder only you can read; it was in /tmp.
-
-**Tests changed, and why**
-- The test against a real PipeWire chooses, unplugs and plugs in an output, starts two Sluices at once, and sees that Sluice's own
-  player and Wine's tries are left alone. So the output that must come back at the end is the one chosen last; it was the one from
-  before Sluice started. And OBS's recording a channel twice is looked for by the name that is now shown.
-- The robot scrolls over each level lying down, and checks the ⋯ menu, a second microphone, the keys after a dialog closes, and a
-  game typed by its name.
-- Ten new tests of the program, and one that an update takes the old logos away.
-
-## 0.16.0-beta.11
-**One fix. GitHub's checks stopped beta.10 because of it, so this is the first version to come out with the new look (see
-0.16.0-beta.10 below).**
-
-**Fixed**
-- **A recording could be sent to a closed app's channel.** Two seconds after Sluice moves an app to its channel it looks whether
-  the app really plays there. If the app had closed by then, PipeWire could have given its number to something new: OBS's
-  recording, or a call app's. Sluice took that for the app, saw that it played into nothing (a recording never plays), and
-  pointed it at the app's channel, so OBS would have recorded only that channel. It now checks that the number still belongs
-  to the same app. It could happen since 0.15.0-beta.21, rarely.
-
-**Tests changed, and why**
-- New: *a_number_given_to_something_else_is_not_the_app_that_was_moved*, and the test against a real PipeWire keeps OBS's and the
-  call app's recordings open until after that second look, so it meets the fault far more often than by luck.
-- That test's message named what was left after both had been stopped, which is always nothing; it names what was there.
-- Two places in it looked once and too soon on a busy computer, though nothing was wrong: the links (one second after the
-  devices were made) and the default devices (the instant Sluice had closed, before WirePlumber had said which device is the
-  default). What must be true is the same; it now has up to ten seconds to become so.
-
-## 0.16.0-beta.10
-**A whole new look on every screen, a new logo, and a mute for you and for your stream on every channel.**
-
-**The mixer**
-- **Each channel is a strip with two sliders**, white for you and coral for your stream, with the sound moving in them. They
-  replace the two-ring circles. A slider moves by as much as your hand does and never jumps to where you press.
-- **Two mutes under every channel**: one for you, one for your stream. Nothing has to be pointed at or chosen first.
-- **A panel on the right** shows the rest of the channel you chose: its levels in dB and its sound right now, whether the two
-  move together, and its apps, those playing first.
-- **Output** is a channel like the others: what you hear and what OBS gets, your headphones, and *Hear my stream*.
-- With more channels than fit, those in the middle scroll sideways; your microphone and Output stay in sight.
-
-**Your microphone**
-- **Three mutes of its own: you, your stream, and voice chats.** The last is new: Discord and games stop hearing you while your
-  stream still does (`sluice ctl chat-mute` does it from a Stream Deck). *Mute me everywhere* (Ctrl+M) is all three.
-- The voice settings are in its panel: style, noise removal, tone, steady level, Tune my mic, Play back 5 s.
-- **Fine-tune my voice** (it was *Advanced*) takes the mixer's place, with an ear beside each part to hear it alone.
-
-**New**
-- **Search with Ctrl+K**: type a few letters to mute something, go to a channel or change a setting.
-- **B** mutes the chosen channel on your stream, **L** moves its two levels together or apart; M and Shift+M are as before.
-- **Settings**, in six sections, where the System tab was. How the sound is stands at the top of *Sound* and in the line at
-  the bottom of the window.
-- **On air** opens under its button, with each sound source of OBS: its level, its fader, its mute, and whether you hear it.
-- **A new logo**, the S made of meter blocks, in the window, the menu and the tray (green while you talk, coral with a line
-  through it while muted).
-
-**Fixed**
-- **Games from Epic (through Heroic or Legendary), Lutris and Bottles are listed again** when you add an app, each under its
-  launcher. They were left out when the window was written anew in Rust (0.15.0-beta.17), though the guide still promised
-  them. Such a game is known by its program file, so it goes to its channel when it plays and is not asked about.
-- **Dragging the slider of a voice part that was off made copies of it.** Input level or Soften S sounds, dragged while off,
-  added the effect again at every step of the drag, so its sound was changed many times over. There is one of each now, and
-  copies already in your settings are taken off when Sluice starts (the log says how many).
-- **The letter keys do nothing behind an open dialog**; M could mute a channel you did not see.
-- First run no longer says that Sluice asks for OBS's password: it reads it from OBS's own settings.
-- An update you chose to skip no longer keeps its button at the top.
-
-**Behind it**
-- The meters are plain shapes now, not drawings made anew as the sound moves.
-- The letters are Inter, with numbers that are all the same width; the icons are a small font of Sluice's own, so nothing has
-  to be installed for them.
-- The bug report says what the window showed, which channel was chosen, how your microphone is muted, and whether the icons
-  loaded.
-
-**Tests changed, and why**
-- The window's drawing test and the robot name the new screens and parts; the old ones are gone. The robot's checks of the
-  circles are checks of the sliders now, with more of them: a press does not move a level, a held level is shown and not saved,
-  each number can be typed, M, B and L act on the chosen channel, the search finds every setting and opens its section, the
-  microphone's three mutes do not touch each other.
-- New: *a_channel_has_one_of_each_effect*, *games_from_other_launchers_are_found_by_name_and_program* and
-  *muting_the_microphone_in_voice_chats_leaves_the_stream_and_the_others_alone*.
 
 Earlier versions: CHANGELOG.md in Sluice's source, https://github.com/Matt-B-007/Sluice/blob/main/CHANGELOG.md

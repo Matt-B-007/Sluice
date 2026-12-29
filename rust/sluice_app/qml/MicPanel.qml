@@ -61,6 +61,7 @@ Column {
                 text: who.off || root.win.micMuted ? "Muted" : "Mute"
                 tone: who.modelData[0] === "monitor" || !(who.off || root.win.micMuted) ? Theme.text : Theme.stream
                 checkable: true; checked: who.off || root.win.micMuted
+                quiet: who.modelData[0] === "monitor"     // (not hearing yourself is how most people have it)
                 // (not while the microphone is muted for everyone: a click there changed something unseen, and unmuting
                 // later had you hear yourself: 0.16.0-beta.6)
                 enabled: !root.win.micMuted && !!root.channel

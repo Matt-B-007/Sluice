@@ -38,6 +38,51 @@ impl qobject::Mixer {
         }
     }
 
+    /// (0.16.0-beta.15) OBS's sources on Sluice: Mic, the voice chats' copy, onto its own copy, which your stream's mute and
+    /// level reach. How many there were; 0 when Sluice and OBS are not connected.
+    pub fn obs_use_its_mic(&self) -> i32 {
+        let parsed = crate::engine::Settings::from_json(&self.rust().data);
+        let Some(from) = parsed
+            .voice_mic()
+            .map(|c| format!("{}_mic", c.solo_sink_name()))
+        else {
+            return 0;
+        };
+        let mut n = 0;
+        if let Ok(o) = OBS.lock() {
+            if let Some(o) = o.as_ref().filter(|o| o.state().status == "connected") {
+                for (name, device) in crate::obs::from_sluice(&o.state().to_json()) {
+                    if device == from {
+                        o.ask(crate::obs::Ask::SetDevice(
+                            name.clone(),
+                            crate::engine::MIC_FEED_SOURCE.to_string(),
+                        ));
+                        crate::note!(
+                            "sluice: OBS's source “{name}” set to its own copy of your microphone"
+                        );
+                        n += 1;
+                    }
+                }
+            }
+        }
+        n
+    }
+
+    /// (0.16.0-beta.15) OBS's sources that lost Sluice, opened again: OBS closes a source for good when its device goes, as
+    /// all of Sluice's do when it closes, and they stayed silent until OBS was started again. `names`: a JSON list.
+    pub fn obs_open_again(&self, names: &QString) {
+        let names: Vec<String> = serde_json::from_str(&String::from(names)).unwrap_or_default();
+        if let Ok(o) = OBS.lock() {
+            if let Some(o) = o.as_ref() {
+                for (name, device) in crate::obs::from_sluice(&o.state().to_json()) {
+                    if names.contains(&name) {
+                        o.ask(crate::obs::Ask::OpenAgain(name, device));
+                    }
+                }
+            }
+        }
+    }
+
     pub fn installed_apps(&self, again: bool) -> QString {
         static CATALOG: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
         let Ok(mut cached) = CATALOG.lock() else {

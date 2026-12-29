@@ -2,7 +2,7 @@
 // Sluice's one look (0.16.0-beta.10): near-black, a faint warm light at the top, white and grey words, and colour only where
 // it means something.
 //   white   You (what you hear), and whatever is chosen
-//   coral   Stream (what OBS gets), and a mute that your viewers notice
+//   coral   Stream (what OBS gets); solid: your viewers don't hear you, or anything
 //   green   all is well, you are heard
 //   yellow  something needs a look
 pragma Singleton
@@ -49,6 +49,8 @@ QtObject {
     readonly property color you: text
     readonly property color stream: "#ff6b61"
     readonly property color streamText: "#ff8a80"
+    readonly property color streamDark: "#301716"   // off your stream, and meant so (0.16.0-beta.17)
+    readonly property color streamEdge: "#7a3a36"
     readonly property color red: stream             // muted, and what cannot be undone
     readonly property color green: "#59d499"
     readonly property color yellow: "#ffc94d"

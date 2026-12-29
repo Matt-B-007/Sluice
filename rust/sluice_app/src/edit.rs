@@ -155,6 +155,31 @@ pub fn remove_channel(data: &mut Value, id: &str) -> bool {
     }
 }
 
+/// Undo for remove_channel (0.16.0-beta.17): the channel as it was, in the place where it was. An app you have put on another channel
+/// since stays there, as each belongs to one. False if there is one with its id again.
+pub fn restore_channel(data: &mut Value, channel: &Value, at: usize) -> bool {
+    let Some(id) = channel["id"].as_str().filter(|i| !i.is_empty()) else {
+        return false;
+    };
+    let Some(list) = channels(data) else {
+        return false;
+    };
+    if list.iter().any(|c| c["id"].as_str() == Some(id)) {
+        return false;
+    }
+    let elsewhere: Vec<Value> = list
+        .iter()
+        .flat_map(|c| c["apps"].as_array().into_iter().flatten().cloned())
+        .collect();
+    let mut back = channel.clone();
+    if let Some(apps) = back["apps"].as_array_mut() {
+        apps.retain(|a| !elsewhere.contains(a));
+    }
+    let at = at.min(list.len());
+    list.insert(at, back);
+    true
+}
+
 pub fn rename_channel(data: &mut Value, id: &str, label: &str) -> bool {
     let label: String = label.trim().chars().take(24).collect();
     if label.is_empty() {
@@ -582,7 +607,12 @@ pub fn mark_all_seen(data: &mut Value, keys: &[Value]) -> bool {
 /// takes every app off its channel, and one marked as asked about was never asked about again, so it stayed on Desktop;
 /// and not that noise removal was chosen, since a reset turns it off again.
 pub fn hints_after_reset(hints: &Value) -> Value {
-    let apps = ["desktop-app:", "desktop-service:", "placed-app:"];
+    let apps = [
+        "desktop-app:",
+        "desktop-service:",
+        "placed-app:",
+        "unheard:",
+    ];
     hints
         .as_array()
         .into_iter()
@@ -850,5 +880,29 @@ mod tests {
         assert!(!set_master(&mut data, "monitor", f64::NAN));
         assert_eq!(data, before);
         assert!(set_level(&mut data, "game", "monitor", -10.0));
+    }
+
+    /// (0.16.0-beta.17) Undo after Remove channel
+    #[test]
+    fn a_removed_channel_comes_back_as_it_was() {
+        let before = json!({"channels": [
+            {"id": "desktop", "label": "Desktop", "apps": []},
+            {"id": "music", "label": "Tunes", "apps": ["spotify", "vlc"], "levels": {"monitor": -8.0, "stream": -18.0},
+             "mutes": {"stream": true}, "effects": [{"type": "compressor", "ratio": 3.0}], "linked": false},
+            {"id": "game", "label": "Game", "apps": []}]});
+        let music = before["channels"][1].clone();
+        let mut d = before.clone();
+        assert!(remove_channel(&mut d, "music"));
+        assert!(restore_channel(&mut d, &music, 1));
+        assert_eq!(d, before);
+        // once only, and never something that is no channel
+        assert!(!restore_channel(&mut d, &music, 1));
+        assert!(!restore_channel(&mut d, &json!({}), 0));
+        // an app put on another channel meanwhile stays there; a place that is gone is the end
+        assert!(remove_channel(&mut d, "music"));
+        d["channels"][1]["apps"] = json!(["vlc"]);
+        assert!(restore_channel(&mut d, &music, 9));
+        assert_eq!(d["channels"][2]["apps"], json!(["spotify"]));
+        assert_eq!(d["channels"][1]["apps"], json!(["vlc"]));
     }
 }

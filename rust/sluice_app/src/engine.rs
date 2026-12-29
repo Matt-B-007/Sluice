@@ -62,6 +62,10 @@ const JSON_TYPE: &str = "Spa:String:JSON";
 const MIN_DB: f64 = -60.0;
 const FRAME: Duration = Duration::from_millis(50);
 const LOOK_AGAIN: Duration = Duration::from_millis(500);
+/// (0.16.0-beta.15) PipeWire does not always tell Sluice that the default devices changed (see reread_defaults): how long after
+/// a program connected they are read again, and how often in any case.
+const REREAD_AFTER: Duration = Duration::from_millis(250);
+const REREAD_EVERY: Duration = Duration::from_secs(5);
 const RECONNECT_AFTER: Duration = Duration::from_secs(3);
 
 /// A device's properties, as PipeWire takes them.
@@ -125,6 +129,10 @@ pub struct Live {
     pub moves_total: u64,
     /// what OBS records twice, in words (double_recording)
     pub notices: Vec<String>,
+    /// (0.16.0-beta.15) OBS records Sluice: Mic by name, the voice chats' copy, which your stream's mute does not reach
+    pub obs_mic: bool,
+    /// (0.16.0-beta.15) of the apps playing now, the games: from Steam, or run by Wine or Godot
+    pub games: Vec<String>,
 }
 
 enum Cmd {
@@ -367,8 +375,17 @@ struct Engine {
     /// your real outputs and inputs at the last look, and when Sluice took the default devices back (follow_defaults)
     real_devices: BTreeSet<String>,
     retaken: Vec<Instant>,
+    /// (0.16.0-beta.15) reading the default devices again: how many programs had connected at the last look, when one did
+    /// that was not followed by a reading yet, when they were last read, and how many changes only that showed
+    clients_seen: u64,
+    connected_at: Option<Instant>,
+    reread: Instant,
+    missed: u64,
     /// (0.16.0-beta.12) how often each recording was asked to move, and when last (autoroute)
     asked_recordings: HashMap<(u64, String), (u8, Instant)>,
+    /// what OBS records from Sluice, since when, and whether the log says so; and what the log said last
+    obs_records: (BTreeSet<String>, Instant, bool),
+    obs_said: String,
     took_defaults: bool,
     changed_buffer: bool,
     routing_state: Value,
@@ -434,7 +451,13 @@ impl Engine {
             real_source: None,
             real_devices: BTreeSet::new(),
             retaken: Vec::new(),
+            clients_seen: 0,
+            connected_at: None,
+            reread: Instant::now(),
+            missed: 0,
             asked_recordings: HashMap::new(),
+            obs_records: (BTreeSet::new(), Instant::now(), true),
+            obs_said: String::new(),
             took_defaults: false,
             changed_buffer: false,
             ducked: false,
@@ -602,6 +625,33 @@ impl Engine {
             .unwrap_or_default()
     }
 
+    /// PipeWire tells the programs that are listening nothing of a change made while another program is just connecting
+    /// (0.16.0-beta.15, PipeWire 1.0.5 and 1.6.12 alike). An output chosen in the desktop at that moment was never followed,
+    /// and apps played past Sluice. So the defaults are read again just after a program connects, and every few seconds.
+    fn reread_defaults(&mut self) {
+        let clients = self.control.clients_seen();
+        if clients != self.clients_seen {
+            self.clients_seen = clients;
+            self.connected_at.get_or_insert_with(Instant::now);
+        }
+        if self
+            .connected_at
+            .is_some_and(|t| t.elapsed() >= REREAD_AFTER)
+            || self.reread.elapsed() >= REREAD_EVERY
+        {
+            self.connected_at = None;
+            self.reread = Instant::now();
+            let _ = self.control.reread_metadata("default", false);
+        }
+        let missed = self.control.metadata_missed("default");
+        if missed != self.missed {
+            self.missed = missed;
+            self.looked = Instant::now()
+                .checked_sub(LOOK_AGAIN)
+                .unwrap_or(self.looked); // (look at them now)
+        }
+    }
+
     /// The real device in use as the default output or microphone (never one of Sluice's).
     fn real_default(&self, kind: &str) -> Option<String> {
         let key = if kind == "sink" { SINK_KEY } else { SOURCE_KEY };
@@ -739,9 +789,17 @@ impl Engine {
             (SINK_KEY, settings.desktop().map(|d| d.sink_name())),
             (SOURCE_KEY, source),
         ];
-        let changed = taken
-            .iter()
-            .any(|(key, name)| name.as_ref().is_some_and(|n| *n != self.configured(key)));
+        let differs = |engine: &Self| {
+            taken
+                .iter()
+                .any(|(key, name)| name.as_ref().is_some_and(|n| *n != engine.configured(key)))
+        };
+        // (0.16.0-beta.15: before taking them back, read them again; what Sluice has heard can be out of date, and taking
+        // back what was never taken used up the five times below)
+        let changed = differs(self) && {
+            let _ = self.control.reread_metadata("default", true);
+            differs(self)
+        };
         // (a program that keeps choosing its own is given way to after five times in twenty seconds, for a minute)
         self.retaken
             .retain(|t| t.elapsed() < Duration::from_secs(60));
@@ -752,6 +810,12 @@ impl Engine {
             .count();
         if changed && lately < 5 && self.retaken.len() < 6 {
             self.retaken.push(Instant::now());
+            crate::note!(
+                "sluice: took the default devices back ({} times in the last minute): the output was {}, the microphone {}",
+                self.retaken.len(),
+                self.configured(SINK_KEY),
+                self.configured(SOURCE_KEY)
+            );
             self.take_over(settings);
         }
         let devices = real_devices(&self.control.snapshot());
@@ -875,6 +939,7 @@ impl Engine {
     }
 
     fn frame(&mut self, settings: &Settings) {
+        self.reread_defaults();
         if self.looked.elapsed() >= LOOK_AGAIN {
             self.looked = Instant::now();
             // WirePlumber restarted (it makes its "default" metadata anew, without Sluice's defaults and with its memory
@@ -1179,6 +1244,7 @@ mod tests {
             app: app.into(),
             names: [app.to_lowercase()].into_iter().collect(),
             source: source.into(),
+            pinned: false,
         }
     }
 
@@ -1536,6 +1602,43 @@ mod tests {
         );
         assert_eq!(m.len(), 1);
         assert_eq!(m[0].1.as_deref(), Some(FEED_SINK));
+    }
+
+    /// (0.16.0-beta.15) OBS says of a device chosen by name that it is not to be moved. Asked all the same, WirePlumber made a
+    /// second link beside the first: OBS had your microphone twice, one of them not muted with your stream
+    #[test]
+    fn a_recording_that_is_not_to_be_moved_is_never_asked_to() {
+        let snap = |full: bool, extra: &str| {
+            let mut node = json!({"id": 9, "full": full, "media.class": "Stream/Input/Audio", "node.name": "OBS",
+                "application.process.binary": "obs"});
+            if !extra.is_empty() {
+                node[extra] = json!("true");
+            }
+            json!({"nodes": [{"id": 1, "full": true, "node.name": "sluice_solo_mic_mic"}, node],
+                "links": [{"id": 3, "out_node": 1, "out_port": 1, "in_node": 9, "in_port": 2}]})
+        };
+        let none = BTreeSet::new();
+        let moves = |snap: &Value| {
+            plan_moves(
+                &recordings(snap),
+                &MovePlan {
+                    desktop_sink: "sluice_desktop",
+                    part_nodes: &none,
+                    raw_mics: &none,
+                    mic_target: Some("sluice_solo_mic_mic"),
+                    obs_auto: true,
+                    voice_auto: true,
+                    skip: &[],
+                },
+            )
+            .len()
+        };
+        assert_eq!(moves(&snap(true, "")), 1, "OBS on Default is moved");
+        assert_eq!(moves(&snap(true, "node.dont-reconnect")), 0);
+        assert_eq!(moves(&snap(true, "node.dont-move")), 0);
+        assert_eq!(moves(&snap(false, "")), 0, "not known yet");
+        let r = recordings(&snap(true, "node.dont-reconnect"));
+        assert!(r[0].pinned && r[0].source == "sluice_solo_mic_mic");
     }
 
     #[test]

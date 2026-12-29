@@ -48,7 +48,7 @@ game's settings.
 |---|---|---|
 | Your desktop's sound settings, every app | **Sluice: Desktop** | the default output while Sluice runs: every app on no other channel plays here |
 | Every *microphone* list (Discord, games, browsers) | **Sluice: Mic** | the default microphone while Sluice runs: your microphone after its effects |
-| The same lists, for OBS | **Sluice: Mic for OBS** | your microphone as your stream gets it, with its Stream level and mute; OBS is given this one by itself |
+| The same lists, for OBS | **Sluice: Mic for OBS** | your microphone as your stream gets it, with its Stream level and mute. **The one to choose in OBS**; with *Default* chosen there, OBS is given it by itself |
 | OBS *Audio Input Capture* | **Sluice: Stream** | the stream mix: what your audience hears (called Sluice: Broadcast until 0.16) |
 | OBS *Audio Input Capture* | **Sluice: Game for OBS**, **Sluice: Music for OBS**, ... | just that one channel, after its effects, following its Stream level and mute |
 | Nowhere (hidden) | Play to Sluice (Game), ... | where a channel's apps play in; Sluice puts each app there itself |
@@ -104,7 +104,7 @@ about: they play for whichever Windows program started them.
 Both work like moving an app's sound: a target in PipeWire's metadata, taken back when Sluice quits.
 
 **OBS with a source per channel** (to set each level in OBS, or record separate tracks): set Desktop Audio and Mic/Auxiliary
-Audio to *Disabled*, then add an *Audio Input Capture* per channel (Sluice: Mic, Sluice: Game for OBS, ...). Don't add
+Audio to *Disabled*, then add an *Audio Input Capture* per channel (Sluice: Mic for OBS, Sluice: Game for OBS, ...). Don't add
 Sluice: Stream as well (that would be twice) or *Sluice: OBS*, the channel OBS's own monitoring plays into: OBS would hear
 itself, and Sluice warns about both (at the bottom of the window and in *Set up your apps*).
 
@@ -168,12 +168,14 @@ the window, a middle-click mutes or unmutes your microphone, and a right-click h
 air* and *Quit Sluice*. While you talk its upper half is green (your microphone after its voice settings, held for a moment
 after each sound so it does not flicker). While you are muted everywhere the whole S is coral with a line through it. It is
 faded while no sound goes through Sluice, and a dot shows crackles (yellow) or a problem (red). An update shows at the top of
-the window, not on the icon. While the window is hidden, the tray also says when you talk with your microphone muted.
+the window, not on the icon. While the window is hidden, the tray also says when you talk with your microphone muted
+(for everyone, or while you stream or record, for your viewers only).
 
 **A microphone that sends nothing at all** (0.16.0-beta.4): when your mic is on but sends pure silence for 10 seconds
-(below -120 dB; a real microphone always hisses a little, even in a quiet room), Sluice says so at the bottom of the
+(below -120 dB; a real microphone always hisses a little, even in a quiet room), Sluice says so in the
 window, or from the tray while it is hidden: it is unplugged, muted on the device itself (the Elgato Wave's own mute
-does this), or the wrong input is chosen. It says it once, and again only after sound came back.
+does this), or the wrong input is chosen. It says it once, and again only after sound came back; the line at the
+bottom says it for as long as it is so.
 
 The **On air panel** (your microphone, your stream, and every sound source in OBS) opens from the top right of the window and
 with Ctrl+Shift+O. From anywhere, even inside a game, give a key to the commands `sluice --on-air` and `sluice --mute-mic`
@@ -256,7 +258,7 @@ together or apart. They do nothing while you type or while a dialog is open.
 ## How it looks
 
 One dark look (0.16.0-beta.10). Colour means one thing each: white is **You** (what you hear) and whatever is chosen, coral is
-**Stream** (what OBS gets) and a mute your viewers notice, green is all well, yellow is something to look at. Only the meters
+**Stream** (what OBS gets), solid coral that your viewers do not hear you or anything at all, green is all well, yellow is something to look at. Only the meters
 move.
 
 - **Text size** (*Settings › Startup and display*): Normal, Large or Larger.
@@ -268,12 +270,26 @@ over them, and Escape closes it. Narrower: a row for each channel with its two s
 panel, and the cog at the top right for Settings. The window can be as small as 300 × 440. When there are more channels than
 fit, those in the middle scroll sideways, and your microphone and Output stay where they are.
 
+The strips share the whole width (0.16.0-beta.17). The bigger the window, the thicker the sliders and the wider the mutes, and from about
+1720 × 860 (with eight strips) the names are bigger and each channel lists its apps, up to three lines. In a window of 2200 × 1200 or more
+Sluice asks once whether you would like larger text.
+
 Earlier looks: the skins and layouts of 0.13, Console, Clean and Glass of 0.14 and 0.15, and the circles of 0.16.0-beta.1 to
 beta.9.
 
+## The line at the bottom
+
+It says **Everything's working** only when it is (0.16.0-beta.16). Otherwise it says what is wrong, or *2 things to fix*, until that is
+right again. Click it for the list, with a button for each: no microphone chosen, a microphone that sends nothing, OBS with the wrong
+copy of your microphone or without its password, something recorded twice, a voice chat that hears your microphone directly, or a
+game that OBS does not record (*Leave it* if you mean it so).
+
+What your viewers would notice is also said by the desktop when Sluice's window is hidden or behind another one: OBS with
+the wrong copy of your microphone, something recorded twice, a game OBS does not record, and talking while muted.
+
 ## Crackles
 
-The line at the bottom of the window says **Everything's working**, **A few crackles**, **Many crackles** or that no sound is
+The line at the bottom of the window also says **A few crackles**, **Many crackles** or that no sound is
 running; a click on it opens *Settings › Sound*, which has the rest: how many crackles in the last minute, the **delay**, the
 **quality** (the sample rate) and, when there were any, a strip of the last ten minutes. A crackle (a dropout, an "xrun") is a
 moment the audio was late once, which sounds like a click or a gap; any program can cause one, not only Sluice.
@@ -458,7 +474,7 @@ once you have clicked it or reached it with Tab; otherwise it scrolls. The **ear
 the bottom says so while it is on, and a click there stops it. **Hold to compare** turns the whole chain off while you hold
 it. The limit (*Never louder than*) can be moved but not switched off. **My own styles** (your voice only) keeps everything under a name, in the
 style list; a name already used asks before it replaces that one. Escape goes back to the mixer. Another channel's effects
-open from its ⋯ menu, in the same place. The parts, in the order they run:
+open from its panel or its ⋯ menu, in the same place. The parts, in the order they run:
 
 1. **Gain**: trim the level going in.
 2. **High-pass** (80 Hz): removes rumble, desk thumps and breath noise below the voice, 12 dB per octave, because a gentler
@@ -572,8 +588,9 @@ Don't also record Sluice: Stream, or those channels are in the recording twice (
 Each one carries only that channel, after its effects, and follows the channel's Stream level and mute (and the whole
 Stream's), so muting Stream mutes it in OBS too. That goes for your microphone as well (0.16.0-beta.8): *Sluice: Mic* itself stays
 at full level, because voice chats hear it, so Sluice gives OBS its own copy, **Sluice: Mic for OBS**, which follows the
-microphone's Stream. You need not change anything in OBS: with Sluice: Mic (or *Default*) chosen there, Sluice switches it
-over within half a second. *Mute me everywhere* (Ctrl+M) mutes you for everyone, and *Voice chat* in your microphone's
+microphone's Stream. With *Default* chosen in OBS, Sluice switches it over within half a second. With *Sluice: Mic* chosen
+there by name, OBS does not let it be moved: Sluice says so, and **Switch it** changes the source in OBS (0.16.0-beta.15).
+OBS loses Sluice's devices when Sluice closes; Sluice opens those sources again once it is back and connected to OBS. *Mute me everywhere* (Ctrl+M) mutes you for everyone, and *Voice chat* in your microphone's
 panel mutes *Sluice: Mic* only. The devices exist only while Sluice is
 running.
 
@@ -581,23 +598,29 @@ running.
 
 Each channel is a strip with two sliders (0.16.0-beta.10; circles until beta.9): **You**, white, is what you hear, and
 **Stream**, coral, what OBS gets. The sound moves in each as blocks: up at once and down over about 0.6 s, so it never
-jitters. The handle is where the level is set, and its number is under it (*Off* while it is muted). 100% (0 dB) sits at four
+jitters. The handle is where the level is set, and its number is under it (*Off* while it is muted). Under that is how loud the sound
+is right now, in dB, five times a second (0.16.0-beta.17; – is silence, and a small window leaves it out). 100% (0 dB) sits at four
 fifths, and the top goes to +12 dB (158%). Sound under -50 dB leaves a meter empty, and it fades in up to -40 dB, so a
 microphone's hiss or a hum does not keep it lit.
 
 **Changing a level:** drag anywhere on a slider. The handle moves by as much as your hand does; it never jumps to where you
 pressed, so a stray click cannot blast your stream. The mouse wheel moves 1% a notch (Shift: 5%), as do the arrow keys on the
-slider you reached with Tab. A slider lying down (in the panel, and in a narrow window) takes the wheel once you have clicked it;
+slider you reached with Tab. A slider lying down (in Output's panel, and in a narrow window) takes the wheel once you have clicked it;
 until then the wheel scrolls (0.16.0-beta.12). Double-click the number and type a level (`80`, `80%` or `-6 dB`), then Enter; double-click the
 slider to put it back to 100%. The sound follows at once and the change is saved when you let go.
 
 **Move together** (L, or the switch in the panel; a small chain shows between the numbers) moves the two by the same amount,
 so a difference you set between them is kept, also through silence and back.
 
-**The two mutes** are under each strip: headphones for you, the broadcast mark for your stream. White or coral: muted.
+**The two mutes** are under each strip: headphones for you, the broadcast mark for your stream. Muted, they are quiet, since most are
+meant so: an outline for you, dark coral for your stream (0.16.0-beta.17). Solid is what you would want to know at once: your microphone
+or Output off your stream (coral), and Output off in your headphones (white).
 
-**The panel** on the right is the channel you chose: its two levels in dB with the sound right now, *Move together*, and its
-apps, those playing first (point at one and ✕ takes it off). **Output** is everything mixed: your headphones (and which ones),
+**A small mark of sliders beside a name** says that the channel has effects; rest the mouse on it for which.
+
+**The panel** on the right is the channel you chose: how loud it is **Now** and what its two levels are **Set to**, in dB
+(double-click *Set to* and type; there `-6` or `3` is dB, and more than 12 is a percentage); its apps, those playing first (point at one and ✕ takes it off); its effects; for
+music *Lower while I talk*; and *Move You and Stream together*. **Remove channel** is in its ⋯ menu, and the message after it has **Undo**. **Output** is everything mixed: your headphones (and which ones),
 what OBS gets, and **Hear my stream**.
 
 ## VST3 plugins
