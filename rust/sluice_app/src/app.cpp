@@ -25,6 +25,7 @@
 #include <QTimer>
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 
 // (0.16.0-beta.2) the window's own problems (QML errors and warnings), the last 20, for the bug report: a search that threw
@@ -89,6 +90,14 @@ extern "C" void *sluice_app_new(const char *icon_path)
         }
     }
     return app;
+}
+
+// (0.16.0-beta.18) Leaves at once, with everything saved and the sound given back already. On Wayland the window's drawing thread was
+// still at work while exit() took Qt's own things apart under it, so quitting ended in a crash that nobody saw but the desktop.
+extern "C" void sluice_app_leave(int code)
+{
+    fflush(nullptr);
+    std::_Exit(code);
 }
 
 extern "C" int sluice_app_exec(void *)
@@ -638,6 +647,29 @@ static void special_checks()
             check("rows-have-a-way-to-the-other-tab", press());
             check("rows-reach-the-other-tab", win->property("tab").toInt() == 1 - was);
             check("rows-come-back", press() && win->property("tab").toInt() == was);
+        }
+        // (0.16.0-beta.18) a channel's effects, each with its switch, and Mute me at the bottom
+        auto press_named = [](const char *name) {
+            for (auto *b : buttons()) {
+                if (b->objectName() == QLatin1String(name)) {
+                    click(centre(b));
+                    QCoreApplication::processEvents();
+                    return true;
+                }
+            }
+            return false;
+        };
+        if (qEnvironmentVariable("SLUICE_SNAPSHOT_VIEW") == "channel") {
+            auto cut = []() { return ask_window("(function() { var e = channelById(selected).effects.find(function(x) { return x.type === 'highpass' }); return !!e && !e.bypass })()"); };
+            const QString was = cut();
+            check("a-switch-in-the-panel-turns-its-effect", press_named("fx-highpass") && cut() != was, was);
+            check("and-back", press_named("fx-highpass") && cut() == was, cut());
+            check("lower-while-i-talk-is-the-channels-own", press_named("fx-duck") && ask_window("!!channelById(selected).duck + ' ' + !!settings.duck_music") == "true false");
+            press_named("fx-duck");
+        }
+        if (qEnvironmentVariable("SLUICE_SNAPSHOT_VIEW").isEmpty()) {
+            check("mute-me-mutes-everywhere", press_named("mute-me") && ask_window("micMuted") == "true");
+            check("and-unmutes", press_named("mute-me") && ask_window("micMuted") == "false");
         }
         // (0.16.0-beta.10) the letters and the icons are there: without its font a button would be empty
         const QString icons = ask_window("Theme.iconFamily + '|' + Theme.textFamily + '|' + Theme.boldFamily");

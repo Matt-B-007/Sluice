@@ -156,12 +156,15 @@ ApplicationWindow {
     // (0.16.0-beta.17: every channel's at once, five times a second, so that they can be read)
     property var nowDbs: ({})
     Timer {
-        interval: 200; repeat: true; triggeredOnStart: true; running: win.showingSound && win.tab === 0
+        interval: 200; repeat: true; triggeredOnStart: true; running: win.showingSound
         onTriggered: {
             var out = {}, mixes = levels.__mixes || {}
             channelIds.forEach(function(id) { out[id] = { monitor: nowDb(id, "monitor"), stream: nowDb(id, "stream") } })
             out.output = mixer.demo ? { monitor: nowDb("output", "monitor"), stream: nowDb("output", "stream") } : { monitor: mixes.monitor, stream: mixes.stream }
             nowDbs = out
+            var t = Date.now()
+            channelIds.forEach(function(id) { if (out[id].stream > -60) playedAt[id] = t })
+            lookAtViewers()
         }
     }
     function nowWords(id, which, muted) {
@@ -169,6 +172,14 @@ ApplicationWindow {
         return muted || d === undefined || d <= -60 ? "–" : Math.round(d).toString().replace("-", "−") + " dB"
     }
     function countWords(n, word) { return n === 0 ? "None" : n + " " + word + (n === 1 ? "" : "s") }
+    // where You plays: its name, and whether it is there (0.16.0-beta.18)
+    readonly property var headphones: {
+        win.settings
+        var now = (mixById("monitor") || {}).device || ""
+        if (now === "") return { name: "Your default output", there: true }
+        for (var i = 0; i < sinkList.length; i++) if (sinkList[i][0] === now) return { name: sinkList[i][1], there: true }
+        return { name: now, there: false }
+    }
     readonly property string micName: !micChannel ? "No microphone" : (micChannel.devices || [])[0] ? sourceName(micChannel.devices[0]) : "Your default microphone"
     // (without the sound card's words after it: "Elgato Wave XLR Pro", not "… Multichannel Input")
     readonly property string micShort: micName.replace(/ (Multichannel|Analog|Stereo|Mono|Digital)\b.*$/, "")
@@ -290,6 +301,52 @@ ApplicationWindow {
         if (looking()) { notice.show(words, act, "", [], "", look); notice.until = about }
         if (!(looking() && (win.active || quietly)) && tray.up) tray.item.tell("Sluice", words.replace(/\.?\n/, ". ").replace(/([^.?!])$/, "$1."))
     }
+    // (0.16.0-beta.18) What your viewers hear right now, for the line at the bottom: only what OBS records, in the scene that is live,
+    // and mutes nowhere, neither here nor in OBS. {known, live, lead, list, you}
+    property var viewers: ({ known: false })
+    property var playedAt: ({})             // channel → when something last played on it, for your stream
+    function lookAtViewers() {
+        var v = whatViewersHear()
+        if (JSON.stringify(v) !== JSON.stringify(viewers)) viewers = v
+    }
+    function whatViewersHear() {
+        if (!soundRuns) return { known: false }
+        var records = engineLive.obs_records || [], all = false, you = false, solo = {}, seen = false, sources = obs.status === "connected" ? obs.sources || [] : []
+        var take = function(name, output) {
+            var d = name.replace(/\.monitor$/, ""), m = /^sluice_solo_(.+?)(_mic)?$/.exec(d)
+            if (d === "default") { if (output) { if (win.settings.obs_desktop_auto === false) solo.desktop = true; else all = true } else you = true }
+            else if (d === "sluice_stream" || d === "sluice_stream_mic") { all = true; you = true }
+            else if (d === "sluice_obs_desktop") all = true
+            else if (d === "sluice_desktop") { if (win.settings.obs_desktop_auto === false) solo.desktop = true; else all = true }
+            else if (d === "sluice_obs_mic") you = true
+            else if (m) { if (micChannel && m[1] === micChannel.id) you = true; else solo[m[1]] = true }
+            else return
+            seen = true
+        }
+        if (mixer.demo) { all = true; you = true; seen = true }
+        else if (sources.some(function(s) { return /^(sluice_|default$)/.test(s.device || "") })) {
+            seen = true
+            sources.forEach(function(s) { if (s.device && !s.muted && !s.away && (s.volume_db === undefined || s.volume_db > -60)) take(s.device, /output/.test(s.kind || "")) })
+        } else records.forEach(function(r) { take(r, true) })
+        if (!seen) return { known: false }
+        var off = !!(mixById("stream") || {}).mute
+        you = you && !off && !!micChannel && !micMuted && !(micChannel.mutes && micChannel.mutes.stream)
+        var now = Date.now(), names = off ? [] : channels.filter(function(c) {
+            if (micChannel && c.id === micChannel.id || !(all || solo[c.id]) || c.mutes && c.mutes.stream) return false
+            return mixer.demo ? (c.apps || []).length > 0 : now - (playedAt[c.id] || 0) < 8000
+        }).map(function(c) { return c.label })
+        if (names.length > 4) names = names.slice(0, 3).concat([(names.length - 3) + " more"])
+        if (you) names.unshift("you")
+        var list = names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]
+        return { known: true, live: airState !== "", you: you,
+                 lead: airState === "recording" ? "The recording gets" : airState === "streaming" ? "Your viewers hear" : "Your viewers will hear",
+                 list: (list || "nothing right now") + (list && !you && micChannel ? ", not you" : "") }
+    }
+    // how long you have been live, "1:24:10"
+    readonly property string liveFor: {
+        var t = obs.live_seconds || 0, two = function(n) { return (n < 10 ? "0" : "") + n }
+        return airState === "" ? "" : (t >= 3600 ? Math.floor(t / 3600) + ":" + two(Math.floor(t / 60) % 60) : Math.floor(t / 60)) + ":" + two(t % 60)
+    }
     readonly property int bannerHeight: stoppedShown ? Math.max(44, Theme.px(40)) : 0
     // (0.16.0-beta.16) a message has a row of its own, above the mixer: it lay over the names of the channels it asked about. The
     // mixer does not move under a level you are holding, nor in a window too low for both.
@@ -369,7 +426,7 @@ ApplicationWindow {
     readonly property var demoSound: ({ game: 0.7, chat: 0.45, music: 0.55, browser: 0.3, mic: 0.6, system: 0.1, desktop: 0.35 })
     readonly property bool showingSound: win.visible && win.visibility !== Window.Minimized
     Timer {
-        interval: Theme.frameMs; repeat: true; running: mixer.demo && mixer.snapshot === "" && win.showingSound
+        interval: Theme.frameMs; repeat: true; running: mixer.demo && mixer.snapshot === "" && (win.showingSound || liveBar.up)
         onTriggered: { win.phase += 0.05; win.levels = win.demoLevels(win.phase) }
     }
     function demoLevels(t) {
@@ -388,7 +445,7 @@ ApplicationWindow {
         readUpdate()
         mixer.start_pulse()
         if (selected === "") selected = micChannel ? micChannel.id : (channelIds[0] || "output")
-        if (mixer.demo) { levels = demoLevels(0.6); keepDevices(demoDevices); obs = { status: "connected", version: "33.0", streaming: true } }
+        if (mixer.demo) { levels = demoLevels(0.6); keepDevices(demoDevices); obs = { status: "connected", version: "33.0", streaming: true, live_seconds: 5050 } }
         var at = mixer.snapshot_view.split("@")[1]
         if (at) { var wh = at.split("x"); win.width = parseInt(wh[0]); win.height = parseInt(wh[1]) }
         if (mixer.snapshot === "" && (win.settings.hints_seen || []).indexOf("firstrun") < 0 && !mixer.demo) firstRun.open()
@@ -398,7 +455,7 @@ ApplicationWindow {
     // Sluice started in the tray did not see that OBS had lost its sound, nor that you were live.)
     property var obs: ({})
     Timer {
-        interval: win.showingSound ? 1000 : 2000; repeat: true; running: !mixer.demo
+        interval: win.showingSound || liveBar.up ? 1000 : 2000; repeat: true; running: !mixer.demo
         triggeredOnStart: true
         onTriggered: win.obs = JSON.parse(mixer.obs_state() || "{}")
     }
@@ -427,7 +484,7 @@ ApplicationWindow {
             narrow: win.layout === "rows"
             small: win.width < 960
             update: win.update.state === "available" && win.update.version === (win.settings.skipped_version || "") ? ({}) : win.update
-            airState: win.airState
+            airState: win.airState; liveFor: win.liveFor; attention: win.fixes.length > 0
             obsStatus: win.obs.status || ""
             demo: mixer.demo
             onTabChosen: function(i) { win.tab = i }
@@ -543,7 +600,7 @@ ApplicationWindow {
         add("wand-sparkles", "Tune my mic", "It listens to your room and your voice", "measure noise level", function() { tuneMic() })
         add("sliders-horizontal", "Fine-tune my voice", "Every voice setting", "advanced effects gate compressor equalizer tone", function() { if (mic && tuning !== mic.id) toggleTuning(mic) })
         add("rotate-ccw", "Play back 5 s", "Record five seconds of your mic, then hear them", "hear myself test", function() { choose(mic ? mic.id : ""); tab = 0; hearMyself() })
-        add("radio", "On air", "What your stream gets, and OBS's sounds", "obs live", function() { lazy(onAirLoader).open() }, { keys: ["Ctrl", "Shift", "O"], first: true })
+        add("radio", airState === "" ? "Get ready" : "On air", "What your stream gets, and OBS's sounds", "obs live on air get ready check", function() { lazy(onAirLoader).open() }, { keys: ["Ctrl", "Shift", "O"], first: true })
         add("activity", "Check my setup", "", "diagnose problem", function() { act("check") })
         add("triangle-alert", "Report a problem", "", "bug", function() { act("report") })
         add("keyboard", "Keyboard shortcuts", "", "keys help", function() { showShortcuts() }, { keys: ["F1"], first: true })
@@ -608,12 +665,23 @@ ApplicationWindow {
     }
     // Hear myself: five seconds recorded, then played back
     property string hearState: "idle"
+    property bool hearStream: false         // (0.16.0-beta.18) it is your stream that is played back, not your mic alone
+    property real hearPeak: -90
+    // Play what my viewers would hear: five seconds of your stream, then in your headphones
+    function playStream() {
+        if (hearState === "idle" && (mixById("stream") || {}).mute) { say("Your stream is muted, so there is nothing to hear. Unmute it, then try again."); return }
+        var why = mixer.hear_stream()
+        if (why) { say(why); return }
+        if (hearState === "idle") { hearStream = true; hearPeak = -90 }
+        hearState = "recording"; hearPoll.start()
+    }
     function hearMyself() {
         if (!micChannel) return
         // (0.16.0-beta.2: a muted mic recorded five seconds of silence, with no word why)
         if (win.micMuted && hearState === "idle") { say("Your microphone is muted, so there is nothing to hear. Unmute it (Ctrl+M), then try again."); return }
         var why = mixer.hear_myself(micChannel.id)
         if (why) { say(why); return }
+        hearStream = false
         hearState = "recording"; hearPoll.start()
     }
     Timer {
@@ -621,7 +689,12 @@ ApplicationWindow {
         onTriggered: {
             var st = JSON.parse(mixer.hear_myself_state() || "{}")
             win.hearState = st.state || "idle"
-            if (st.error) win.say("Play back 5 s could not finish: " + st.error)
+            if (win.hearState === "recording") win.hearPeak = Math.max(win.hearPeak, ((win.levels.__mixes || {}).stream || -90))
+            if (st.error) win.say((win.hearStream ? "Your stream could not be played back: " : "Play back 5 s could not finish: ") + st.error)
+            else if (win.hearState === "playing" && win.hearStream && win.hearPeak <= -60) {
+                mixer.hear_stream()     // (stops it)
+                win.say("There was no sound on your stream in those five seconds. Talk, or play something, then try again.")
+            }
             if (win.hearState === "idle") stop()
         }
     }
@@ -886,8 +959,15 @@ ApplicationWindow {
     // not flip with every syllable
     property bool talkingNow: false
     property real talkingUntil: 0
+    property real micHeardAt: 0         // (0.16.0-beta.18, for Get ready: when you last spoke, and how loud you were)
+    property real micLoudAt: 0
+    property real micLoud: -90
     function watchTalking(outDb) {
         var now = Date.now()
+        if (outDb !== undefined && outDb > -40) {
+            micHeardAt = now
+            if (outDb > micLoud || now - micLoudAt > 4000) { micLoud = outDb; micLoudAt = now }
+        }
         if (outDb !== undefined && outDb > -40) talkingUntil = now + 600
         var t = now < talkingUntil
         if (t !== talkingNow) talkingNow = t
@@ -1167,6 +1247,37 @@ ApplicationWindow {
             item.quitSluice.connect(function() { win.quitting = true; Qt.quit() })
         }
     }
+    // the live bar (0.16.0-beta.18, Settings › Streaming and calls): a small window above everything, a full-screen game too
+    readonly property string barWhen: win.settings.live_bar || "never"
+    readonly property bool barWanted: mixer.snapshot === "" && (barWhen === "always" || barWhen === "live" && airState !== "")
+    readonly property bool onWayland: Qt.platform.pluginName.indexOf("wayland") === 0
+    readonly property bool barFails: liveBar.status === Loader.Error
+    Loader {
+        id: liveBar
+        active: win.barWanted
+        source: "qrc:/qt/qml/Sluice/qml/" + (win.onWayland ? "LiveBar.qml" : "LiveBarPlain.qml")
+        readonly property bool up: status === Loader.Ready
+        onLoaded: {
+            var at = win.settings.live_bar_at
+            if (at) item.at = at
+            item.transientParent = null         // (a window of its own: it is there while Sluice is in the tray, too)
+            item.win = win.self
+            item.placed.connect(function(x, y) { mixer.choose_setting("live_bar_at", JSON.stringify([x, y])) })
+            // (a window that lies behind a game does not come forward by asking: made visible anew, it does)
+            item.opened.connect(function() { if (win.visible && !win.active) win.hide(); win.raiseWindow() })
+            item.visible = true
+        }
+    }
+    Loader {   // (the drawing test's: the same bar, in this window)
+        id: drawnBar
+        parent: shell; active: false; z: 90
+        anchors.horizontalCenter: shell.horizontalCenter; y: top.height + 10
+        sourceComponent: LiveBarBody { win: shell.theWin; demo: shell.theWin.snapView.split("-")[1] || "" }
+    }
+    Timer {   // (the desktop closes it when its screen goes: made anew, it is on the one that is left)
+        interval: 3000; repeat: true; running: liveBar.up
+        onTriggered: if (!liveBar.item.visible) { liveBar.active = false; liveBar.active = Qt.binding(function() { return win.barWanted }) }
+    }
     property bool quitting: false
     Timer {
         interval: 1500; running: mixer.minimized; repeat: false
@@ -1211,7 +1322,7 @@ ApplicationWindow {
     // the engine's levels, as often as the meters redraw while something shows them; four times a second in the tray
     property var engineLive: ({})
     Timer {
-        interval: win.showingSound ? Theme.frameMs : 250
+        interval: win.showingSound ? Theme.frameMs : liveBar.up ? 100 : 250
         repeat: true; running: !mixer.demo
         onTriggered: {
             var text = mixer.live()
@@ -1308,6 +1419,14 @@ ApplicationWindow {
             else if (v === "search") search.open()
             else if (v === "many") { if (win.channels.length < 12) ["Podcast", "Guests", "Alerts", "Capture", "Extra"].forEach(function(n) { win.edit("add_channel", [n]) }) }
             else if (v === "onair") lazy(onAirLoader).open()
+            // (0.16.0-beta.18) before you go live: all well, something to fix, and with OBS's sounds open
+            else if (/^livebar/.test(v)) { if (v === "livebar-fix") { win.demoFix = "one"; win.lookForFixes() } drawnBar.active = true }
+            else if (/^getready/.test(v)) {
+                win.obs = { status: "connected", version: "33.0", streaming: false, recording: false }
+                if (v === "getready-fix") { win.demoFix = "two"; win.lookForFixes() }
+                var gr = lazy(onAirLoader); gr.demoReady = true; gr.open(); gr.more = v === "getready-more"
+            }
+            else if (v === "ready") win.obs = { status: "connected", version: "33.0", streaming: false, recording: false }
             else if (v === "notice") notice.show("Discord now uses your Sluice mic.\nIt gets your voice settings and your mutes", "Undo", "Discord", [], "", ["message-circle"])
             else if (v === "newapp") win.newApp("firefox", "Firefox")
             else if (v === "tuned") notice.show("Tuned your mic: gate, input level.", "Undo", "", [])

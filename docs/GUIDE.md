@@ -110,8 +110,8 @@ itself, and Sluice warns about both (at the bottom of the window and in *Set up 
 
 **Connecting Sluice to OBS.** OBS has a remote control built in (OBS 28 and newer). In OBS, open *Tools › WebSocket Server
 Settings* and turn on **Enable WebSocket server**; leave authentication on. Sluice reads the port and the password from
-OBS's own settings and connects by itself whenever OBS is open (it never saves the password). Connected, the **On air**
-panel lists every sound source inside OBS with its fader (the level on your stream), Mute, its level right now and "I
+OBS's own settings and connects by itself whenever OBS is open (it never saves the password). Connected, the panel at the
+top right (**Get ready**, or how long you have been live) lists every sound source inside OBS with its fader (the level on your stream), Mute, its level right now and "I
 hear it" (OBS's Monitor and Output), and says whether OBS is streaming or recording. A media or browser source you add in
 OBS is set to Monitor and Output by itself, once. **Set up your apps › OBS** shows the state of the connection
 and which Sluice devices OBS records.
@@ -164,8 +164,8 @@ Minimizing the window keeps it in the taskbar, as in any app (0.15.0-beta.29: th
 closing the window does that).
 
 **The tray icon** is Sluice's logo, the S of meter blocks (white on a dark panel, dark on a light one). A click shows or hides
-the window, a middle-click mutes or unmutes your microphone, and a right-click has *Show Sluice*, *Mute me everywhere*, *On
-air* and *Quit Sluice*. While you talk its upper half is green (your microphone after its voice settings, held for a moment
+the window, a middle-click mutes or unmutes your microphone, and a right-click has *Show Sluice*, *Mute me everywhere*, *Get
+ready* (*On air* while you are live) and *Quit Sluice*. While you talk its upper half is green (your microphone after its voice settings, held for a moment
 after each sound so it does not flicker). While you are muted everywhere the whole S is coral with a line through it. It is
 faded while no sound goes through Sluice, and a dot shows crackles (yellow) or a problem (red). An update shows at the top of
 the window, not on the icon. While the window is hidden, the tray also says when you talk with your microphone muted
@@ -177,8 +177,12 @@ window, or from the tray while it is hidden: it is unplugged, muted on the devic
 does this), or the wrong input is chosen. It says it once, and again only after sound came back; the line at the
 bottom says it for as long as it is so.
 
-The **On air panel** (your microphone, your stream, and every sound source in OBS) opens from the top right of the window and
-with Ctrl+Shift+O. From anywhere, even inside a game, give a key to the commands `sluice --on-air` and `sluice --mute-mic`
+**Get ready** (0.16.0-beta.18) opens from the top right of the window and with Ctrl+Shift+O. Before you go live it goes through your
+microphone (whether Sluice has heard you, and how loud), OBS (whether it gets your microphone once, and your channels) and your
+headphones, with what is wrong first and a button for each. **Play what my viewers would hear** records five seconds of your stream
+and plays them in your headphones only; the recording never leaves your computer and is deleted after it. What OBS itself adds or mutes
+is not in it. *Sound in OBS, and my mutes* opens every sound source in OBS. Once you stream or record, the same panel is **On air**: your
+mutes and OBS's sources first, and above them only what is wrong. From anywhere, even inside a game, give a key to the commands `sluice --on-air` and `sluice --mute-mic`
 (on KDE they are Meta+Shift+O and Meta+Shift+M; change them in *System Settings › Keyboard › Shortcuts*).
 
 **When I log in:** do not start automatically, start with the window open, or start **minimized**, to the tray if *Keep running
@@ -224,8 +228,8 @@ To watch what it is doing while you test: `tail -f ~/.local/state/sluice/sluice.
 
 ## Settings
 
-The top of the window has the search, **Mixer** and **Settings** (Ctrl+,), and **On air** at the right (a coral dot while OBS
-streams or records); an update button appears beside it when there is one. Everything works from the keyboard (Tab to move,
+The top of the window has the search, **Mixer** and **Settings** (Ctrl+,), and at the right **Get ready** (yellow when something
+needs fixing), or how long you have been live or recording; an update button appears beside it when there is one. Everything works from the keyboard (Tab to move,
 Enter or Space to use, Escape to close).
 
 **Search (Ctrl+K)** finds three things as you type: something to do (*mute music on stream*, *hear my stream*, *play back*), a
@@ -234,23 +238,30 @@ channel, or a setting. Up and Down choose, Enter does it. A setting that is a sw
 | Section | What is in it |
 |---|---|
 | **Sound** | How the sound is (the delay, the quality, crackles) with **Check my setup**, your microphone and headphones, the **Delay** and *Lower music while I talk* |
-| **Streaming and calls** | OBS, whether it gets all your channels, whether voice chats use your Sluice mic, *Tell me if I talk while muted*, and **Set up your apps** |
+| **Streaming and calls** | OBS, whether it gets all your channels, whether voice chats use your Sluice mic, *Show a small bar over my game*, *Tell me if I talk while muted*, and **Set up your apps** |
 | **Startup and display** | Starting at log-in, what closing the window does, text size, reduce motion |
 | **Updates** | Check now (or *Download*, when there is one), when to look for updates, Stable or Beta, and going back a version |
 | **Backup and reset** | Saving a copy of your settings and opening one, earlier settings, the folders, *Start over*, *Remove Sluice* |
 | **Help** | Report a problem, *Heard a glitch?*, the Discord, the keyboard shortcuts, what's new, setting Sluice up again, about |
 
 **Lower music while I talk** (off unless you turn it on) turns the Music channel, and any channel with "music" in
-its name, down by 12 dB while your microphone hears you, and back up 0.8 seconds after the last word. It goes by your voice
+its name, down by 12 dB (0.16.0-beta.18: any other channel has *Lower while I talk* in its own panel, off until you turn it on) while your microphone hears you, and back up 0.8 seconds after the last word. It goes by your voice
 after its effects, louder than -40 dB, so a closed gate lowers nothing. It lowers music in You, in Stream, in *Sluice: Music*
 and in OBS's Desktop Audio (the last two since 0.16.0-beta.7), so your viewers hear it whichever of them OBS records.
+
+**Show a small bar over my game** (0.16.0-beta.18: Never, While live or Always; Never unless you choose) puts a small bar at the top of
+your screen, above everything, a full-screen game too: how long you have been live, your microphone (green while you are heard, coral
+while you are muted), and Game and Music as your viewers get them. When something is wrong it grows, with the one button that puts it right:
+you talk while they can't hear you, no sound goes through, or one of the things to fix. Drag it where you like; click it to open Sluice. Your
+viewers see it only when OBS captures your whole screen, not when it captures the game. On Wayland it needs KDE Plasma. If a game
+runs less smoothly with it, switch it off: a game that has the screen to itself can be a little faster.
 
 **Start over** also forgets which apps were asked about or placed (0.16.0-beta.7), so they are asked about, or go to
 Game and System by themselves, again.
 
 Settings save as you change them. Coral is used only for what cannot be undone (Reset, Uninstall).
 
-**Keys**, anywhere in the window: search (Ctrl+K), mute me everywhere (Ctrl+M), hear my stream (Ctrl+H), the On air panel
+**Keys**, anywhere in the window: search (Ctrl+K), mute me everywhere (Ctrl+M), hear my stream (Ctrl+H), Get ready or On air
 (Ctrl+Shift+O), I heard a glitch (Ctrl+Shift+G), Settings (Ctrl+,), full screen (F11), the shortcuts (F1), quit (Ctrl+Q). On
 the mixer, for the chosen channel: **M** mutes it for you, **B** (or Shift+M) mutes it on your stream, **L** moves the two
 together or apart. They do nothing while you type or while a dialog is open.
@@ -269,6 +280,14 @@ and beside them the panel of the one you chose. From 700: the strips alone; Ente
 over them, and Escape closes it. Narrower: a row for each channel with its two sliders lying down; click its name for the
 panel, and the cog at the top right for Settings. The window can be as small as 300 × 440. When there are more channels than
 fit, those in the middle scroll sideways, and your microphone and Output stay where they are.
+
+**The line at the bottom** (0.16.0-beta.18) says what your viewers hear right now: *you, Game and Music*. It counts only what OBS really
+gets, in the scene that is live, and is muted nowhere, here or in OBS; a channel is named while something plays on it, and for a few seconds
+more. When something is wrong, that takes its place, with *Fix it*. Without OBS it says how the sound is. **Mute me** at its right is Mute me
+everywhere (Ctrl+M).
+
+**A channel's panel** has its levels in dB, its apps, and its effects in plain words, each with a switch: *Even out*, *Cut low rumble*, any
+other effect it has, and *Lower while I talk*. **More effects** opens Fine-tune, with all of them and their settings.
 
 The strips share the whole width (0.16.0-beta.17). The bigger the window, the thicker the sliders and the wider the mutes, and from about
 1720 × 860 (with eight strips) the names are bigger and each channel lists its apps, up to three lines. In a window of 2200 × 1200 or more

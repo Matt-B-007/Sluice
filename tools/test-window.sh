@@ -29,7 +29,7 @@ count=0
 # than fit, the largest text, and the window over the mixer, as rows and at its smallest)
 # (0.16.0-beta.13: what the demo never comes to by itself: an update waiting, no sound, no microphone, OBS away. The window also
 # says when buttons lie over each other or outside their row, in every one of these: layoutProblems() in Main.qml)
-for view in "" muted channel output many large tune effects solo search menu add newapp notice tuned inputs apps rename onair \
+for view in "" muted channel output many large tune effects solo search menu getready getready-fix getready-more ready livebar livebar-muted livebar-fix add newapp notice tuned inputs apps rename onair \
     firstrun firstrun2 firstrun3 firstrun4 uninstall setup measure appsetup shortcuts whatsnew report \
     update-available update-downloading update-ready update-error stopped nomic longnames obs-not-running obs-wrong-password obs-disabled \
     music removed bigtext "music@2560x1440" "bigtext@2560x1440" "music@1920x1080" "music@1600x900" "@3440x1440" "removed@380x680" "music@380x680" \
@@ -37,8 +37,8 @@ for view in "" muted channel output many large tune effects solo search menu add
     obsmic obsrestart unheard "obsmic@380x680" "obsrestart@380x680" "unheard@760x480" \
     "update-available@1000x640" "update-available@380x680" "stopped@760x480" "stopped@380x680" "nomic@380x680" "newapp@380x680" "tune@1000x640" \
     settings1 settings2 settings3 settings4 settings5 settings6 "@1920x1080" "@1000x640" "@1100x600" "settings1@1000x640" \
-    "@760x480" "mic@760x480" "tune@760x480" "search@760x480" "onair@760x480" "@380x680" "channel@380x680" "tune@380x680" \
-    "settings1@380x680" "@300x440" "settings3@300x440" "firstrun@300x440" "firstrun2@300x440" "add@300x440" "apps@300x440" "search@300x440"; do
+    "@760x480" "mic@760x480" "tune@760x480" "search@760x480" "onair@760x480" "getready@760x480" "@380x680" "getready@380x680" "getready-fix@380x680" "channel@380x680" "tune@380x680" \
+    "settings1@380x680" "@300x440" "settings3@300x440" "firstrun@300x440" "firstrun2@300x440" "add@300x440" "apps@300x440" "search@300x440" "getready-fix@300x440" "channel@300x440"; do
     name="${view:-main}"
     name="${name//@/-}"
     log="$out/$name.log"

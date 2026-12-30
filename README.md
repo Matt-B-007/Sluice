@@ -30,7 +30,8 @@ An open-source virtual audio mixer for **CachyOS** (PipeWire). Put your mic, gam
   round, is one click. *Move together* moves both by the same amount, so a difference you set is kept. Drag a slider, scroll
   it, or double-click its number and type a level. **Output**, on the right, is everything mixed: your headphones and OBS.
 - **Stream goes to OBS**: the Stream mix is a device called **Sluice: Stream** (it was *Sluice: Broadcast*; OBS finds it as
-  before). Sluice connects to OBS by itself, and the top right says **On air** while OBS streams or records.
+  before). Sluice connects to OBS by itself, and **Get ready** at the top right checks your mic, OBS and your headphones
+  before you go live. While you are, it says for how long.
 - **Sluice is your default output and microphone while it runs**: **Sluice: Desktop** and **Sluice: Mic** (your microphone
   after its voice settings), so every app goes through Sluice and Discord and games get your cleaned-up voice by themselves.
   Your own devices are the defaults again when Sluice quits. Every other channel has its own device too ("Sluice: Game for
@@ -68,15 +69,15 @@ A narrow window becomes rows, one for each channel:
 
 ![A narrow window: a row for each channel with its two sliders and its two mutes](docs/rows.png)
 
-## What's new in 0.16.0-beta.17
-A calmer look that uses your screen:
-- **The mixer fills the window**: thick sliders and every app by name in a big one, close together in a small one.
-- **How loud every channel is, in dB**, under its sliders.
-- **A channel's panel shows its apps and effects**, not the same two sliders again.
-- **Only what matters is solid coral**: your viewers don't hear you, or anything. And removing a channel has **Undo**.
+## What's new in 0.16.0-beta.18
+Before, during and after you go live:
+- **The bottom line says what your viewers hear** right now: *you, Game and Music*. **Mute me** is always beside it.
+- **Get ready** checks your mic, OBS and your headphones, and plays you five seconds of what your viewers would hear.
+- **Each channel's effects in plain words, with a switch**, and *Lower while I talk* for any channel.
+- **A small live bar over your game**, if you want it: *Settings › Streaming and calls*.
 
-### In beta.16
-- The line at the bottom says what is wrong, with a button to fix it, and warnings reach you behind a game.
+### In beta.17
+- The mixer fills the window, shows how loud every channel is in dB, and removing a channel has **Undo**.
 
 Everything before: [CHANGELOG.md](CHANGELOG.md).
 

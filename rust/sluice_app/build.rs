@@ -20,6 +20,7 @@ const QML: &[&str] = &[
     "qml/Icon.qml",
     "qml/Key.qml",
     "qml/LevelNumber.qml",
+    "qml/LiveBarBody.qml",
     "qml/Mark.qml",
     "qml/MeasureDialog.qml",
     "qml/MeterFall.qml",
@@ -85,12 +86,21 @@ fn main() {
         .qt_module("Widgets")
         .cpp_file("src/app.cpp")
         .files(["src/mixer.rs"])
-        // loaded at run time: the tray (Qt.labs.platform), so Sluice runs where that module is missing
-        .qrc_resources(["qml/Tray.qml", "qml/qmldir", "qml/gaps.png"])
+        // loaded at run time: the tray (Qt.labs.platform) and the live bar (org.kde.layershell), so Sluice runs where such a module
+        // is missing
+        .qrc_resources([
+            "qml/Tray.qml",
+            "qml/LiveBar.qml",
+            "qml/LiveBarPlain.qml",
+            "qml/qmldir",
+            "qml/gaps.png",
+        ])
         .build();
     println!("cargo:rerun-if-changed=qml/qmldir");
     println!("cargo:rerun-if-changed=qml/gaps.png");
     println!("cargo:rerun-if-changed=qml/Tray.qml");
+    println!("cargo:rerun-if-changed=qml/LiveBar.qml");
+    println!("cargo:rerun-if-changed=qml/LiveBarPlain.qml");
     for file in QML {
         println!("cargo:rerun-if-changed={file}");
     }

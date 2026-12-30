@@ -180,7 +180,7 @@ Item {
                                 onPicked: function(v) { root.set("buffer_frames", v) }
                             }
                         }
-                        SettingRow { name: "Lower music while I talk"; note: "For you and your viewers"; words: "duck ducking"; toggle: duck; SluiceSwitch { id: duck; checked: !!root.settings.duck_music; onToggled: root.set("duck_music", checked); Accessible.name: "Lower music while I talk" } }
+                        SettingRow { name: "Lower music while I talk"; note: "The other channels have this in their own panel"; words: "duck ducking"; toggle: duck; SluiceSwitch { id: duck; checked: !!root.settings.duck_music; onToggled: root.set("duck_music", checked); Accessible.name: "Lower music while I talk" } }
                     }
                 }
                 // ---------------------------------------------------------------------- Streaming and calls
@@ -190,6 +190,12 @@ Item {
                         SettingRow { first: true; name: "OBS"; note: root.win.obs.status === "connected" ? "Connected" + (root.win.obs.version ? ", OBS " + root.win.obs.version : "") : root.win.obs.status === "wrong-password" ? "OBS did not take the password in its own settings" : "Sluice connects by itself when OBS opens"; words: "stream broadcast websocket"; HudButton { height: Theme.px(28); text: "Set up OBS"; onClicked: root.action("obs") } }
                         SettingRow { name: "OBS gets all your channels"; note: "A fresh OBS hears everything but your mic, with nothing to set up"; words: "desktop audio stream"; toggle: obsAll; SluiceSwitch { id: obsAll; checked: root.settings.obs_desktop_auto !== false; onToggled: root.set("obs_desktop_auto", checked); Accessible.name: "OBS gets all your channels" } }
                         SettingRow { name: "Voice chats use my Sluice mic"; note: "Discord and others get your voice settings and your mutes"; words: "discord zoom teams microphone apps"; toggle: voiceMic; SluiceSwitch { id: voiceMic; checked: root.settings.voice_mic_auto !== false; onToggled: root.set("voice_mic_auto", checked); Accessible.name: "Voice chats use my Sluice mic" } }
+                        SettingRow {
+                            name: "Show a small bar over my game"
+                            note: root.win.barFails ? "It needs KDE Plasma, which keeps it above a game" : root.settings.live_bar && root.settings.live_bar !== "never" ? "Drag it where you like. Viewers see it only if OBS captures your whole screen." : "How long you're live, your mic, Game and Music"
+                            words: "live bar overlay top game time screen small"
+                            SegButtons { maxWidth: root.rowWidth; options: [["never", "Never", "Never"], ["live", "While live", "Live"], ["always", "Always", "Always"]]; current: root.settings.live_bar || "never"; onPicked: function(v) { root.set("live_bar", v) } }
+                        }
                         SettingRow { name: "Tell me if I talk while muted"; note: "While you are live, also when only your viewers don't hear you"; words: "warning microphone"; toggle: tell; SluiceSwitch { id: tell; checked: root.settings.warn_talking_muted !== false; onToggled: root.set("warn_talking_muted", checked); Accessible.name: "Tell me if I talk while muted" } }
                     }
                     SettingsGroup {

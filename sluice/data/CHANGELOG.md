@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.16.0-beta.18
+**Before you go live, and while you are.**
+
+- **The line at the bottom says what your viewers hear** right now: *you, Game and Music*. It counts only what OBS really gets, in the scene
+  that is live, and is not muted, in Sluice or in OBS. A problem still takes its place, with its button.
+- **Mute me is always at the bottom right**, with its key, Ctrl+M.
+- **Get ready**, at the top right, checks your microphone, OBS and your headphones, with what is wrong first and a button for each. It is
+  yellow while something needs fixing. While you are live it says for how long.
+- **Play what my viewers would hear**: five seconds of your stream, in your headphones only, then deleted.
+- **Each channel's effects in plain words, with a switch each.** They were names that opened Fine-tune.
+- **Lower while I talk for any channel**, not only Music. It starts off.
+- **A small live bar over your game**, off until you choose it in *Settings › Streaming and calls*: how long you have been live, your
+  microphone, Game and Music. When you talk and they can't hear you, it grows, with the button that puts it right. Drag it where you like.
+
+**Also**
+- Quitting Sluice on Wayland ended in a crash, after everything was saved. Nothing was lost, but the desktop may have told you about it.
+- A channel lowered while you talk shows it on its meters.
+- A thin line sets your microphone apart from the other channels.
+- The keys M, B and L are no longer written at the bottom. They still work, and F1 lists them.
+- A game or music in a scene of OBS that is not live is not counted as heard.
+
+**Tests changed, and why**
+- The drawing test draws Get ready (all well, with things to fix, and opened out), the bottom line before you are live, and the live bar.
+- The robot presses everything in Get ready and the live bar, and checks the new switches and *Mute me*.
+- New ones: a channel lowered while you talk, an effect switched on and off from the panel, how long OBS has been live, and its sources that
+  are not in the live scene.
+
 ## 0.16.0-beta.17
 **A calmer look that uses your screen.**
 
@@ -102,48 +129,5 @@
 - New ones: a bad sample, damaged styles, a program's name in quotes, a mix that is not there, going back when a file is
   stuck, an unfinished install and, in the test that was
   there, short passwords.
-
-## 0.16.0-beta.13
-**Every screen looked at again as someone using it, most of all when something is waiting, missing or wrong. The look stays.**
-
-- **Updates: Download, and Skip beside it.** The buttons lay in a pile when an update was waiting.
-- **Mute me everywhere is a quiet button**, coral only while you are muted. It was the brightest thing in the window.
-- **No sound is said across the top.** It was one small line at the bottom, under a mixer that looked fine.
-- **Mic without a microphone says so**, with a button to choose one.
-- **The question about a new app is at the top**, off your voice settings and Output's mutes.
-- **A name that is cut short is shown whole** while the mouse rests on it.
-- **What's new is short**, with all of it behind *All changes*.
-
-**The mixer**
-- *Who hears me* is *Where my voice goes*: *My headphones* (hear myself), *My stream* and *Voice chat*. *Me* did not say where.
-- The number at the top of the scale is gone. It said 158, the most a slider can do; nobody needs it to read the others.
-- In larger text the two numbers under a channel no longer run into each other.
-- After the sound system went away, the line at the bottom could still say *Running*. It says *No sound*.
-- An app that is not playing has a small window beside it, not a ring that looked like something to tick.
-
-**Fine-tune**
-- In larger text and narrow windows the slider goes under its name: *Never loude…* and *Gate opens…* are readable. *Always on* is
-  beside the limit's name; it stood in two tiny lines where the other parts have a switch.
-- One way back to the mixer, not two. *My own styles* and *Back to Natural* are for your voice only, not for a game's effects,
-  and a game's or a call's effects no longer show marks that compare them with a voice.
-
-**Settings**
-- *Heard a glitch?* is in Help, beside the report it is for.
-- *Export* and *Import* are *Save a copy* and *Open*, in that order.
-- *Look again* for devices is gone from Sound: Sluice looks by itself. It is there while there is no sound.
-- *Try again* when looking for an update failed. A download no longer has a greyed-out button beside it.
-
-**On air and your apps**
-- *On air* says why OBS is not connected, and has *Set up OBS* when there is something for you to do. It said *Your stream is on*
-  while OBS was closed.
-- *Set up your apps*: what is not known yet has a small dot. The rings looked like something to tick.
-- *Tune my mic*: the button that goes on is the last one, as in every other window.
-
-**Tests changed, and why**
-- The window's drawing test draws what the demo never comes to by itself: an update waiting, downloading, ready or failed; no
-  sound; no microphone; long names; OBS closed, or its password wrong. And in every picture it now fails when two buttons lie over
-  each other or one is outside its setting's row. With the old Updates page it does.
-- The robot presses through four of those, and checks that a name cut short is shown whole.
-- One new test: What's new in short.
 
 Earlier versions: CHANGELOG.md in Sluice's source, https://github.com/Matt-B-007/Sluice/blob/main/CHANGELOG.md

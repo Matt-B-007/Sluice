@@ -47,10 +47,11 @@ pub fn check(data: &mut Value) -> Vec<String> {
             ));
         }
     }
-    let choices: [(&str, &[&str]); 3] = [
+    let choices: [(&str, &[&str]); 4] = [
         ("close_action", &["tray", "quit", "minimize"]),
         ("update_channel", &["stable", "beta"]),
         ("text_size", &["normal", "large", "larger"]),
+        ("live_bar", &["never", "live", "always"]),
     ];
     for (key, allowed) in choices {
         if d.get(key)
@@ -59,6 +60,17 @@ pub fn check(data: &mut Value) -> Vec<String> {
             d.remove(key);
             fixed.push(format!("{key} was not one of its choices"));
         }
+    }
+    // (where the live bar stands, as parts of the screen: 0.16.0-beta.18)
+    if d.get("live_bar_at").is_some_and(|v| {
+        !v.as_array().is_some_and(|a| {
+            a.len() == 2
+                && a.iter()
+                    .all(|x| x.as_f64().is_some_and(|f| (0.0..=1.0).contains(&f)))
+        })
+    }) {
+        d.remove("live_bar_at");
+        fixed.push("live_bar_at was not a place on the screen".into());
     }
     if d.get("buffer_frames").is_some_and(|v| {
         !v.as_u64()
@@ -244,7 +256,7 @@ fn check_channel(c: &mut Value) -> Vec<String> {
             }
         }
     }
-    for key in ["linked", "separate_output"] {
+    for key in ["linked", "separate_output", "duck"] {
         if o.get(key).is_some_and(|v| !v.is_boolean()) {
             o.remove(key);
             say(&format!("{key} was not on or off"));
@@ -452,6 +464,18 @@ mod tests {
         assert_eq!(mic["apps"], json!(["discord"]));
         assert_eq!(mic["effects"], json!([{"type": "gain"}]));
         assert_eq!(data["mixes"], json!([{"id": "stream", "gain_db": -60.0}]));
+    }
+
+    #[test]
+    fn the_live_bar_has_a_choice_and_a_place_on_the_screen() {
+        let mut data = json!({"version": 2, "live_bar": "sometimes", "live_bar_at": [0.5, 7], "channels": [], "mixes": []});
+        assert_eq!(check(&mut data).len(), 2);
+        assert_eq!(data["live_bar"], Value::Null);
+        assert_eq!(data["live_bar_at"], Value::Null);
+        let mut data = json!({"version": 2, "live_bar": "live", "live_bar_at": [0.5, 0.0], "channels": [], "mixes": []});
+        check(&mut data);
+        assert_eq!(data["live_bar"], json!("live"));
+        assert_eq!(data["live_bar_at"], json!([0.5, 0.0]));
     }
 
     #[test]

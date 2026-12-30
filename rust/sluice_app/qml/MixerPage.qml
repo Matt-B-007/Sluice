@@ -15,15 +15,17 @@ Item {
     readonly property int count: between.length
     readonly property real scaleW: narrow ? 0 : 34
     readonly property real room: width - scaleW - 20
+    // (0.16.0-beta.18: a line after your microphone too, as before Output)
+    readonly property int micGap: micId ? 5 : 0
     readonly property int pinned: (micId ? 1 : 0) + 1
     // (as wide as fit; at least 82, then they scroll. 0.16.0-beta.17: at most 240 until then, and a big window had an empty part)
-    readonly property real stripW: Math.max(82, Math.min(520, Math.floor((room - 3) / (count + pinned))))
+    readonly property real stripW: Math.max(82, Math.min(520, Math.floor((room - 3 - micGap) / (count + pinned))))
     // (0.16.0-beta.17) how much room a strip has, 0 to 1: the sliders thicken with it, and `full` strips have bigger names and list
     // their apps
     readonly property real roomy: Math.max(0, Math.min(1, (stripW - 120) / 100)) * Math.max(0, Math.min(1, (height - 560) / 200))
     readonly property bool full: stripW >= Theme.px(170) && height >= 760
     readonly property int appLines: full ? Math.max(1, Math.min(3, Math.max.apply(null, [1].concat(between.map(function(id) { win.settings; win.appList; return (win.stripInfo(id).names || []).length }))))) : 1
-    readonly property bool scrolls: count * stripW > width - scaleW - 6 - pinned * stripW - 17 + 1
+    readonly property bool scrolls: count * stripW > width - scaleW - 6 - micGap - pinned * stripW - 17 + 1
     // (for the bug report) how many of the channels between show without scrolling
     readonly property int showing: Math.min(count, Math.max(0, Math.floor((middle.width + 1) / stripW)))
     readonly property real stripsTop: head.height
@@ -76,7 +78,7 @@ Item {
     }
     Flickable {
         id: middle
-        x: micStrip.x + micStrip.width; y: root.stripsTop
+        x: micStrip.x + micStrip.width + root.micGap; y: root.stripsTop
         width: Math.min(root.count * root.stripW, root.width - x - root.stripW - 17); height: (micStrip.active ? micStrip.height : outStrip.height) + (root.scrolls ? 10 : 0)
         contentWidth: root.count * root.stripW
         clip: root.scrolls
@@ -102,6 +104,7 @@ Item {
     // a strip out of sight comes into view when it is chosen (Tab, or the search)
     function show(at) { middle.contentX = Math.max(at + stripW - middle.width, Math.min(at, middle.contentX)) }
     function reveal(id) { var k = between.indexOf(id); if (k >= 0) show(k * stripW) }
+    Rectangle { visible: root.micGap > 0; x: micStrip.x + micStrip.width + 2; y: root.stripsTop + 14; width: 1; height: outStrip.height - 28; color: "#1cffffff" }
     Rectangle { x: middle.x + middle.width + 1; y: root.stripsTop + 14; width: 1; height: outStrip.height - 28; color: "#1cffffff" }
     Strip {
         id: outStrip

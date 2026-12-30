@@ -25,6 +25,7 @@ const EVENT: u64 = 5;
 const REQUEST: u64 = 6;
 const RESPONSE: u64 = 7;
 const EVENTS_USUAL: u64 = 1 | (1 << 3) | (1 << 6); // general, inputs, outputs
+const EVENTS_ACTIVE: u64 = 1 << 17; // a source comes into, or goes out of, what is live (0.16.0-beta.18: with the scene)
 const EVENTS_METERS: u64 = 1 << 16; // each source's sound level, about twenty times a second (0.15.0-beta.21)
 const CONFIG_PLACES: [(&str, &str); 3] = [
     ("installed normally", ".config/obs-studio"),
@@ -170,6 +171,9 @@ pub struct State {
     pub version: String,
     pub streaming: bool,
     pub recording: bool,
+    /// since when it streams and records (0.16.0-beta.18), for "Live 1:24:10"
+    pub streaming_since: Option<std::time::Instant>,
+    pub recording_since: Option<std::time::Instant>,
     pub sources: std::collections::BTreeMap<String, Source>,
 }
 
@@ -186,6 +190,8 @@ pub struct Source {
     pub level_db: f64,
     /// OBS_MONITORING_TYPE_NONE, _MONITOR_ONLY or _MONITOR_AND_OUTPUT
     pub monitor: String,
+    /// not in the scene that is live, so nobody watching hears it (0.16.0-beta.18)
+    pub away: bool,
 }
 
 /// Before the name of a device a source is about to be opened on again. No device is called that, and if Sluice stops just
@@ -223,15 +229,43 @@ pub fn from_sluice(state: &Value) -> Vec<(String, String)> {
 }
 
 impl State {
+    /// OBS started, or stopped, streaming. `ms`: how long it had been, when OBS says so.
+    fn streams(&mut self, on: bool, ms: Option<f64>) {
+        self.streaming = on;
+        self.streaming_since = since(on, ms, self.streaming_since);
+    }
+    fn records(&mut self, on: bool, ms: Option<f64>) {
+        self.recording = on;
+        self.recording_since = since(on, ms, self.recording_since);
+    }
     pub fn to_json(&self) -> Value {
+        // (of the stream while there is one, else of the recording)
+        let live = if self.streaming {
+            self.streaming_since
+        } else {
+            self.recording_since
+        };
         json!({
             "status": self.status, "detail": self.detail, "version": self.version,
             "streaming": self.streaming, "recording": self.recording,
+            "live_seconds": live.map_or(0, |t| t.elapsed().as_secs()),
             "sources": self.sources.iter().map(|(n, x)| json!({"name": n, "kind": x.kind, "device": x.device, "muted": x.muted,
                 "volume_db": x.volume_db, "level_db": x.level_db, "hear": x.monitor != "OBS_MONITORING_TYPE_NONE" && !x.monitor.is_empty(),
-                "monitor": x.monitor}))
+                "monitor": x.monitor, "away": x.away}))
                 .collect::<Vec<_>>(),
         })
+    }
+}
+
+/// When an output started: as long ago as OBS says, else now, unless that was known already.
+fn since(on: bool, ms: Option<f64>, was: Option<std::time::Instant>) -> Option<std::time::Instant> {
+    let now = std::time::Instant::now();
+    match (on, ms) {
+        (false, _) => None,
+        (true, Some(ms)) => now
+            .checked_sub(Duration::from_millis(ms.max(0.0) as u64))
+            .or(Some(now)),
+        (true, None) => was.or(Some(now)),
     }
 }
 
@@ -314,8 +348,8 @@ fn run(state: Arc<Mutex<State>>, rx: Receiver<Ask>) {
             Err(Some(e)) if e == CLOSED => set(&state, |s| {
                 s.status = "not-running".into();
                 s.detail = "OBS was closed (Sluice connects again when it opens)".into();
-                s.streaming = false;
-                s.recording = false;
+                s.streams(false, None);
+                s.records(false, None);
             }),
             Err(Some(e)) => set(&state, |s| {
                 if s.status != "wrong-password" {
@@ -598,8 +632,8 @@ fn session(
                         e.clone()
                     };
                     s.sources.clear();
-                    s.streaming = false;
-                    s.recording = false;
+                    s.streams(false, None);
+                    s.records(false, None);
                 });
                 return Err(Some(e));
             }
@@ -607,7 +641,7 @@ fn session(
         for (op, d) in messages {
             match op {
                 HELLO => {
-                    let mut data = json!({"rpcVersion": 1, "eventSubscriptions": EVENTS_USUAL | EVENTS_METERS});
+                    let mut data = json!({"rpcVersion": 1, "eventSubscriptions": EVENTS_USUAL | EVENTS_METERS | EVENTS_ACTIVE});
                     if let Some(auth) = d.get("authentication") {
                         data["authentication"] = json!(ws::auth_string(
                             &settings.password,
@@ -645,10 +679,16 @@ fn session(
                             s.version = r["obsVersion"].as_str().unwrap_or("").to_string()
                         }),
                         "GetStreamStatus" => set(state, |s| {
-                            s.streaming = r["outputActive"].as_bool().unwrap_or(false)
+                            s.streams(
+                                r["outputActive"].as_bool().unwrap_or(false),
+                                r["outputDuration"].as_f64(),
+                            )
                         }),
                         "GetRecordStatus" => set(state, |s| {
-                            s.recording = r["outputActive"].as_bool().unwrap_or(false)
+                            s.records(
+                                r["outputActive"].as_bool().unwrap_or(false),
+                                r["outputDuration"].as_f64(),
+                            )
                         }),
                         "GetInputList" => {
                             // (0.16.0-beta.12: those that are gone go, and the rest stay as they are. The list was emptied
@@ -681,6 +721,7 @@ fn session(
                                     ("GetInputSettings", json!({"inputName": name})),
                                     ("GetInputVolume", json!({"inputName": name})),
                                     ("GetInputAudioMonitorType", json!({"inputName": name})),
+                                    ("GetSourceActive", json!({"sourceName": name})),
                                 ] {
                                     if let Ok(id) = conn.request(ask, data) {
                                         waiting.insert(id, (ask.to_string(), name.clone()));
@@ -717,6 +758,11 @@ fn session(
                                 ));
                             }
                         }
+                        "GetSourceActive" => set(state, |s| {
+                            if let Some(src) = s.sources.get_mut(&input) {
+                                src.away = r["videoActive"].as_bool() == Some(false);
+                            }
+                        }),
                         "GetInputVolume" => set(state, |s| {
                             if let Some(src) = s.sources.get_mut(&input) {
                                 src.volume_db = r["inputVolumeDb"].as_f64().unwrap_or(0.0);
@@ -738,6 +784,13 @@ fn session(
                                 s.sources.get_mut(e["inputName"].as_str().unwrap_or(""))
                             {
                                 src.muted = e["inputMuted"].as_bool().unwrap_or(false);
+                            }
+                        }),
+                        "InputActiveStateChanged" => set(state, |s| {
+                            if let Some(src) =
+                                s.sources.get_mut(e["inputName"].as_str().unwrap_or(""))
+                            {
+                                src.away = e["videoActive"].as_bool() == Some(false);
                             }
                         }),
                         "InputVolumeChanged" => set(state, |s| {
@@ -764,10 +817,10 @@ fn session(
                             }
                         }),
                         "StreamStateChanged" => set(state, |s| {
-                            s.streaming = e["outputActive"].as_bool().unwrap_or(false)
+                            s.streams(e["outputActive"].as_bool().unwrap_or(false), None)
                         }),
                         "RecordStateChanged" => set(state, |s| {
-                            s.recording = e["outputActive"].as_bool().unwrap_or(false)
+                            s.records(e["outputActive"].as_bool().unwrap_or(false), None)
                         }),
                         // a media or browser source just added in OBS is set to Monitor and Output, once: your stream
                         // gets it and you hear it
@@ -949,7 +1002,10 @@ mod tests {
                                 ));
                                 json!({})
                             }
-                            "GetStreamStatus" => json!({"outputActive": true}),
+                            "GetStreamStatus" => {
+                                json!({"outputActive": true, "outputDuration": 5_050_000})
+                            }
+                            "GetSourceActive" => json!({"videoActive": false}),
                             "GetInputVolume" => json!({"inputVolumeDb": -6.0}),
                             "GetInputAudioMonitorType" => {
                                 json!({"monitorType": "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT"})
@@ -994,12 +1050,15 @@ mod tests {
             if s.status == "connected"
                 && s.version == "31.0.0"
                 && s.streaming
+                // (0.16.0-beta.18: how long it has been live, though Sluice came later)
+                && s.to_json()["live_seconds"].as_u64().is_some_and(|t| (5050..5100).contains(&t))
                 && s.sources
                     .get("Sluice Broadcast")
                     .map(|x| {
                         x.device == "sluice_stream_mic"
                             && x.muted
                             && x.volume_db == -6.0
+                            && x.away
                             && x.monitor == "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT"
                     })
                     .unwrap_or(false)

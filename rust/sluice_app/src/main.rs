@@ -28,6 +28,7 @@ use cxx_qt_lib::{QQmlApplicationEngine, QUrl};
 extern "C" {
     fn sluice_app_new(icon_path: *const std::os::raw::c_char) -> *mut std::ffi::c_void;
     fn sluice_app_exec(app: *mut std::ffi::c_void) -> i32;
+    fn sluice_app_leave(code: i32) -> !;
     fn sluice_test_drag(app: *mut std::ffi::c_void, name: *const std::os::raw::c_char);
     fn sluice_test_robot(app: *mut std::ffi::c_void);
     fn sluice_app_quit_on_last_window(app: *mut std::ffi::c_void, quit: bool);
@@ -259,5 +260,5 @@ fn main() {
             crate::note!("sluice: could not start again: {err}");
         }
     }
-    std::process::exit(code);
+    unsafe { sluice_app_leave(code) }
 }

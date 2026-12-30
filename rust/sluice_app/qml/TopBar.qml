@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The top of the window (0.16.0-beta.10): the logo, the search (Ctrl+K), Mixer and Settings, an update when there is one, and On
-// air: a coral dot while OBS streams or records (click: the On air panel).
+// air: a coral dot and how long you have been live while OBS streams or records, "Get ready" before that, in yellow while something
+// is to be fixed (0.16.0-beta.18; click: the panel).
 import QtQuick
 import Sluice
 
@@ -12,6 +13,8 @@ Item {
     property var update: ({})
     property string airState: ""            // "streaming", "recording" or ""
     property string obsStatus: ""           // OBS's own: "connected", "wrong-password" or anything else
+    property string liveFor: ""             // "1:24:10"
+    property bool attention: false          // (something is to be fixed)
     property bool demo: false
     signal tabChosen(int index)
     signal searchAsked()
@@ -84,24 +87,25 @@ Item {
         Item {   // On air
             id: air
             readonly property bool live: root.airState !== ""
-            readonly property string said: root.airState === "recording" ? "Recording" : root.airState === "streaming" ? "On air" : root.obsStatus === "connected" ? "Off air" : root.obsStatus === "wrong-password" ? "OBS needs its password" : "OBS not connected"
-            readonly property string text: root.small && !air.live ? (root.obsStatus === "connected" ? "Off air" : "OBS") : said
+            readonly property string text: root.airState === "recording" ? (root.small ? "Rec " : "Recording ") + root.liveFor : root.airState === "streaming" ? "Live " + root.liveFor : "Get ready"
             signal clicked()
             onClicked: root.openOnAir()
             anchors.verticalCenter: parent.verticalCenter
             width: airWords.implicitWidth + 31; height: 30
             activeFocusOnTab: true
             Accessible.role: Accessible.Button
-            Accessible.name: "The On air panel: " + said
+            Accessible.name: air.live ? "On air: " + text : root.attention ? "Get ready: something is to be fixed" : root.obsStatus === "connected" ? "Get ready: OBS is connected, off air" : "Get ready: OBS is not connected"
             Keys.onReturnPressed: clicked()
             Keys.onSpacePressed: clicked()
             Rectangle { anchors.fill: parent; radius: 8; color: airMouse.containsMouse ? Theme.hover : "transparent"; border.color: air.activeFocus ? Theme.dim : "transparent" }
-            Rectangle {
+            Icon { visible: root.attention && !air.live; x: 5; anchors.verticalCenter: parent.verticalCenter; name: "triangle-alert"; size: 14; color: Theme.yellow }
+            Rectangle {   // (filled: live; a bright ring: OBS is connected; a faint one: it is not)
+                visible: !(root.attention && !air.live)
                 x: 8; anchors.verticalCenter: parent.verticalCenter; width: 7; height: 7; radius: 4
-                color: air.live ? Theme.stream : root.obsStatus === "wrong-password" ? Theme.yellow : "transparent"
-                border.color: air.live || root.obsStatus === "wrong-password" ? "transparent" : root.obsStatus === "connected" ? Theme.dim : Theme.faint
+                color: air.live ? Theme.stream : "transparent"
+                border.color: air.live ? "transparent" : root.obsStatus === "connected" ? Theme.dim : Theme.faint
             }
-            Words { id: airWords; x: 23; anchors.verticalCenter: parent.verticalCenter; text: air.text; weight: air.live ? 1 : 0; color: air.live ? Theme.text : Theme.dim }
+            Words { id: airWords; x: 23; anchors.verticalCenter: parent.verticalCenter; text: air.text; weight: air.live || root.attention ? 1 : 0; color: air.live || root.attention ? Theme.text : Theme.text2 }
             MouseArea { id: airMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: air.clicked() }
         }
         HudButton {

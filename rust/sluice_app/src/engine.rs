@@ -1013,6 +1013,14 @@ impl Engine {
             .map(|id| (id.clone(), self.effects.activity_db(id)))
             .collect();
         self.follow_voice(settings, &channels);
+        // (0.16.0-beta.18: the meters show a channel lowered while you talk as loud as it is, not as it was before that)
+        if self.ducked {
+            for c in settings.channels.iter().filter(|c| settings.ducks(c)) {
+                if let Some((out, _)) = channels.get_mut(&c.id) {
+                    *out += DUCK_DB;
+                }
+            }
+        }
         if let Ok(mut l) = self.live.lock() {
             l.channels = channels;
             l.mixes = mixes;
@@ -1035,7 +1043,7 @@ impl Engine {
     /// Lower music while I talk (0.15.0-beta.29): your voice is the microphone channel after its effects (so a closed
     /// Noise Gate is silence), louder than -40 dB; music goes back up 0.8 s after the last word.
     fn follow_voice(&mut self, settings: &Settings, channels: &BTreeMap<String, (f64, f64)>) {
-        let want = settings.duck_music && !settings.mic_muted && {
+        let want = settings.channels.iter().any(|c| settings.ducks(c)) && !settings.mic_muted && {
             let talking = settings
                 .channels
                 .iter()
@@ -1132,6 +1140,24 @@ mod tests {
             );
         }
         assert_eq!(all("game", false), all("game", true));
+    }
+
+    /// (0.16.0-beta.18) any channel can be lowered while you talk, with music's own switch off; your microphone never is
+    #[test]
+    fn a_channel_chosen_for_it_is_lowered_while_you_talk() {
+        let mut data: Value = serde_json::from_str(include_str!("fresh.json")).unwrap();
+        let ducks = |data: &Value, id: &str| {
+            let s = Settings::from_json(data);
+            s.channels.iter().any(|c| c.id == id && s.ducks(c))
+        };
+        assert!(!ducks(&data, "game") && !ducks(&data, "music"));
+        assert!(crate::edit::set_duck(&mut data, "game", true));
+        assert!(ducks(&data, "game") && !ducks(&data, "music"));
+        assert!(crate::edit::set_duck(&mut data, "mic", true));
+        assert!(!ducks(&data, "mic"));
+        assert!(crate::edit::set_duck(&mut data, "game", false));
+        assert!(!ducks(&data, "game"));
+        assert!(!crate::edit::set_duck(&mut data, "nowhere", true));
     }
 
     /// (0.16.0-beta.12) your default output and microphone were read once, as Sluice started

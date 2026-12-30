@@ -35,7 +35,8 @@ Tick what worked and note what did not. Exact words on the screen help a lot.
 5. **A recorder.** In OBS (or any recorder, or a Discord call), choose **Sluice: Stream** or **Sluice: Mic** as the
    microphone. Is your voice there, cleaned up?
 6. **OBS** (if you use it). Turn on *Tools › WebSocket Server Settings › Enable* in OBS. Does Sluice connect by itself
-   (top right: *Off air* or *On air*)? Do the sliders in the *On air* panel move OBS's own sounds?
+   (*Get ready*, top right, has a tick beside OBS)? Does *Play what my viewers would hear* play your voice and your game? While you record,
+   do the sliders in the same panel move OBS's own sounds?
 7. **Sizes.** Make the window small and large: the side panel goes, then the channels become rows. Is
    anything cut off or overlapping? As rows, does the cog at the top right take you to Settings, and the arrow back?
    Make it as small as it goes (300 × 440).

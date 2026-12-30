@@ -425,6 +425,12 @@ pub fn setting_allowed(key: &str, value: &Value) -> bool {
         "buffer_frames" => value
             .as_u64()
             .is_some_and(|v| v == 0 || crate::engine::BUFFER_CHOICES.contains(&(v as u32))),
+        "live_bar" => ["never", "live", "always"].contains(&value.as_str().unwrap_or("")),
+        "live_bar_at" => value.as_array().is_some_and(|a| {
+            a.len() == 2
+                && a.iter()
+                    .all(|v| v.as_f64().is_some_and(|f| (0.0..=1.0).contains(&f)))
+        }),
         "skipped_version" => value.as_str().is_some_and(|v| v.len() <= 40),
         "mic_auto_skip" => value.as_array().is_some_and(|a| {
             a.len() <= 50
@@ -694,6 +700,9 @@ pub mod qobject {
         /// it on your headphones; returns "" or why it cannot.
         #[qinvokable]
         fn hear_myself(self: &Mixer, channel: &QString) -> QString;
+        /// Hear what your viewers would (0.16.0-beta.18): the same with five seconds of your stream.
+        #[qinvokable]
+        fn hear_stream(self: &Mixer) -> QString;
         /// {"state": "idle" | "recording" | "playing", "progress": 0..1, "error"} as JSON.
         #[qinvokable]
         fn hear_myself_state(self: &Mixer) -> QString;
@@ -984,6 +993,9 @@ impl qobject::Mixer {
             "mic_auto_skip",
             // (0.16.0-beta.1) Voice › Advanced: say so when you talk while your microphone is muted
             "warn_talking_muted",
+            // (0.16.0-beta.18) the small bar over a game: when, and where you put it
+            "live_bar",
+            "live_bar_at",
         ];
         let key = text(key);
         if !ALLOWED.contains(&key.as_str()) {
@@ -1035,6 +1047,10 @@ impl qobject::Mixer {
                     true
                 }
                 "remove_channel" => edit::remove_channel(data, &s(0)),
+                "set_duck" => edit::set_duck(data, &s(0), args.get(1) == Some(&Value::Bool(true))),
+                "set_effect_on" => {
+                    edit::set_effect_on(data, &s(0), &s(1), args.get(2) == Some(&Value::Bool(true)))
+                }
                 "restore_channel" => {
                     let at = args.get(1).and_then(Value::as_u64).unwrap_or(0) as usize;
                     edit::restore_channel(data, args.first().unwrap_or(&Value::Null), at)

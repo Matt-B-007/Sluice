@@ -146,15 +146,8 @@ impl qobject::Mixer {
             );
         }
         let data = &self.rust().data;
-        let device = data["mixes"]
-            .as_array()
-            .and_then(|m| m.iter().find(|m| m["id"].as_str() == Some("monitor")))
-            .and_then(|m| m["device"].as_str())
-            .filter(|d| !d.is_empty())
-            .map(str::to_string)
-            .or_else(|| crate::measure::real_default_sink(&crate::engine::state_file()));
-        let Some(sink) = device else {
-            return QString::from("Sluice does not know your headphones yet. Choose them in Settings › Sound, then try again.");
+        let Some(sink) = self.headphones() else {
+            return QString::from(NO_HEADPHONES);
         };
         if HEAR.0.load(std::sync::atomic::Ordering::Relaxed) != 0 {
             HEAR.1.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -181,28 +174,39 @@ impl qobject::Mixer {
                 );
             }
         };
-        crate::note!("sluice: play back 5 s: {source} for 5 s, then on {sink}");
-        std::thread::spawn(move || {
-            let result = crate::measure::hear_back(&source, &sink, HEAR_SECONDS, &HEAR.0, &HEAR.1);
-            let stopped = HEAR.1.load(std::sync::atomic::Ordering::Relaxed);
-            let last = match &result {
-                Ok(()) if stopped => format!("stopped before the end ({})", crate::log::stamp()),
-                Ok(()) => format!(
-                    "recorded {source} and played it on {sink} ({})",
-                    crate::log::stamp()
-                ),
-                Err(e) => format!("did not work: {e} ({})", crate::log::stamp()),
-            };
-            if let Ok(mut l) = HEAR_LAST.lock() {
-                *l = last;
-            }
-            if let Err(e) = result {
-                crate::note!("sluice: play back 5 s: {e}");
-                if let Ok(mut why) = HEAR_ERROR.lock() {
-                    *why = e;
-                }
-            }
-        });
+        play_back(source, sink);
+        QString::default()
+    }
+
+    /// Your headphones: the ones chosen, or your real default output.
+    fn headphones(&self) -> Option<String> {
+        self.rust().data["mixes"]
+            .as_array()
+            .and_then(|m| m.iter().find(|m| m["id"].as_str() == Some("monitor")))
+            .and_then(|m| m["device"].as_str())
+            .filter(|d| !d.is_empty())
+            .map(str::to_string)
+            .or_else(|| crate::measure::real_default_sink(&crate::engine::state_file()))
+    }
+
+    /// Play what my viewers would hear (0.16.0-beta.18): five seconds of Sluice: Stream, then in your headphones only (the player
+    /// goes straight to them, past the mixer, so it is never in the stream itself). The recording is deleted afterwards.
+    pub fn hear_stream(&self) -> QString {
+        if *self.demo() {
+            return QString::from(
+                "The demo has no sound. Start Sluice without --demo to hear your stream.",
+            );
+        }
+        let Some(sink) = self.headphones() else {
+            return QString::from(NO_HEADPHONES);
+        };
+        if HEAR.0.load(std::sync::atomic::Ordering::Relaxed) != 0 {
+            HEAR.1.store(true, std::sync::atomic::Ordering::Relaxed);
+            return QString::default();
+        }
+        HEAR.1.store(false, std::sync::atomic::Ordering::Relaxed);
+        HEAR.0.store(1, std::sync::atomic::Ordering::Relaxed);
+        play_back(STREAM_SOURCE.into(), sink);
         QString::default()
     }
 
@@ -495,4 +499,35 @@ impl qobject::Mixer {
         }
         QString::from(message.as_str())
     }
+}
+
+const NO_HEADPHONES: &str =
+    "Sluice does not know your headphones yet. Choose them in Settings › Sound, then try again.";
+/// What your stream gets, as PipeWire knows it.
+const STREAM_SOURCE: &str = "sluice_stream_mic";
+
+/// Five seconds of this source, then on these headphones, in the background (HEAR has how far it is).
+fn play_back(source: String, sink: String) {
+    crate::note!("sluice: play back 5 s: {source} for 5 s, then on {sink}");
+    std::thread::spawn(move || {
+        let result = crate::measure::hear_back(&source, &sink, HEAR_SECONDS, &HEAR.0, &HEAR.1);
+        let stopped = HEAR.1.load(std::sync::atomic::Ordering::Relaxed);
+        let last = match &result {
+            Ok(()) if stopped => format!("stopped before the end ({})", crate::log::stamp()),
+            Ok(()) => format!(
+                "recorded {source} and played it on {sink} ({})",
+                crate::log::stamp()
+            ),
+            Err(e) => format!("did not work: {e} ({})", crate::log::stamp()),
+        };
+        if let Ok(mut l) = HEAR_LAST.lock() {
+            *l = last;
+        }
+        if let Err(e) = result {
+            crate::note!("sluice: play back 5 s: {e}");
+            if let Ok(mut why) = HEAR_ERROR.lock() {
+                *why = e;
+            }
+        }
+    });
 }

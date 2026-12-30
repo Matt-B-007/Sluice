@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // On air (0.16.0-beta.10: opens under its button, top right): what your stream gets right now, the mutes that matter while live,
-// Hear my stream, and every sound source in OBS with its level, its fader and whether you hear it.
+// Hear my stream, and every sound source in OBS with its level, its fader and whether you hear it. Before you are live it is Get ready
+// (0.16.0-beta.18): what Sluice has seen for itself, what is wrong first with its button, and five seconds of what your viewers would
+// hear; the rest is one click away.
 import QtQuick
 import QtQuick.Controls
 import Sluice
@@ -13,7 +15,7 @@ FocusScope {
     visible: false
     onVisibleChanged: if (visible) Theme.opened(root); else Theme.closed(root)
     z: 90
-    function open() { visible = true; forceActiveFocus() }
+    function open() { more = false; look(); visible = true; forceActiveFocus() }
     function close() { visible = false; Theme.focusBack(parent) }
     Keys.onEscapePressed: close()
     readonly property var stream: { win.settings; return win.mixById("stream") }
@@ -24,6 +26,56 @@ FocusScope {
     // (0.16.0-beta.16) "live on stream" was said with OBS closed too, and whatever OBS recorded
     readonly property var gets: win.obsGets
     readonly property bool wrongMic: gets.mic === false && !micMuted
+    // --- Get ready
+    readonly property bool live: win.airState !== ""
+    property bool more: false               // (OBS's sounds and the mutes, before you are live)
+    property var checks: []                 // [{state: "bad" | "wait" | "ok", title, detail, button, fix}]
+    readonly property int bad: checks.filter(function(c) { return c.state === "bad" }).length
+    readonly property int waiting: checks.filter(function(c) { return c.state === "wait" }).length
+    function look() { var c = readyChecks(); if (JSON.stringify(c) !== JSON.stringify(checks)) checks = c }
+    Timer { interval: 500; repeat: true; running: root.visible; onTriggered: root.look() }
+    function readyChecks() {
+        var out = [], g = win.obsGets, up = win.obs.status === "connected", now = Date.now()
+        var had = function(id) { return win.fixes.some(function(f) { return f.id === id }) }
+        if (!win.soundRuns) out.push({ state: "bad", title: "No sound goes through Sluice", detail: "It tries again by itself", button: "Check my setup", fix: { act: "check" } })
+        win.fixes.forEach(function(f) { out.push({ state: "bad", title: f.title, detail: f.detail, button: f.button, fix: f }) })
+        // your microphone: muted, or heard by Sluice just now, and how loud
+        var off = !!(mic && mic.mutes && mic.mutes.stream), heard = win.micHeardAt ? now - win.micHeardAt : -1
+        if (!win.mixer.demo && had("nomic") || had("silent")) {}
+        else if (!mic) out.push({ state: "wait", title: "Your mic", detail: "None is chosen, so your viewers will not hear you", button: "Choose", fix: { id: "nomic" } })
+        else if (micMuted) out.push({ state: "wait", title: "Your mic is muted", detail: "Everywhere", button: "Unmute", fix: { act: "unmute" } })
+        else if (stream.mute) out.push({ state: "wait", title: "Your stream is muted", detail: "Your viewers will hear nothing", button: "Unmute", fix: { act: "unmute-stream" } })
+        else if (off) out.push({ state: "wait", title: "Your mic is muted on stream", detail: "Your viewers will not hear you", button: "Unmute", fix: { act: "unmute-mic" } })
+        else if (win.mixer.demo || heard >= 0 && heard < 600000) out.push({ state: "ok", title: "Your mic", detail: "Heard you " + (heard < 60000 ? "just now" : win.agoWords(win.micHeardAt)) + (win.mixer.demo ? ", at a good level" : win.micLoud > -3 ? ", very loud" : win.micLoud < -30 ? ", but quietly" : ", at a good level") })
+        else out.push({ state: "wait", title: "Your mic", detail: "Say something: Sluice has not heard you yet" })
+        // OBS: what it records at this moment
+        if (!up) { if (!had("password")) out.push({ state: "wait", title: win.obs.status === "disabled" ? "OBS does not let Sluice in yet" : win.obs.status === "no-obs" ? "OBS was not found" : "OBS is not open", detail: win.obs.status === "disabled" || win.obs.status === "no-obs" ? "Sluice cannot see what it records" : "Sluice connects by itself when it opens", button: win.obs.status === "disabled" ? "Set up OBS" : "", fix: { act: "obs" } }) }
+        else if (!had("obsmic") && !had("twice")) {
+            var sound = g.all ? "everything you play" : g.some ? "the channels it has a source for" : ""
+            if (g.mic === true && sound) out.push({ state: "ok", title: "OBS", detail: "Gets your mic once, and " + sound })
+            else out.push({ state: "wait", title: "OBS", detail: g.mic === true ? "Gets your mic, but nothing you play yet" : sound ? "Gets " + sound + ", but has no source for your mic" : "Records nothing from Sluice yet", button: "Set up OBS", fix: { act: "obs" } })
+        }
+        // voice chats: only what is heard in a call right now
+        ;(win.mixer.demo ? [{ checks: [{ ok: true, text: "Discord hears Sluice: Mic" }] }] : win.setup.cards || []).forEach(function(c) {
+            if (c.key !== undefined && c.key !== "discord" && c.key !== "calls") return
+            var hears = (c.checks || []).find(function(x) { return x.ok === true && / hears Sluice: /.test(x.text || "") })
+            if (hears) out.push(mic && mic.mutes && mic.mutes.chat ? { state: "wait", title: "Voice chat", detail: "You are muted there" } : { state: "ok", title: "Voice chat", detail: hears.text.replace(/ hears .*/, "") + " hears your Sluice mic" })
+        })
+        var where = win.headphones
+        out.push(where.there ? { state: "ok", title: "Headphones", detail: where.name } : { state: "bad", title: "Your headphones are not connected", detail: where.name, button: "Choose", fix: { act: "output" } })
+        var order = { bad: 0, wait: 1, ok: 2 }
+        return out.map(function(c, i) { return [c, i] }).sort(function(a, b) { return order[a[0].state] - order[b[0].state] || a[1] - b[1] }).map(function(x) { return x[0] })
+    }
+    function doFix(f) {
+        if (f.act === "unmute") win.setMicMuted(false)
+        else if (f.act === "unmute-stream") win.setMuted("output", "stream", false)
+        else if (f.act === "unmute-mic") win.setMuted(mic.id, "stream", false)
+        else if (f.act === "output") { close(); win.tab = 0; win.choose("output"); if (win.layout !== "full") win.panelOpen = true }
+        else if (f.act) { close(); win.act(f.act) }
+        else { if (f.id !== "unheard" && f.id !== "obsmic") close(); win.fix(f) }
+        look()
+    }
+    property bool demoReady: false          // (the drawing test's: OBS open, not live)
     property var obs: ({})
     // OBS's state, five times a second while the panel is open (its sources' levels move). The rows are made from the
     // sources' names, which change only when a source is added, removed or renamed: made from the state itself, a fader
@@ -32,7 +84,7 @@ FocusScope {
         interval: 200; repeat: true; running: root.visible; triggeredOnStart: true
         onTriggered: {
             // (the demo has a pretend OBS, so the drawing test draws these rows)
-            var t = root.mixer.demo && root.demoObs !== "" ? JSON.stringify({ status: root.demoObs, detail: "OBS is not open (Sluice connects when it opens)" }) : root.mixer.demo ? JSON.stringify({ status: "connected", version: "33.0", streaming: true, recording: false, sources: [
+            var t = root.mixer.demo && root.demoObs !== "" ? JSON.stringify({ status: root.demoObs, detail: "OBS is not open (Sluice connects when it opens)" }) : root.mixer.demo ? JSON.stringify({ status: "connected", version: "33.0", streaming: !root.demoReady, recording: false, sources: [
                 { name: "Game", kind: "pulse_output_capture", device: "sluice_solo_game_mic", muted: false, volume_db: 0, level_db: -14, hear: false },
                 { name: "Sluice Mic", kind: "pulse_input_capture", device: "sluice_obs_mic", muted: false, volume_db: 0, level_db: -20, hear: false },
                 { name: "Browser source with a long name from the overlay", kind: "browser_source", device: "", muted: false, volume_db: -6.5, level_db: -32, hear: true },
@@ -87,12 +139,69 @@ FocusScope {
                 Item {
                     width: parent.width; height: 34
                     Rectangle { y: 7; width: 9; height: 9; radius: 5; color: root.win.airState !== "" ? Theme.stream : "transparent"; border.color: root.win.airState !== "" ? "transparent" : Theme.dim }
-                    Words { x: 19; text: "On air"; size: 16; weight: 2; Accessible.role: Accessible.Heading }
+                    Words { x: 19; text: root.live ? "On air" : "Get ready"; size: 16; weight: 2; Accessible.role: Accessible.Heading }
                     Words { anchors.right: closeButton.left; anchors.rightMargin: 6; y: 2; width: Math.min(implicitWidth, parent.width - 130); elide: Text.ElideRight; color: Theme.dim
-                        text: root.up ? "OBS " + (root.obs.version || "") + (root.obs.streaming ? ", streaming" : "") + (root.obs.recording ? ", recording" : "") + (!root.obs.streaming && !root.obs.recording ? ", off air" : "") : "OBS not connected" }
+                        text: root.up ? "OBS " + (root.obs.version || "") + (root.obs.streaming ? ", streaming" : "") + (root.obs.recording ? ", recording" : "") + (!root.obs.streaming && !root.obs.recording ? ", not live yet" : "") : "OBS not connected" }
                     HudButton { id: closeButton; anchors.right: parent.right; anchors.rightMargin: -8; y: -3; flat: true; icon: "x"; width: 28; height: 28; onClicked: root.close(); Accessible.name: "Close" }
                 }
+                Words {
+                    visible: !root.live
+                    width: parent.width; wrapMode: Text.WordWrap; topPadding: 2; bottomPadding: 12; size: 18; weight: 2
+                    text: root.bad ? root.bad + (root.bad === 1 ? " thing" : " things") + " to fix before you go live" : root.waiting ? "Almost ready" : "You're ready to go live"
+                }
+                Rectangle {   // (while live: only what is wrong)
+                    id: checkBox
+                    readonly property var shown: root.live ? root.checks.filter(function(c) { return c.state === "bad" }) : root.checks
+                    visible: shown.length > 0
+                    width: parent.width; height: checkRows.height; radius: 11; color: Theme.group; border.color: "#12ffffff"; clip: true
+                    Column {
+                        id: checkRows
+                        width: parent.width
+                        Repeater {
+                            model: checkBox.shown
+                            Item {
+                                id: check
+                                required property var modelData
+                                required property int index
+                                readonly property string look: modelData.state
+                                readonly property bool under: checkFix.visible && width - checkWords.x - checkFix.width - 24 < Theme.px(125)     // (no room beside: the button below)
+                                width: checkRows.width; height: Math.max(Theme.px(50), checkWords.height + 18 + (under ? checkFix.height + 9 : 0))
+                                Rectangle { visible: check.look === "bad"; anchors.fill: parent; anchors.margins: 1; radius: 10; color: "#14ffc94d" }
+                                Rectangle { visible: check.index > 0; x: 16; width: parent.width - 32; height: 1; color: Theme.line }
+                                Icon { x: 15; anchors.verticalCenter: parent.verticalCenter; name: check.look === "bad" ? "triangle-alert" : check.look === "wait" ? "circle" : "circle-check"; size: 17; color: check.look === "bad" ? Theme.yellow : check.look === "wait" ? Theme.dim : Theme.green }
+                                Column {
+                                    id: checkWords
+                                    x: 27 + Theme.px(18); y: check.under ? 9 : (parent.height - height) / 2
+                                    width: parent.width - x - 14 - (checkFix.visible && !check.under ? checkFix.width + 10 : 0)
+                                    Words { width: parent.width; wrapMode: Text.WordWrap; text: check.modelData.title }
+                                    Words { visible: text !== ""; width: parent.width; wrapMode: Text.WordWrap; text: check.modelData.detail || ""; size: 12; color: Theme.dim }
+                                }
+                                HudButton { id: checkFix; visible: text !== ""; x: check.under ? checkWords.x : parent.width - width - 13; y: check.under ? parent.height - height - 9 : (parent.height - height) / 2; height: Theme.px(28); text: check.modelData.button || ""; checked: check.look === "bad"; onClicked: root.doFix(check.modelData.fix); Accessible.name: text + ": " + check.modelData.title }
+                            }
+                        }
+                    }
+                }
+                Item { visible: checkBox.visible; width: 1; height: 14 }
+                HudButton {
+                    visible: !root.live
+                    width: parent.width; height: Theme.px(34)
+                    icon: root.win.hearStream && root.win.hearState !== "idle" ? "" : "play"
+                    text: !root.win.hearStream || root.win.hearState === "idle" ? "Play what my viewers would hear" : root.win.hearState === "recording" ? "Recording 5 seconds… Stop" : "Playing it back… Stop"
+                    enabled: root.win.hearState === "idle" || root.win.hearStream
+                    onClicked: root.win.playStream()
+                    Accessible.description: "Records five seconds of your stream, then plays them in your headphones only"
+                }
+                Words { visible: !root.live; width: parent.width; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter; topPadding: 7; bottomPadding: 14; size: 12; color: Theme.dim; text: "Five seconds, to you alone, then deleted. Without what OBS itself adds or mutes." }
+                PanelLine {   // the rest, one click away
+                    visible: !root.live
+                    icon: root.more ? "chevron-up" : "chevron-down"
+                    text: "Sound in OBS, and my mutes"
+                    tail: root.up ? root.obsNames.length + (root.obsNames.length === 1 ? " source" : " sources") : ""
+                    onClicked: root.more = !root.more
+                }
+                Item { visible: root.more && !root.live; width: 1; height: 8 }
                 Rectangle {
+                    visible: root.live || root.more
                     width: parent.width; height: top.height; radius: 11; color: Theme.group; border.color: "#12ffffff"
                     Column {
                         id: top
@@ -120,12 +229,17 @@ FocusScope {
                             text: "Hear my stream"; sub: "What your viewers get, in your headphones"
                             SluiceSwitch { checked: root.win.hearing; onToggled: { root.win.toggleHear(); checked = Qt.binding(function() { return root.win.hearing }) } Accessible.name: "Hear my stream" }
                         }
+                        Line {
+                            visible: root.live
+                            text: "Play back 5 seconds of it"; sub: "To you alone, then it is deleted"
+                            HudButton { height: Theme.px(28); enabled: root.win.hearState === "idle" || root.win.hearStream; text: !root.win.hearStream || root.win.hearState === "idle" ? "Play" : root.win.hearState === "recording" ? "Recording…" : "Stop"; onClicked: root.win.playStream(); Accessible.name: "Play back 5 seconds of my stream" }
+                        }
                     }
                 }
                 // (0.16.0-beta.13) OBS not connected: why, and what to do about it
-                Item { visible: !root.up; width: 1; height: 14 }
+                Item { visible: !root.up && (root.live || root.more); width: 1; height: 14 }
                 Rectangle {
-                    visible: !root.up
+                    visible: !root.up && (root.live || root.more)
                     width: parent.width; height: away.height + 4; radius: 11; color: Theme.group; border.color: "#12ffffff"
                     Line {
                         id: away
@@ -136,10 +250,10 @@ FocusScope {
                         HudButton { visible: !away.closed; height: Theme.px(28); text: "Set up OBS"; onClicked: { root.close(); root.win.act("obs") } }
                     }
                 }
-                Words { visible: root.up; topPadding: 18; bottomPadding: 6; text: root.obsNames.length ? "Sound in OBS" : "OBS has no sound sources"; size: 12; weight: 1; color: Theme.dim }
+                Words { visible: root.up && (root.live || root.more); topPadding: 18; bottomPadding: 6; text: root.obsNames.length ? "Sound in OBS" : "OBS has no sound sources"; size: 12; weight: 1; color: Theme.dim }
                 // each sound source in OBS: the fader is its level on your stream; "I hear it" is OBS's Monitor and Output
                 Repeater {
-                    model: root.up ? root.obsNames : []
+                    model: root.up && (root.live || root.more) ? root.obsNames : []
                     Item {
                         id: src
                         required property string modelData
@@ -180,7 +294,7 @@ FocusScope {
                         }
                     }
                 }
-                Words { visible: root.up && root.obsNames.length > 0; topPadding: 6; width: parent.width; wrapMode: Text.WordWrap; text: "Leave Sluice's own sources at 0 dB and mix here."; size: 12; color: Theme.dim }
+                Words { visible: root.up && (root.live || root.more) && root.obsNames.length > 0; topPadding: 6; width: parent.width; wrapMode: Text.WordWrap; text: "Leave Sluice's own sources at 0 dB and mix here."; size: 12; color: Theme.dim }
             }
         }
     }

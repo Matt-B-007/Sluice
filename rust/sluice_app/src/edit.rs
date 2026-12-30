@@ -375,6 +375,40 @@ pub fn add_effect(data: &mut Value, channel_id: &str, kind: &str) -> Option<Stri
     id
 }
 
+/// Lower this channel while you talk (0.16.0-beta.18).
+pub fn set_duck(data: &mut Value, channel_id: &str, on: bool) -> bool {
+    let Some(c) = channel_mut(data, channel_id) else {
+        return false;
+    };
+    c["duck"] = json!(on);
+    true
+}
+
+/// A switch in a channel's panel (0.16.0-beta.18): the effect of this kind on (added, if the channel has none) or off (kept, with what
+/// it was set to).
+pub fn set_effect_on(data: &mut Value, channel_id: &str, kind: &str, on: bool) -> bool {
+    let there = effects_mut(data, channel_id).and_then(|l| {
+        l.iter()
+            .find(|e| is_builtin(e, kind))
+            .map(|e| e["id"].clone())
+    });
+    let id = match there {
+        Some(id) => id,
+        None if on => match add_effect(data, channel_id, kind) {
+            Some(id) => json!(id),
+            None => return false,
+        },
+        None => return false,
+    };
+    match effects_mut(data, channel_id).and_then(|l| l.iter_mut().find(|e| e["id"] == id)) {
+        Some(e) => {
+            e["bypass"] = json!(!on);
+            true
+        }
+        None => false,
+    }
+}
+
 pub fn remove_effect(data: &mut Value, channel_id: &str, effect_id: &str) -> bool {
     match effects_mut(data, channel_id) {
         Some(effects) => {
@@ -880,6 +914,31 @@ mod tests {
         assert!(!set_master(&mut data, "monitor", f64::NAN));
         assert_eq!(data, before);
         assert!(set_level(&mut data, "game", "monitor", -10.0));
+    }
+
+    /// (0.16.0-beta.18) the switches of a channel's panel
+    #[test]
+    fn an_effect_is_switched_on_and_off_and_keeps_its_settings() {
+        let mut d = json!({"channels": [{"id": "game", "label": "Game", "effects": []}]});
+        assert!(!set_effect_on(&mut d, "game", "compressor", false)); // (nothing to switch off)
+        assert!(set_effect_on(&mut d, "game", "compressor", true));
+        assert_eq!(d["channels"][0]["effects"].as_array().unwrap().len(), 1);
+        assert_eq!(d["channels"][0]["effects"][0]["bypass"], json!(false));
+        let id = d["channels"][0]["effects"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(set_effect_param(&mut d, "game", &id, "ratio", 5.0));
+        assert!(set_effect_on(&mut d, "game", "compressor", false));
+        assert_eq!(d["channels"][0]["effects"][0]["bypass"], json!(true));
+        assert!(set_effect_on(&mut d, "game", "compressor", true));
+        assert_eq!(d["channels"][0]["effects"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            d["channels"][0]["effects"][0]["params"]["ratio"],
+            json!(5.0)
+        );
+        assert!(!set_effect_on(&mut d, "game", "no such thing", true));
+        assert!(!set_effect_on(&mut d, "nowhere", "compressor", true));
     }
 
     /// (0.16.0-beta.17) Undo after Remove channel

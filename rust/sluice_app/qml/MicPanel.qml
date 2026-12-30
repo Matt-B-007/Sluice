@@ -170,8 +170,9 @@ Column {
         HudButton { width: (root.width - 8) / 2; height: Theme.px(28); text: "Tune my mic"; onClicked: root.win.tuneMic() }
         HudButton {
             width: (root.width - 8) / 2; height: Theme.px(28)
-            text: root.win.hearState === "recording" ? "Talk now…" : root.win.hearState === "playing" ? "Playing…" : "Play back 5 s"
-            tone: root.win.hearState === "recording" ? Theme.stream : Theme.text
+            enabled: !(root.win.hearStream && root.win.hearState !== "idle")     // (Get ready plays your stream)
+            text: !enabled ? "Play back 5 s" : root.win.hearState === "recording" ? "Talk now…" : root.win.hearState === "playing" ? "Playing…" : "Play back 5 s"
+            tone: enabled && root.win.hearState === "recording" ? Theme.stream : Theme.text
             onClicked: root.win.hearMyself()
             Accessible.name: "Play back 5 s: record five seconds, then play them back"
         }

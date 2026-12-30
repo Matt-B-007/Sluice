@@ -15,6 +15,8 @@ pub struct Channel {
     pub levels: BTreeMap<String, f64>,
     pub mutes: BTreeMap<String, bool>,
     pub separate: bool,
+    /// lowered while you talk (0.16.0-beta.18)
+    pub duck: bool,
     pub effects: Vec<Value>,
 }
 
@@ -170,6 +172,7 @@ impl Settings {
                         // it was a choice per channel, and a channel without it could not be recorded on its own
                         separate: c.get("id").and_then(Value::as_str) != Some("desktop")
                             || c.get("separate_output").and_then(Value::as_bool) == Some(true),
+                        duck: c.get("duck").and_then(Value::as_bool) == Some(true),
                         effects: c
                             .get("effects")
                             .and_then(Value::as_array)
@@ -228,9 +231,12 @@ impl Settings {
         }
     }
 
-    /// A channel that is lowered while you talk: the Music channel, or one with "music" in its name (0.15.0-beta.29).
+    /// A channel that is lowered while you talk: the Music channel, or one with "music" in its name (0.15.0-beta.29), and any
+    /// other you chose it for in its panel (0.16.0-beta.18). Never your microphone itself.
     pub fn ducks(&self, channel: &Channel) -> bool {
-        self.duck_music && (channel.id == "music" || channel.label.to_lowercase().contains("music"))
+        let music = channel.id == "music" || channel.label.to_lowercase().contains("music");
+        (channel.duck || self.duck_music && music)
+            && self.default_mic().is_none_or(|m| m.id != channel.id)
     }
 
     pub fn desktop(&self) -> Option<&Channel> {

@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.16.0-beta.18
+**Before you go live, and while you are.**
+
+- **The line at the bottom says what your viewers hear** right now: *you, Game and Music*. It counts only what OBS really gets, in the scene
+  that is live, and is not muted, in Sluice or in OBS. A problem still takes its place, with its button.
+- **Mute me is always at the bottom right**, with its key, Ctrl+M.
+- **Get ready**, at the top right, checks your microphone, OBS and your headphones, with what is wrong first and a button for each. It is
+  yellow while something needs fixing. While you are live it says for how long.
+- **Play what my viewers would hear**: five seconds of your stream, in your headphones only, then deleted.
+- **Each channel's effects in plain words, with a switch each.** They were names that opened Fine-tune.
+- **Lower while I talk for any channel**, not only Music. It starts off.
+- **A small live bar over your game**, off until you choose it in *Settings › Streaming and calls*: how long you have been live, your
+  microphone, Game and Music. When you talk and they can't hear you, it grows, with the button that puts it right. Drag it where you like.
+
+**Also**
+- Quitting Sluice on Wayland ended in a crash, after everything was saved. Nothing was lost, but the desktop may have told you about it.
+- A channel lowered while you talk shows it on its meters.
+- A thin line sets your microphone apart from the other channels.
+- The keys M, B and L are no longer written at the bottom. They still work, and F1 lists them.
+- A game or music in a scene of OBS that is not live is not counted as heard.
+
+**Tests changed, and why**
+- The drawing test draws Get ready (all well, with things to fix, and opened out), the bottom line before you are live, and the live bar.
+- The robot presses everything in Get ready and the live bar, and checks the new switches and *Mute me*.
+- New ones: a channel lowered while you talk, an effect switched on and off from the panel, how long OBS has been live, and its sources that
+  are not in the live scene.
+
 ## 0.16.0-beta.17
 **A calmer look that uses your screen.**
 

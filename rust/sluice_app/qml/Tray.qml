@@ -45,7 +45,7 @@ Item {
                 text: root.state === "muted" ? "Unmute me" : "Mute me everywhere"
                 onTriggered: root.muteMe()
             }
-            Platform.MenuItem { text: "On air"; onTriggered: root.openOnAir() }
+            Platform.MenuItem { text: root.window && root.window.airState !== "" ? "On air" : "Get ready"; onTriggered: root.openOnAir() }
             Platform.MenuSeparator {}
             Platform.MenuItem { text: "Quit Sluice"; onTriggered: root.quitSluice() }
         }

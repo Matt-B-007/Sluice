@@ -14,7 +14,6 @@ Column {
     spacing: 0
     // (as the engine lowers: the Music channel, or one with "music" in its name)
     readonly property bool isMusic: cid === "music" || (channel.label || "").toLowerCase().indexOf("music") >= 0
-    readonly property var effects: (channel.effects || []).filter(function(e) { return !e.bypass && e.type !== "limiter" })
     Item { width: 1; height: 16 }
     // (0.16.0-beta.17: the numbers. It had the strip's two sliders a second time, and its effects only in the menu)
     Item {
@@ -74,12 +73,35 @@ Column {
     Item { width: 1; height: 12 }
     Rectangle { width: root.width; height: 1; color: Theme.line }
     Words { topPadding: 16; bottomPadding: 6; text: "Effects"; size: 12; weight: 1; color: Theme.dim }
-    Repeater {
-        model: root.effects
-        PanelLine { required property var modelData; icon: "sliders-horizontal"; text: root.win.effectWords[modelData.type] || modelData.type; opens: true; onClicked: root.win.openTuning(root.channel) }
+    // (0.16.0-beta.18) each with what it does for you, and its own switch: the two that suit any channel, and what else it has. They were
+    // names that opened Fine-tune.
+    readonly property var fxLines: ["compressor", "highpass"].concat((channel.effects || []).map(function(e) { return e.type }).filter(function(t, i, all) { return ["compressor", "highpass", "limiter"].indexOf(t) < 0 && all.indexOf(t) === i }))
+    readonly property string kind: { var t = (cid + " " + (channel.label || "")).toLowerCase(); return /music|song/.test(t) ? "music" : /chat|voice|discord|call|guest|friend/.test(t) ? "chat" : /game|play/.test(t) ? "game" : "" }
+    function whatFor(t) {
+        return t === "compressor" ? (kind === "music" ? "Every song about as loud" : kind === "chat" ? "Everyone about as loud" : kind === "game" ? "No sudden loud bangs" : "No sudden loud moments")
+            : ({ highpass: "Less boom and rumble", eq: "Warmer or brighter", noise_gate: "Silent while there is only hiss", noise_reducer: "Less hiss and hum", echo_reducer: "Less of the room", deesser: "Softer S sounds", gain: "Louder or quieter, before the rest" })[t] || ""
     }
-    PanelLine { icon: "plus"; text: root.effects.length ? "Change effects" : "Add an effect"; onClicked: root.win.openTuning(root.channel) }
-    Item { width: 1; height: 12 }
+    Repeater {
+        model: root.fxLines
+        Switched {
+            id: fx
+            required property string modelData
+            readonly property var e: (root.channel.effects || []).find(function(x) { return x.type === fx.modelData }) || null
+            name: root.win.effectWords[modelData] || modelData; note: root.whatFor(modelData)
+            SluiceSwitch { objectName: "fx-" + fx.modelData; checked: fx.e !== null && !fx.e.bypass; onToggled: root.win.edit("set_effect_on", [root.cid, fx.modelData, checked]); Accessible.name: fx.name + " on " + root.info.label }
+        }
+    }
+    // (Music follows the switch in Settings, as before; the others each have their own)
+    Switched { name: "Lower while I talk"; note: "Your voice stays on top"
+        SluiceSwitch { objectName: "fx-duck"; checked: !!root.channel.duck || root.isMusic && !!root.win.settings.duck_music
+            onToggled: {
+                var on = checked
+                if (root.isMusic) root.win.mixer.choose_setting("duck_music", JSON.stringify(on))
+                if (!root.isMusic || root.channel.duck) root.win.edit("set_duck", [root.cid, on && !root.isMusic])
+            }
+            Accessible.name: "Lower " + root.info.label + " while I talk" } }
+    PanelLine { icon: "plus"; text: "More effects"; onClicked: root.win.openTuning(root.channel) }
+    Item { width: 1; height: 10 }
     Rectangle { width: root.width; height: 1; color: Theme.line }
     Item { width: 1; height: 4 }
     component Switched: Item {
@@ -96,8 +118,6 @@ Column {
         }
         Item { id: holder; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: childrenRect.width; height: childrenRect.height }
     }
-    Switched { visible: root.isMusic; name: "Lower while I talk"; note: "For you and your viewers"
-        SluiceSwitch { checked: !!root.win.settings.duck_music; onToggled: root.win.mixer.choose_setting("duck_music", JSON.stringify(checked)); Accessible.name: "Lower music while I talk" } }
     Switched { name: "Move You and Stream together"
         SluiceSwitch { checked: !!root.channel.linked; onToggled: root.win.mixer.set_linked(root.cid, checked); Accessible.name: "Move You and Stream together" } }
 }

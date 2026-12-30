@@ -19,6 +19,9 @@ depends=(
     'qt6-base'
     'qt6-declarative'
 )
+optdepends=(
+    'layer-shell-qt: the live bar above a full-screen game (a part of KDE Plasma)'
+)
 makedepends=(
     'rust'
     'clang'
